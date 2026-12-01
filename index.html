@@ -112,7 +112,8 @@
     .kpi .val { font-size: 1.05rem; font-weight: 800; }
     .kpi .hint { font-size: 0.7rem; color: var(--green); margin-top: 2px; }
 
-    /* Tabs */
+    /* Pure CSS Radio Tabs: works natively in every browser with zero JS dependency */
+    .tab-radio { display: none; }
     .tabs {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
@@ -126,9 +127,9 @@
       top: 8px;
       z-index: 50;
     }
-    .tab-btn {
-      background: transparent;
-      border: none;
+    .tab-label {
+      display: block;
+      text-align: center;
       color: var(--muted);
       padding: 10px 4px;
       font-size: 0.8rem;
@@ -136,14 +137,19 @@
       border-radius: 9px;
       cursor: pointer;
       transition: 0.15s;
+      user-select: none;
       touch-action: manipulation;
     }
-    .tab-btn.active {
+    #radio-priority:checked ~ .tabs label[for="radio-priority"],
+    #radio-trade:checked ~ .tabs label[for="radio-trade"],
+    #radio-portfolio:checked ~ .tabs label[for="radio-portfolio"] {
       background: var(--primary);
       color: #fff;
     }
     .panel { display: none; }
-    .panel.active { display: block; }
+    #radio-priority:checked ~ #tab-priority { display: block; }
+    #radio-trade:checked ~ #tab-trade { display: block; }
+    #radio-portfolio:checked ~ #tab-portfolio { display: block; }
 
     /* Cards & Controls */
     .card {
@@ -449,14 +455,19 @@
     </div>
   </div>
 
-  <div class="tabs" id="mainTabs">
-    <button type="button" class="tab-btn active" data-target="tab-priority">🎯 매수 우선순위</button>
-    <button type="button" class="tab-btn" data-target="tab-trade">➕ 추가 매수 기록</button>
-    <button type="button" class="tab-btn" data-target="tab-portfolio">📊 1:1:1:1 현황</button>
+  <!-- Pure CSS Radio Tabs: works natively with zero JS dependency -->
+  <input type="radio" name="mainTab" id="radio-priority" class="tab-radio" checked />
+  <input type="radio" name="mainTab" id="radio-trade" class="tab-radio" />
+  <input type="radio" name="mainTab" id="radio-portfolio" class="tab-radio" />
+
+  <div class="tabs">
+    <label for="radio-priority" class="tab-label">🎯 매수 우선순위</label>
+    <label for="radio-trade" class="tab-label">➕ 추가 매수 기록</label>
+    <label for="radio-portfolio" class="tab-label">📊 1:1:1:1 현황</label>
   </div>
 
   <!-- TAB 1: DAILY BUY PRIORITY -->
-  <div id="tab-priority" class="panel active">
+  <div id="tab-priority" class="panel">
     <div class="card">
       <div class="card-title">
         <span>⚡ 시장 국면 시뮬레이션 (수동 테스트용)</span>
@@ -528,9 +539,17 @@
   <div id="toast" class="toast">반영되었습니다!</div>
 
   <script>
-    const STORAGE_KEY = 'quant_rebalancer_1111_v3';
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.getRegistrations().then(function(regs) {
+        for (var i = 0; i < regs.length; i++) {
+          regs[i].unregister();
+        }
+      }).catch(function() {});
+    }
 
-    const DEFAULT_STATE = {
+    var STORAGE_KEY = 'quant_rebalancer_1111_v4';
+
+    var DEFAULT_STATE = {
       fxRate: 1327.73,
       lastSync: null,
       holdings: [
@@ -550,18 +569,18 @@
       logs: []
     };
 
-    const BUCKET_META = [
+    var BUCKET_META = [
       { key: '금 현물/헤지', color: '#f59e0b', mainTicker: 'KRX 금현물 / ACE KRX금현물' },
       { key: '배당성장', color: '#10b981', mainTicker: 'SOL 미국배당다우존스(H)' },
       { key: '커버드콜 인컴', color: '#8b5cf6', mainTicker: 'GPIQ / TIGER 나스닥100커버드콜' },
       { key: '나스닥 성장', color: '#3b82f6', mainTicker: 'QLD / QQQM' }
     ];
 
-    let state = loadState();
+    var state = loadState();
 
     function loadState() {
       try {
-        const saved = localStorage.getItem(STORAGE_KEY);
+        var saved = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('quant_rebalancer_1111_v3') || localStorage.getItem('quant_rebalancer_1111_v2');
         if (saved) return JSON.parse(saved);
       } catch (e) {}
       return JSON.parse(JSON.stringify(DEFAULT_STATE));
@@ -574,55 +593,55 @@
     }
 
     function showToast(msg) {
-      const t = document.getElementById('toast');
+      var t = document.getElementById('toast');
       if (!t) return;
       t.textContent = msg;
       t.style.display = 'block';
       clearTimeout(window._toastTimer);
-      window._toastTimer = setTimeout(() => { t.style.display = 'none'; }, 2200);
+      window._toastTimer = setTimeout(function() { t.style.display = 'none'; }, 2200);
     }
 
-    async function syncMarketData(manual = false) {
-      const statusEl = document.getElementById('syncStatus');
-      const btn = document.getElementById('btnSyncMarket');
+    async function syncMarketData(manual) {
+      var statusEl = document.getElementById('syncStatus');
+      var btn = document.getElementById('btnSyncMarket');
       if (btn) btn.disabled = true;
       if (statusEl) statusEl.textContent = '⏳ 최신 주가·환율·RSI(14)·볼린저밴드 불러오는 중...';
 
       try {
-        const res = await fetch('/api/market');
+        var res = await fetch('/api/market');
         if (!res.ok) throw new Error('API 응답 오류');
-        const data = await res.json();
+        var data = await res.json();
         if (!data.ok) throw new Error(data.error || '데이터 오류');
 
         if (data.fxRate) {
           state.fxRate = data.fxRate;
         }
         if (data.prices) {
-          state.holdings.forEach(h => {
+          state.holdings.forEach(function(h) {
             if (typeof data.prices[h.id] === 'number' && data.prices[h.id] > 0) {
               h.price = data.prices[h.id];
             }
           });
         }
         if (data.indicators) {
-          Object.entries(data.indicators).forEach(([bucket, ind]) => {
-            state.indicators[bucket] = ind;
+          Object.keys(data.indicators).forEach(function(bucket) {
+            state.indicators[bucket] = data.indicators[bucket];
           });
         }
 
-        const now = new Date();
-        const label = `${now.getMonth() + 1}/${now.getDate()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+        var now = new Date();
+        var label = (now.getMonth() + 1) + '/' + now.getDate() + ' ' + String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
         state.lastSync = label;
         saveState();
         prefillTradePrice();
         renderAll();
 
-        if (statusEl) statusEl.textContent = `✅ 자동 업데이트 완료 (${label} 기준)`;
+        if (statusEl) statusEl.textContent = '✅ 자동 업데이트 완료 (' + label + ' 기준)';
         if (manual) showToast('최신 주가·RSI·환율이 반영되었습니다!');
       } catch (err) {
         if (statusEl) {
           statusEl.textContent = state.lastSync
-            ? `⚠️ 오프라인/캐시 모드 (마지막 갱신: ${state.lastSync})`
+            ? '⚠️ 오프라인/캐시 모드 (마지막 갱신: ' + state.lastSync + ')'
             : '⚠️ 자동 조회 대기 (Vercel 배포 시 자동 연결)';
         }
         if (manual) showToast('시세 서버 연결에 실패했습니다');
@@ -631,88 +650,81 @@
       }
     }
 
-    function switchTab(panelId) {
-      document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
-      document.querySelectorAll('.tab-btn').forEach(b => {
-        b.classList.toggle('active', b.getAttribute('data-target') === panelId);
-      });
-      const targetPanel = document.getElementById(panelId);
-      if (targetPanel) targetPanel.classList.add('active');
-    }
-
     function formatKRW(num) {
       return Math.round(num).toLocaleString('ko-KR') + '원';
     }
 
     function getBucketTotals() {
-      const fxEl = document.getElementById('fxRate');
-      const fx = (fxEl && parseFloat(fxEl.value)) || state.fxRate || 1327.73;
+      var fxEl = document.getElementById('fxRate');
+      var fx = (fxEl && parseFloat(fxEl.value)) || state.fxRate || 1327.73;
       state.fxRate = fx;
 
-      const totals = {
+      var totals = {
         '금 현물/헤지': 0,
         '배당성장': 0,
         '커버드콜 인컴': 0,
         '나스닥 성장': 0
       };
-      let grandTotal = 0;
+      var grandTotal = 0;
 
-      state.holdings.forEach(h => {
-        const valKRW = h.currency === 'USD' ? h.qty * h.price * fx : h.qty * h.price;
+      state.holdings.forEach(function(h) {
+        var valKRW = h.currency === 'USD' ? h.qty * h.price * fx : h.qty * h.price;
         totals[h.bucket] = (totals[h.bucket] || 0) + valKRW;
         grandTotal += valKRW;
       });
 
-      return { totals, grandTotal, fx };
+      return { totals: totals, grandTotal: grandTotal, fx: fx };
     }
 
     function computePriorities(totals, grandTotal) {
-      const bbBonusMap = { lower: 25, mid_low: 10, mid: 0, mid_high: -5, upper: -20 };
-      const budgetEl = document.getElementById('todayBudget');
-      const budgetKRW = ((budgetEl && parseFloat(budgetEl.value)) || 0) * 10000;
+      var bbBonusMap = { lower: 25, mid_low: 10, mid: 0, mid_high: -5, upper: -20 };
+      var budgetEl = document.getElementById('todayBudget');
+      var budgetKRW = ((budgetEl && parseFloat(budgetEl.value)) || 0) * 10000;
 
-      const items = BUCKET_META.map(b => {
-        const val = totals[b.key] || 0;
-        const pct = grandTotal > 0 ? (val / grandTotal) * 100 : 0;
-        const gapPct = 25 - pct;
-        const ind = state.indicators[b.key] || { rsi: 50, bb: 'mid' };
-        const rsi = Number(ind.rsi) || 50;
-        const bbScore = bbBonusMap[ind.bb] || 0;
+      var items = BUCKET_META.map(function(b) {
+        var val = totals[b.key] || 0;
+        var pct = grandTotal > 0 ? (val / grandTotal) * 100 : 0;
+        var gapPct = 25 - pct;
+        var ind = state.indicators[b.key] || { rsi: 50, bb: 'mid' };
+        var rsi = Number(ind.rsi) || 50;
+        var bbScore = bbBonusMap[ind.bb] || 0;
 
-        const isOverweight = pct >= 25;
-        const extremeOversold = rsi <= 30;
-        const eligible = !isOverweight || extremeOversold;
+        var isOverweight = pct >= 25;
+        var extremeOversold = rsi <= 30;
+        var eligible = !isOverweight || extremeOversold;
 
-        const rsiBonus = rsi <= 30 ? 30 : (rsi <= 40 ? 15 : (rsi >= 70 ? -25 : (50 - rsi) * 0.5));
-        const rawScore = Math.max(0, Math.min(100, Math.round(50 + gapPct * 1.4 + rsiBonus + bbScore)));
+        var rsiBonus = rsi <= 30 ? 30 : (rsi <= 40 ? 15 : (rsi >= 70 ? -25 : (50 - rsi) * 0.5));
+        var rawScore = Math.max(0, Math.min(100, Math.round(50 + gapPct * 1.4 + rsiBonus + bbScore)));
 
         return {
-          ...b,
-          val,
-          pct,
-          gapPct,
-          rsi,
+          key: b.key,
+          color: b.color,
+          mainTicker: b.mainTicker,
+          val: val,
+          pct: pct,
+          gapPct: gapPct,
+          rsi: rsi,
           bb: ind.bb,
-          isOverweight,
-          extremeOversold,
-          eligible,
+          isOverweight: isOverweight,
+          extremeOversold: extremeOversold,
+          eligible: eligible,
           score: eligible ? rawScore : Math.min(25, rawScore)
         };
       });
 
-      items.sort((a, b) => {
+      items.sort(function(a, b) {
         if (a.eligible !== b.eligible) return a.eligible ? -1 : 1;
         return b.score - a.score;
       });
 
-      const eligibleItems = items.filter(i => i.eligible);
-      const totalWeight = eligibleItems.reduce((s, i) => s + Math.max(5, i.gapPct + (55 - i.rsi) * 0.3), 0);
+      var eligibleItems = items.filter(function(i) { return i.eligible; });
+      var totalWeight = eligibleItems.reduce(function(s, i) { return s + Math.max(5, i.gapPct + (55 - i.rsi) * 0.3); }, 0);
 
-      items.forEach(item => {
+      items.forEach(function(item) {
         if (!item.eligible || budgetKRW <= 0 || totalWeight <= 0) {
           item.allocKRW = 0;
         } else {
-          const w = Math.max(5, item.gapPct + (55 - item.rsi) * 0.3);
+          var w = Math.max(5, item.gapPct + (55 - item.rsi) * 0.3);
           item.allocKRW = Math.round((budgetKRW * (w / totalWeight)) / 1000) * 1000;
         }
       });
@@ -756,43 +768,43 @@
     }
 
     function populateTradeSelect() {
-      const sel = document.getElementById('tradeTicker');
+      var sel = document.getElementById('tradeTicker');
       if (!sel) return;
-      const currentVal = sel.value;
-      sel.innerHTML = state.holdings.map(h =>
-        `<option value="${h.id}">${h.name} (${h.bucket})</option>`
-      ).join('');
+      var currentVal = sel.value;
+      sel.innerHTML = state.holdings.map(function(h) {
+        return '<option value="' + h.id + '">' + h.name + ' (' + h.bucket + ')</option>';
+      }).join('');
       if (currentVal) sel.value = currentVal;
       prefillTradePrice();
     }
 
     function prefillTradePrice() {
-      const sel = document.getElementById('tradeTicker');
+      var sel = document.getElementById('tradeTicker');
       if (!sel) return;
-      const h = state.holdings.find(x => x.id === sel.value);
+      var h = state.holdings.find(function(x) { return x.id === sel.value; });
       if (!h) return;
-      document.getElementById('tradePriceLabel').textContent = `체결 단가 (${h.currency === 'USD' ? '달러 $' : '원 ₩'})`;
+      document.getElementById('tradePriceLabel').textContent = '체결 단가 (' + (h.currency === 'USD' ? '달러 $' : '원 ₩') + ')';
       document.getElementById('tradePrice').value = h.price;
     }
 
     function addTrade() {
-      const id = document.getElementById('tradeTicker').value;
-      const qty = parseFloat(document.getElementById('tradeQty').value);
-      const price = parseFloat(document.getElementById('tradePrice').value);
+      var id = document.getElementById('tradeTicker').value;
+      var qty = parseFloat(document.getElementById('tradeQty').value);
+      var price = parseFloat(document.getElementById('tradePrice').value);
 
       if (!qty || qty <= 0 || !price || price <= 0) {
         showToast('수량과 체결 단가를 정확히 입력해 주세요');
         return;
       }
 
-      const h = state.holdings.find(x => x.id === id);
+      var h = state.holdings.find(function(x) { return x.id === id; });
       if (!h) return;
 
       h.qty = Number((h.qty + qty).toFixed(4));
       h.price = price;
 
-      const now = new Date();
-      const dateStr = `${now.getMonth() + 1}/${now.getDate()} ${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
+      var now = new Date();
+      var dateStr = (now.getMonth() + 1) + '/' + now.getDate() + ' ' + String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
 
       state.logs.unshift({
         logId: Date.now(),
@@ -800,21 +812,21 @@
         tickerId: h.id,
         name: h.name,
         currency: h.currency,
-        qty,
-        price
+        qty: qty,
+        price: price
       });
 
       document.getElementById('tradeQty').value = '';
       saveState();
       renderAll();
-      showToast(`${h.name} +${qty} 반영 완료!`);
+      showToast(h.name + ' +' + qty + ' 반영 완료!');
     }
 
     function deleteLog(logId) {
-      const idx = state.logs.findIndex(l => l.logId === logId);
+      var idx = state.logs.findIndex(function(l) { return l.logId === logId; });
       if (idx === -1) return;
-      const log = state.logs[idx];
-      const h = state.holdings.find(x => x.id === log.tickerId);
+      var log = state.logs[idx];
+      var h = state.holdings.find(function(x) { return x.id === log.tickerId; });
       if (h) {
         h.qty = Math.max(0, Number((h.qty - log.qty).toFixed(4)));
       }
@@ -825,8 +837,8 @@
     }
 
     function updateHoldingDirect(id, field, val) {
-      const h = state.holdings.find(x => x.id === id);
-      const num = parseFloat(val);
+      var h = state.holdings.find(function(x) { return x.id === id; });
+      var num = parseFloat(val);
       if (!h || isNaN(num) || num < 0) return;
       h[field] = num;
       saveState();
@@ -846,182 +858,183 @@
 
     function renderAll() {
       document.getElementById('fxRate').value = state.fxRate;
-      const { totals, grandTotal, fx } = getBucketTotals();
-      const priorities = computePriorities(totals, grandTotal);
+      var res = getBucketTotals();
+      var totals = res.totals;
+      var grandTotal = res.grandTotal;
+      var fx = res.fx;
+      var priorities = computePriorities(totals, grandTotal);
 
       document.getElementById('kpiTotal').textContent = formatKRW(grandTotal);
-      const maxBucketVal = Math.max(...Object.values(totals));
-      const neededForParity = Math.max(0, maxBucketVal * 4 - grandTotal);
-      document.getElementById('kpiParity').textContent = `균형(각 ${Math.round(maxBucketVal/10000)}만)까지 약 ${Math.round(neededForParity/10000).toLocaleString()}만 원 필요`;
+      var maxBucketVal = Math.max.apply(null, Object.values(totals));
+      var neededForParity = Math.max(0, maxBucketVal * 4 - grandTotal);
+      document.getElementById('kpiParity').textContent = '균형(각 ' + Math.round(maxBucketVal / 10000) + '만)까지 약 ' + Math.round(neededForParity / 10000).toLocaleString() + '만 원 필요';
 
-      const top = priorities[0];
+      var top = priorities[0];
       if (top) {
         document.getElementById('kpiTopPick').textContent = top.key;
-        document.getElementById('kpiTopGap').textContent = `현재 ${top.pct.toFixed(1)}% (목표 대비 ${top.gapPct >= 0 ? '-' : '+'}${Math.abs(top.gapPct).toFixed(1)}%)`;
+        document.getElementById('kpiTopGap').textContent = '현재 ' + top.pct.toFixed(1) + '% (목표 대비 ' + (top.gapPct >= 0 ? '-' : '+') + Math.abs(top.gapPct).toFixed(1) + '%)';
       }
 
-      document.getElementById('priorityList').innerHTML = priorities.map((p, idx) => {
-        const rankNum = idx + 1;
-        const cardClass = !p.eligible ? 'rank-hold' : (rankNum === 1 ? 'rank-1' : 'rank-2');
-        const badgeClass = !p.eligible ? 'badge-hold' : (rankNum === 1 ? 'badge-1' : 'badge-2');
-        const badgeText = !p.eligible ? '매수 보류' : `${rankNum}순위 추천`;
-        const actionMsg = !p.eligible
-          ? `목표 25% 초과(${p.pct.toFixed(1)}%) — RSI 30 이하 급락 전까지 매수 중단`
+      document.getElementById('priorityList').innerHTML = priorities.map(function(p, idx) {
+        var rankNum = idx + 1;
+        var cardClass = !p.eligible ? 'rank-hold' : (rankNum === 1 ? 'rank-1' : 'rank-2');
+        var badgeClass = !p.eligible ? 'badge-hold' : (rankNum === 1 ? 'badge-1' : 'badge-2');
+        var badgeText = !p.eligible ? '매수 보류' : rankNum + '순위 추천';
+        var actionMsg = !p.eligible
+          ? '목표 25% 초과(' + p.pct.toFixed(1) + '%) — RSI 30 이하 급락 전까지 매수 중단'
           : (p.extremeOversold && p.isOverweight
-              ? `🔥 RSI ${p.rsi} 극단적 과매도 발동! 권장 매수: ${formatKRW(p.allocKRW)}`
-              : `권장 배분액: ${formatKRW(p.allocKRW)} (${p.mainTicker})`);
+              ? '🔥 RSI ' + p.rsi + ' 극단적 과매도 발동! 권장 매수: ' + formatKRW(p.allocKRW)
+              : '권장 배분액: ' + formatKRW(p.allocKRW) + ' (' + p.mainTicker + ')');
 
-        return `
-          <div class="rank-card ${cardClass}">
-            <div class="rank-top">
-              <div>
-                <span class="badge ${badgeClass}">${badgeText}</span>
-                <span class="rank-name">${p.key}</span>
-              </div>
-              <span class="rank-score">우선점수 ${p.score}점</span>
-            </div>
-            <div class="rank-meta">
-              <span>현재 비중: <b>${p.pct.toFixed(2)}%</b> (${formatKRW(p.val)})</span>
-              <span>목표 격차: <b>${p.gapPct > 0 ? '-' + p.gapPct.toFixed(1) + '%' : '+' + Math.abs(p.gapPct).toFixed(1) + '%'}</b></span>
-            </div>
-            <div class="rank-controls">
-              <div class="mini-field">
-                <span>RSI(14)</span>
-                <input type="number" data-bucket="${p.key}" data-field="rsi" class="ind-input" value="${p.rsi}" min="1" max="99" />
-              </div>
-              <div class="mini-field">
-                <span>볼린저밴드</span>
-                <select data-bucket="${p.key}" data-field="bb" class="ind-input">
-                  <option value="lower" ${p.bb==='lower'?'selected':''}>하단 터치 (+25)</option>
-                  <option value="mid_low" ${p.bb==='mid_low'?'selected':''}>중단 하회 (+10)</option>
-                  <option value="mid" ${p.bb==='mid'?'selected':''}>중단 부근 (0)</option>
-                  <option value="mid_high" ${p.bb==='mid_high'?'selected':''}>중단 상회 (-5)</option>
-                  <option value="upper" ${p.bb==='upper'?'selected':''}>상단 돌파 (-20)</option>
-                </select>
-              </div>
-            </div>
-            <div class="rank-action">${actionMsg}</div>
-          </div>
-        `;
+        return (
+          '<div class="rank-card ' + cardClass + '">' +
+            '<div class="rank-top">' +
+              '<div>' +
+                '<span class="badge ' + badgeClass + '">' + badgeText + '</span>' +
+                '<span class="rank-name">' + p.key + '</span>' +
+              '</div>' +
+              '<span class="rank-score">우선점수 ' + p.score + '점</span>' +
+            '</div>' +
+            '<div class="rank-meta">' +
+              '<span>현재 비중: <b>' + p.pct.toFixed(2) + '%</b> (' + formatKRW(p.val) + ')</span>' +
+              '<span>목표 격차: <b>' + (p.gapPct > 0 ? '-' + p.gapPct.toFixed(1) + '%' : '+' + Math.abs(p.gapPct).toFixed(1) + '%') + '</b></span>' +
+            '</div>' +
+            '<div class="rank-controls">' +
+              '<div class="mini-field">' +
+                '<span>RSI(14)</span>' +
+                '<input type="number" data-bucket="' + p.key + '" data-field="rsi" class="ind-input" value="' + p.rsi + '" min="1" max="99" />' +
+              '</div>' +
+              '<div class="mini-field">' +
+                '<span>볼린저밴드</span>' +
+                '<select data-bucket="' + p.key + '" data-field="bb" class="ind-input">' +
+                  '<option value="lower"' + (p.bb === 'lower' ? ' selected' : '') + '>하단 터치 (+25)</option>' +
+                  '<option value="mid_low"' + (p.bb === 'mid_low' ? ' selected' : '') + '>중단 하회 (+10)</option>' +
+                  '<option value="mid"' + (p.bb === 'mid' ? ' selected' : '') + '>중단 부근 (0)</option>' +
+                  '<option value="mid_high"' + (p.bb === 'mid_high' ? ' selected' : '') + '>중단 상회 (-5)</option>' +
+                  '<option value="upper"' + (p.bb === 'upper' ? ' selected' : '') + '>상단 돌파 (-20)</option>' +
+                '</select>' +
+              '</div>' +
+            '</div>' +
+            '<div class="rank-action">' + actionMsg + '</div>' +
+          '</div>'
+        );
       }).join('');
 
-      document.getElementById('bucketBars').innerHTML = BUCKET_META.map(b => {
-        const val = totals[b.key] || 0;
-        const pct = grandTotal > 0 ? (val / grandTotal) * 100 : 0;
-        const shortfallToMax = Math.max(0, maxBucketVal - val);
-        return `
-          <div class="bucket-item">
-            <div class="bucket-header">
-              <span>${b.key}</span>
-              <span>${pct.toFixed(2)}% / 목표 25%</span>
-            </div>
-            <div class="bar-bg">
-              <div class="bar-fill" style="width:${Math.min(100, pct)}%; background:${b.color};"></div>
-              <div class="target-marker" title="목표 25%"></div>
-            </div>
-            <div class="bucket-sub">
-              <span>평가액: ${formatKRW(val)}</span>
-              <span>균형 부족액: ${formatKRW(shortfallToMax)}</span>
-            </div>
-          </div>
-        `;
+      document.getElementById('bucketBars').innerHTML = BUCKET_META.map(function(b) {
+        var val = totals[b.key] || 0;
+        var pct = grandTotal > 0 ? (val / grandTotal) * 100 : 0;
+        var shortfallToMax = Math.max(0, maxBucketVal - val);
+        return (
+          '<div class="bucket-item">' +
+            '<div class="bucket-header">' +
+              '<span>' + b.key + '</span>' +
+              '<span>' + pct.toFixed(2) + '% / 목표 25%</span>' +
+            '</div>' +
+            '<div class="bar-bg">' +
+              '<div class="bar-fill" style="width:' + Math.min(100, pct) + '%; background:' + b.color + ';"></div>' +
+              '<div class="target-marker" title="목표 25%"></div>' +
+            '</div>' +
+            '<div class="bucket-sub">' +
+              '<span>평가액: ' + formatKRW(val) + '</span>' +
+              '<span>균형 부족액: ' + formatKRW(shortfallToMax) + '</span>' +
+            '</div>' +
+          '</div>'
+        );
       }).join('');
 
-      document.getElementById('holdingsList').innerHTML = state.holdings.map(h => {
-        const valKRW = h.currency === 'USD' ? h.qty * h.price * fx : h.qty * h.price;
-        const pct = grandTotal > 0 ? (valKRW / grandTotal) * 100 : 0;
-        return `
-          <div class="holding-row">
-            <div>
-              <div class="holding-name">${h.name}</div>
-              <div class="holding-sub">${h.bucket} · 비중 ${pct.toFixed(2)}%</div>
-              <div style="margin-top:4px; display:flex; gap:6px; align-items:center; font-size:0.72rem; color:#94a3b8;">
-                수량 <input type="number" class="hold-input" data-id="${h.id}" data-field="qty" value="${h.qty}" step="any" style="width:52px; background:#0f172a; border:1px solid #334155; color:#fff; padding:2px 4px; border-radius:4px;" />
-                단가 <input type="number" class="hold-input" data-id="${h.id}" data-field="price" value="${h.price}" step="any" style="width:66px; background:#0f172a; border:1px solid #334155; color:#fff; padding:2px 4px; border-radius:4px;" />
-              </div>
-            </div>
-            <div class="holding-val">
-              <div>${formatKRW(valKRW)}</div>
-              ${h.currency === 'USD' ? `<div class="holding-sub">$${(h.qty * h.price).toFixed(2)}</div>` : ''}
-            </div>
-          </div>
-        `;
+      document.getElementById('holdingsList').innerHTML = state.holdings.map(function(h) {
+        var valKRW = h.currency === 'USD' ? h.qty * h.price * fx : h.qty * h.price;
+        var pct = grandTotal > 0 ? (valKRW / grandTotal) * 100 : 0;
+        return (
+          '<div class="holding-row">' +
+            '<div>' +
+              '<div class="holding-name">' + h.name + '</div>' +
+              '<div class="holding-sub">' + h.bucket + ' · 비중 ' + pct.toFixed(2) + '%</div>' +
+              '<div style="margin-top:4px; display:flex; gap:6px; align-items:center; font-size:0.72rem; color:#94a3b8;">' +
+                '수량 <input type="number" class="hold-input" data-id="' + h.id + '" data-field="qty" value="' + h.qty + '" step="any" style="width:52px; background:#0f172a; border:1px solid #334155; color:#fff; padding:2px 4px; border-radius:4px;" /> ' +
+                '단가 <input type="number" class="hold-input" data-id="' + h.id + '" data-field="price" value="' + h.price + '" step="any" style="width:66px; background:#0f172a; border:1px solid #334155; color:#fff; padding:2px 4px; border-radius:4px;" />' +
+              '</div>' +
+            '</div>' +
+            '<div class="holding-val">' +
+              '<div>' + formatKRW(valKRW) + '</div>' +
+              (h.currency === 'USD' ? '<div class="holding-sub">$' + (h.qty * h.price).toFixed(2) + '</div>' : '') +
+            '</div>' +
+          '</div>'
+        );
       }).join('');
 
-      const logEl = document.getElementById('tradeLogList');
+      var logEl = document.getElementById('tradeLogList');
       if (!state.logs.length) {
-        logEl.innerHTML = `<div style="font-size:0.78rem; color:#94a3b8; text-align:center; padding:14px 0;">아직 기록된 추가 매수 내역이 없습니다. 위에서 매수 수량을 입력해 보세요.</div>`;
+        logEl.innerHTML = '<div style="font-size:0.78rem; color:#94a3b8; text-align:center; padding:14px 0;">아직 기록된 추가 매수 내역이 없습니다. 위에서 매수 수량을 입력해 보세요.</div>';
       } else {
-        logEl.innerHTML = state.logs.map(l => `
-          <div class="log-item">
-            <div>
-              <b>${l.name}</b> +${l.qty}주 (${l.currency === 'USD' ? '$' + l.price : l.price.toLocaleString() + '원'})
-              <div style="font-size:0.68rem; color:#94a3b8;">${l.date}</div>
-            </div>
-            <button type="button" class="del-btn" data-logid="${l.logId}">취소</button>
-          </div>
-        `).join('');
+        logEl.innerHTML = state.logs.map(function(l) {
+          return (
+            '<div class="log-item">' +
+              '<div>' +
+                '<b>' + l.name + '</b> +' + l.qty + '주 (' + (l.currency === 'USD' ? '$' + l.price : l.price.toLocaleString() + '원') + ')' +
+                '<div style="font-size:0.68rem; color:#94a3b8;">' + l.date + '</div>' +
+              '</div>' +
+              '<button type="button" class="del-btn" data-logid="' + l.logId + '">취소</button>' +
+            '</div>'
+          );
+        }).join('');
       }
     }
 
     function copyReport() {
-      const { totals, grandTotal } = getBucketTotals();
-      const priorities = computePriorities(totals, grandTotal);
-      const lines = [
-        `[1:1:1:1 퀀트 포트폴리오 현황 - 총 ${formatKRW(grandTotal)}]`,
-        ...BUCKET_META.map(b => {
-          const v = totals[b.key] || 0;
-          const p = grandTotal > 0 ? ((v / grandTotal) * 100).toFixed(2) : '0.00';
-          return `- ${b.key}: ${p}% (${formatKRW(v)})`;
-        }),
-        ``,
-        `[오늘의 매수 우선순위]`,
-        ...priorities.map((p, i) => `${i + 1}순위. ${p.key} (${p.eligible ? '매수 가능 · ' + formatKRW(p.allocKRW) : '목표 25% 초과 보류'})`)
-      ];
-      const text = lines.join('
-');
-      const box = document.getElementById('copyBox');
+      var res = getBucketTotals();
+      var totals = res.totals;
+      var grandTotal = res.grandTotal;
+      var priorities = computePriorities(totals, grandTotal);
+      var lines = ['[1:1:1:1 퀀트 포트폴리오 현황 - 총 ' + formatKRW(grandTotal) + ']'];
+      BUCKET_META.forEach(function(b) {
+        var v = totals[b.key] || 0;
+        var p = grandTotal > 0 ? ((v / grandTotal) * 100).toFixed(2) : '0.00';
+        lines.push('- ' + b.key + ': ' + p + '% (' + formatKRW(v) + ')');
+      });
+      lines.push('');
+      lines.push('[오늘의 매수 우선순위]');
+      priorities.forEach(function(p, i) {
+        lines.push((i + 1) + '순위. ' + p.key + ' (' + (p.eligible ? '매수 가능 · ' + formatKRW(p.allocKRW) : '목표 25% 초과 보류') + ')');
+      });
+      var text = lines.join('\n');
+      var box = document.getElementById('copyBox');
       box.style.display = 'block';
       box.value = text;
       box.focus();
       box.select();
       try { document.execCommand('copy'); } catch (e) {}
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).catch(() => {});
+        navigator.clipboard.writeText(text).catch(function() {});
       }
       showToast('클립보드에 복사되었습니다!');
     }
 
-    document.addEventListener('DOMContentLoaded', () => {
-      document.getElementById('mainTabs').addEventListener('click', (e) => {
-        const btn = e.target.closest('.tab-btn');
-        if (btn) switchTab(btn.getAttribute('data-target'));
+    document.addEventListener('DOMContentLoaded', function() {
+      document.querySelectorAll('.preset-btn').forEach(function(btn) {
+        btn.addEventListener('click', function() { applyPreset(btn.getAttribute('data-preset')); });
       });
 
-      document.querySelectorAll('.preset-btn').forEach(btn => {
-        btn.addEventListener('click', () => applyPreset(btn.getAttribute('data-preset')));
-      });
-
-      document.getElementById('btnSyncMarket').addEventListener('click', () => syncMarketData(true));
-      document.getElementById('fxRate').addEventListener('change', () => { saveState(); renderAll(); });
+      document.getElementById('btnSyncMarket').addEventListener('click', function() { syncMarketData(true); });
+      document.getElementById('fxRate').addEventListener('change', function() { saveState(); renderAll(); });
       document.getElementById('todayBudget').addEventListener('input', renderAll);
       document.getElementById('tradeTicker').addEventListener('change', prefillTradePrice);
       document.getElementById('btnAddTrade').addEventListener('click', addTrade);
       document.getElementById('btnResetAll').addEventListener('click', resetAllData);
       document.getElementById('btnCopyReport').addEventListener('click', copyReport);
 
-      document.getElementById('priorityList').addEventListener('change', (e) => {
-        const el = e.target.closest('.ind-input');
+      document.getElementById('priorityList').addEventListener('change', function(e) {
+        var el = e.target.closest('.ind-input');
         if (el) updateIndicator(el.getAttribute('data-bucket'), el.getAttribute('data-field'), el.value);
       });
 
-      document.getElementById('holdingsList').addEventListener('change', (e) => {
-        const el = e.target.closest('.hold-input');
+      document.getElementById('holdingsList').addEventListener('change', function(e) {
+        var el = e.target.closest('.hold-input');
         if (el) updateHoldingDirect(el.getAttribute('data-id'), el.getAttribute('data-field'), el.value);
       });
 
-      document.getElementById('tradeLogList').addEventListener('click', (e) => {
-        const btn = e.target.closest('.del-btn');
+      document.getElementById('tradeLogList').addEventListener('click', function(e) {
+        var btn = e.target.closest('.del-btn');
         if (btn) deleteLog(Number(btn.getAttribute('data-logid')));
       });
 
