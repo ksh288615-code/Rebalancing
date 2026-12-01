@@ -1,7 +1,7 @@
 {
   "name": "1:1:1:1 퀀트 리밸런서",
   "short_name": "1:1:1:1 리밸런서",
-  "description": "QLD · SOL 미국배당다우존스(H) · GPIQ · 금현물 1:1:1:1 포트폴리오 매수 우선순위 및 추가 매수 트래커",
+  "description": "QLD · SOL 미국배당다우존스(H) · GPIQ · 금현물 1:1:1:1 포트폴리오 자동 시세·RSI 및 추가 매수 트래커",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
