@@ -1,0 +1,913 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="1:1:1:1 리밸런서" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <title>1:1:1:1 퀀트 리밸런서</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="apple-touch-icon" href="./icon.svg" />
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --card-light: #273549;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --border: #334155;
+      --primary: #3b82f6;
+      --primary-hover: #2563eb;
+      --green: #10b981;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --purple: #8b5cf6;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Malgun Gothic", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+      padding: 14px 14px 80px;
+      max-width: 540px;
+      margin: 0 auto;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 14px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    header h1 { font-size: 1.15rem; font-weight: 800; letter-spacing: -0.02em; }
+    header .sub { font-size: 0.75rem; color: var(--muted); }
+    .fx-box {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      background: var(--card);
+      padding: 5px 8px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      font-size: 0.75rem;
+    }
+    .fx-box input {
+      width: 58px;
+      background: transparent;
+      border: none;
+      color: var(--text);
+      font-weight: 700;
+      text-align: right;
+      font-size: 0.8rem;
+    }
+    .fx-box input:focus { outline: none; }
+
+    /* KPI Summary */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .kpi {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 11px 12px;
+    }
+    .kpi .label { font-size: 0.72rem; color: var(--muted); margin-bottom: 3px; }
+    .kpi .val { font-size: 1.05rem; font-weight: 800; }
+    .kpi .hint { font-size: 0.7rem; color: var(--green); margin-top: 2px; }
+
+    /* Tabs */
+    .tabs {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      background: var(--card);
+      padding: 4px;
+      border-radius: 12px;
+      margin-bottom: 14px;
+      border: 1px solid var(--border);
+    }
+    .tab-btn {
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      padding: 9px 4px;
+      font-size: 0.8rem;
+      font-weight: 700;
+      border-radius: 9px;
+      cursor: pointer;
+      transition: 0.15s;
+    }
+    .tab-btn.active {
+      background: var(--primary);
+      color: #fff;
+    }
+    .panel { display: none; }
+    .panel.active { display: block; }
+
+    /* Cards & Controls */
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+      margin-bottom: 12px;
+    }
+    .card-title {
+      font-size: 0.92rem;
+      font-weight: 800;
+      margin-bottom: 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .preset-row {
+      display: flex;
+      gap: 6px;
+      margin-bottom: 12px;
+      overflow-x: auto;
+    }
+    .preset-btn {
+      flex: 1;
+      background: var(--card-light);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 7px 6px;
+      border-radius: 8px;
+      font-size: 0.73rem;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .preset-btn:active { transform: scale(0.98); }
+
+    .invest-input-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--bg);
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      margin-bottom: 12px;
+    }
+    .invest-input-row label { font-size: 0.8rem; font-weight: 700; color: var(--muted); }
+    .invest-input-row input {
+      width: 110px;
+      background: var(--card);
+      border: 1px solid var(--primary);
+      color: #fff;
+      padding: 6px 8px;
+      border-radius: 7px;
+      font-size: 0.95rem;
+      font-weight: 800;
+      text-align: right;
+    }
+
+    /* Priority Rank Cards */
+    .rank-card {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 11px 12px;
+      margin-bottom: 9px;
+    }
+    .rank-card.rank-1 { border-left: 4px solid var(--green); }
+    .rank-card.rank-2 { border-left: 4px solid var(--primary); }
+    .rank-card.rank-hold { border-left: 4px solid var(--muted); opacity: 0.85; }
+    .rank-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 5px;
+    }
+    .badge {
+      font-size: 0.7rem;
+      font-weight: 800;
+      padding: 2px 7px;
+      border-radius: 6px;
+    }
+    .badge-1 { background: rgba(16,185,129,0.2); color: #34d399; }
+    .badge-2 { background: rgba(59,130,246,0.2); color: #60a5fa; }
+    .badge-hold { background: rgba(148,163,184,0.2); color: #cbd5e1; }
+    .rank-name { font-size: 0.9rem; font-weight: 800; margin-left: 6px; }
+    .rank-score { font-size: 0.75rem; font-weight: 700; color: var(--amber); }
+    .rank-meta {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.75rem;
+      color: var(--muted);
+      margin-bottom: 7px;
+    }
+    .rank-controls {
+      display: grid;
+      grid-template-columns: 1fr 1.2fr;
+      gap: 6px;
+      margin-bottom: 7px;
+    }
+    .mini-field {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--card);
+      padding: 5px 8px;
+      border-radius: 7px;
+      font-size: 0.72rem;
+    }
+    .mini-field input, .mini-field select {
+      background: transparent;
+      border: none;
+      color: #fff;
+      font-weight: 700;
+      font-size: 0.75rem;
+      text-align: right;
+    }
+    .mini-field input { width: 42px; border-bottom: 1px solid var(--border); }
+    .mini-field select option { background: var(--card); color: #fff; }
+    .rank-action {
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: #e2e8f0;
+      background: var(--card-light);
+      padding: 6px 9px;
+      border-radius: 7px;
+    }
+
+    /* Form Elements */
+    .form-group { margin-bottom: 10px; }
+    .form-group label { display: block; font-size: 0.76rem; color: var(--muted); margin-bottom: 4px; font-weight: 600; }
+    .form-control {
+      width: 100%;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: #fff;
+      padding: 10px 11px;
+      border-radius: 9px;
+      font-size: 0.9rem;
+      font-weight: 600;
+    }
+    .form-row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .btn-primary {
+      width: 100%;
+      background: var(--primary);
+      color: #fff;
+      border: none;
+      padding: 12px;
+      border-radius: 10px;
+      font-size: 0.92rem;
+      font-weight: 800;
+      cursor: pointer;
+      margin-top: 4px;
+    }
+    .btn-primary:active { background: var(--primary-hover); }
+    .btn-secondary {
+      background: var(--card-light);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 8px 12px;
+      border-radius: 8px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    /* Bucket Progress Bars */
+    .bucket-item { margin-bottom: 12px; }
+    .bucket-header {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.8rem;
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+    .bar-bg {
+      height: 10px;
+      background: var(--bg);
+      border-radius: 99px;
+      overflow: hidden;
+      position: relative;
+    }
+    .bar-fill {
+      height: 100%;
+      border-radius: 99px;
+      transition: width 0.3s ease;
+    }
+    .target-marker {
+      position: absolute;
+      left: 25%;
+      top: 0;
+      bottom: 0;
+      width: 2px;
+      background: #fff;
+      opacity: 0.85;
+    }
+    .bucket-sub {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.71rem;
+      color: var(--muted);
+      margin-top: 3px;
+    }
+
+    /* Holdings Table */
+    .holding-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 9px 0;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.8rem;
+    }
+    .holding-row:last-child { border-bottom: none; }
+    .holding-name { font-weight: 700; }
+    .holding-sub { font-size: 0.71rem; color: var(--muted); }
+    .holding-val { text-align: right; font-weight: 700; }
+
+    /* Logs */
+    .log-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: var(--bg);
+      padding: 8px 10px;
+      border-radius: 8px;
+      margin-bottom: 6px;
+      font-size: 0.76rem;
+    }
+    .del-btn {
+      background: rgba(239,68,68,0.18);
+      color: #f87171;
+      border: none;
+      padding: 4px 8px;
+      border-radius: 6px;
+      font-size: 0.7rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    textarea.export-box {
+      width: 100%;
+      height: 120px;
+      background: var(--bg);
+      color: #cbd5e1;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px;
+      font-size: 0.75rem;
+      margin-top: 8px;
+      display: none;
+    }
+    .toast {
+      position: fixed;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #10b981;
+      color: #064e3b;
+      font-weight: 800;
+      font-size: 0.8rem;
+      padding: 9px 16px;
+      border-radius: 99px;
+      box-shadow: 0 6px 20px rgba(0,0,0,0.4);
+      display: none;
+      z-index: 999;
+      white-space: nowrap;
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div>
+      <h1>1:1:1:1 퀀트 리밸런서</h1>
+      <div class="sub">매일 8:30 매수 우선순위 & 추가 매수 트래커</div>
+    </div>
+    <div class="fx-box">
+      <span>USD/KRW</span>
+      <input type="number" id="fxRate" value="1327.73" step="0.1" onchange="saveAndRender()" />
+      <span>원</span>
+    </div>
+  </header>
+
+  <div class="kpi-grid">
+    <div class="kpi">
+      <div class="label">순수 4대 버킷 총평가액</div>
+      <div class="val" id="kpiTotal">6,659,019원</div>
+      <div class="hint" id="kpiParity">균형 달성까지 약 1,170만 원 필요</div>
+    </div>
+    <div class="kpi">
+      <div class="label">오늘의 1순위 매수 타겟</div>
+      <div class="val" id="kpiTopPick" style="color:#34d399;">KRX 금현물</div>
+      <div class="hint" id="kpiTopGap">목표(25%) 대비 -25.00%</div>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <button class="tab-btn active" onclick="switchTab('tab-priority', this)">🎯 매수 우선순위</button>
+    <button class="tab-btn" onclick="switchTab('tab-trade', this)">➕ 추가 매수 기록</button>
+    <button class="tab-btn" onclick="switchTab('tab-portfolio', this)">📊 1:1:1:1 현황</button>
+  </div>
+
+  <!-- TAB 1: DAILY BUY PRIORITY -->
+  <div id="tab-priority" class="panel active">
+    <div class="card">
+      <div class="card-title">
+        <span>⚡ 시장 국면 빠른 적용 (RSI·BB 프리셋)</span>
+      </div>
+      <div class="preset-row">
+        <button class="preset-btn" onclick="applyPreset('normal')">☀️ 일반 장세</button>
+        <button class="preset-btn" onclick="applyPreset('nasdaq_dip')">📉 나스닥 급락 (RSI&lt;30)</button>
+        <button class="preset-btn" onclick="applyPreset('gold_div_dip')">🪙 금·배당 조정장</button>
+      </div>
+      <div class="invest-input-row">
+        <label for="todayBudget">오늘 신규 투자금 (만 원)</label>
+        <input type="number" id="todayBudget" value="50" min="0" step="5" oninput="renderAll()" />
+      </div>
+      <div id="priorityList"></div>
+    </div>
+  </div>
+
+  <!-- TAB 2: ADD PURCHASE LOGGER -->
+  <div id="tab-trade" class="panel">
+    <div class="card">
+      <div class="card-title"><span>➕ 추가 매수 체결 반영하기</span></div>
+      <div class="form-group">
+        <label>종목 선택</label>
+        <select id="tradeTicker" class="form-control" onchange="prefillTradePrice()"></select>
+      </div>
+      <div class="form-row-2">
+        <div class="form-group">
+          <label>추가 매수 수량 (주 / g)</label>
+          <input type="number" id="tradeQty" class="form-control" placeholder="예: 10" step="any" min="0" />
+        </div>
+        <div class="form-group">
+          <label id="tradePriceLabel">체결 단가 (원)</label>
+          <input type="number" id="tradePrice" class="form-control" placeholder="현재가 자동입력" step="any" min="0" />
+        </div>
+      </div>
+      <button class="btn-primary" onclick="addTrade()">매수 반영 및 비중 재계산</button>
+    </div>
+
+    <div class="card">
+      <div class="card-title">
+        <span>🧾 최근 추가 매수 이력</span>
+        <button class="btn-secondary" onclick="resetAllData()">초기 상태로 리셋</button>
+      </div>
+      <div id="tradeLogList"></div>
+    </div>
+  </div>
+
+  <!-- TAB 3: PORTFOLIO & EXPORT -->
+  <div id="tab-portfolio" class="panel">
+    <div class="card">
+      <div class="card-title"><span>⚖️ 4대 버킷 비중 (목표 각 25%)</span></div>
+      <div id="bucketBars"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">
+        <span>💼 보유 종목 상세 (수량·단가 직접 수정 가능)</span>
+      </div>
+      <div id="holdingsList"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title"><span>📋 현재 포트폴리오 & 우선순위 복사</span></div>
+      <button class="btn-primary" onclick="copyReport()">결과 복사하기 (카톡·채팅 공유용)</button>
+      <textarea id="copyBox" class="export-box" readonly></textarea>
+    </div>
+  </div>
+
+  <div id="toast" class="toast">반영되었습니다!</div>
+
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      });
+    }
+
+    const STORAGE_KEY = 'quant_rebalancer_1111_v1';
+
+    const DEFAULT_STATE = {
+      fxRate: 1327.73,
+      holdings: [
+        { id: 'GOLD', name: 'KRX 금현물 / ACE KRX금현물', bucket: '금 현물/헤지', currency: 'KRW', qty: 0, price: 15000 },
+        { id: 'SOL_SCHD', name: 'SOL 미국배당다우존스(H)', bucket: '배당성장', currency: 'KRW', qty: 1, price: 13740 },
+        { id: 'TIGER_CC', name: 'TIGER 미국나스닥100커버드콜(합성)', bucket: '커버드콜 인컴', currency: 'KRW', qty: 146, price: 9355 },
+        { id: 'GPIQ', name: 'GPIQ', bucket: '커버드콜 인컴', currency: 'USD', qty: 10, price: 51.95 },
+        { id: 'QLD', name: 'QLD', bucket: '나스닥 성장', currency: 'USD', qty: 42, price: 75.73 },
+        { id: 'QQQM', name: 'QQQM', bucket: '나스닥 성장', currency: 'USD', qty: 1, price: 276.13 }
+      ],
+      indicators: {
+        '금 현물/헤지': { rsi: 48, bb: 'mid' },
+        '배당성장': { rsi: 46, bb: 'mid_low' },
+        '커버드콜 인컴': { rsi: 51, bb: 'mid' },
+        '나스닥 성장': { rsi: 54, bb: 'mid_high' }
+      },
+      logs: []
+    };
+
+    const BUCKET_META = [
+      { key: '금 현물/헤지', color: '#f59e0b', mainTicker: 'KRX 금현물 / ACE KRX금현물' },
+      { key: '배당성장', color: '#10b981', mainTicker: 'SOL 미국배당다우존스(H)' },
+      { key: '커버드콜 인컴', color: '#8b5cf6', mainTicker: 'GPIQ / TIGER 나스닥100커버드콜' },
+      { key: '나스닥 성장', color: '#3b82f6', mainTicker: 'QLD / QQQM' }
+    ];
+
+    let state = loadState();
+
+    function loadState() {
+      try {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        if (saved) return JSON.parse(saved);
+      } catch (e) {}
+      return JSON.parse(JSON.stringify(DEFAULT_STATE));
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (e) {}
+    }
+
+    function saveAndRender() {
+      saveState();
+      renderAll();
+    }
+
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.style.display = 'block';
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => { t.style.display = 'none'; }, 2200);
+    }
+
+    function switchTab(panelId, btn) {
+      document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      document.getElementById(panelId).classList.add('active');
+      btn.classList.add('active');
+    }
+
+    function formatKRW(num) {
+      return Math.round(num).toLocaleString('ko-KR') + '원';
+    }
+
+    function getBucketTotals() {
+      const fx = parseFloat(document.getElementById('fxRate').value) || state.fxRate || 1327.73;
+      state.fxRate = fx;
+
+      const totals = {
+        '금 현물/헤지': 0,
+        '배당성장': 0,
+        '커버드콜 인컴': 0,
+        '나스닥 성장': 0
+      };
+      let grandTotal = 0;
+
+      state.holdings.forEach(h => {
+        const valKRW = h.currency === 'USD' ? h.qty * h.price * fx : h.qty * h.price;
+        totals[h.bucket] = (totals[h.bucket] || 0) + valKRW;
+        grandTotal += valKRW;
+      });
+
+      return { totals, grandTotal, fx };
+    }
+
+    function computePriorities(totals, grandTotal) {
+      const bbBonusMap = { lower: 25, mid_low: 10, mid: 0, mid_high: -5, upper: -20 };
+      const budgetKRW = (parseFloat(document.getElementById('todayBudget').value) || 0) * 10000;
+
+      const items = BUCKET_META.map(b => {
+        const val = totals[b.key] || 0;
+        const pct = grandTotal > 0 ? (val / grandTotal) * 100 : 0;
+        const gapPct = 25 - pct;
+        const ind = state.indicators[b.key] || { rsi: 50, bb: 'mid' };
+        const rsi = Number(ind.rsi) || 50;
+        const bbScore = bbBonusMap[ind.bb] || 0;
+
+        const isOverweight = pct >= 25;
+        const extremeOversold = rsi <= 30;
+        const eligible = !isOverweight || extremeOversold;
+
+        const rsiBonus = rsi <= 30 ? 30 : (rsi <= 40 ? 15 : (rsi >= 70 ? -25 : (50 - rsi) * 0.5));
+        const rawScore = Math.max(0, Math.min(100, Math.round(50 + gapPct * 1.4 + rsiBonus + bbScore)));
+
+        return {
+          ...b,
+          val,
+          pct,
+          gapPct,
+          rsi,
+          bb: ind.bb,
+          isOverweight,
+          extremeOversold,
+          eligible,
+          score: eligible ? rawScore : Math.min(25, rawScore)
+        };
+      });
+
+      items.sort((a, b) => {
+        if (a.eligible !== b.eligible) return a.eligible ? -1 : 1;
+        return b.score - a.score;
+      });
+
+      const eligibleItems = items.filter(i => i.eligible);
+      const totalWeight = eligibleItems.reduce((s, i) => s + Math.max(5, i.gapPct + (55 - i.rsi) * 0.3), 0);
+
+      items.forEach(item => {
+        if (!item.eligible || budgetKRW <= 0 || totalWeight <= 0) {
+          item.allocKRW = 0;
+        } else {
+          const w = Math.max(5, item.gapPct + (55 - item.rsi) * 0.3);
+          item.allocKRW = Math.round((budgetKRW * (w / totalWeight)) / 1000) * 1000;
+        }
+      });
+
+      return items;
+    }
+
+    function updateIndicator(bucketKey, field, value) {
+      if (!state.indicators[bucketKey]) state.indicators[bucketKey] = { rsi: 50, bb: 'mid' };
+      state.indicators[bucketKey][field] = field === 'rsi' ? Number(value) : value;
+      saveState();
+      renderAll();
+    }
+
+    function applyPreset(type) {
+      if (type === 'normal') {
+        state.indicators = {
+          '금 현물/헤지': { rsi: 48, bb: 'mid' },
+          '배당성장': { rsi: 46, bb: 'mid_low' },
+          '커버드콜 인컴': { rsi: 51, bb: 'mid' },
+          '나스닥 성장': { rsi: 54, bb: 'mid_high' }
+        };
+      } else if (type === 'nasdaq_dip') {
+        state.indicators = {
+          '금 현물/헤지': { rsi: 55, bb: 'mid_high' },
+          '배당성장': { rsi: 42, bb: 'mid_low' },
+          '커버드콜 인컴': { rsi: 29, bb: 'lower' },
+          '나스닥 성장': { rsi: 27, bb: 'lower' }
+        };
+      } else if (type === 'gold_div_dip') {
+        state.indicators = {
+          '금 현물/헤지': { rsi: 33, bb: 'lower' },
+          '배당성장': { rsi: 34, bb: 'lower' },
+          '커버드콜 인컴': { rsi: 52, bb: 'mid' },
+          '나스닥 성장': { rsi: 58, bb: 'mid_high' }
+        };
+      }
+      saveState();
+      renderAll();
+      showToast('시장 프리셋이 적용되었습니다');
+    }
+
+    function populateTradeSelect() {
+      const sel = document.getElementById('tradeTicker');
+      const currentVal = sel.value;
+      sel.innerHTML = state.holdings.map(h =>
+        `<option value="${h.id}">${h.name} (${h.bucket})</option>`
+      ).join('');
+      if (currentVal) sel.value = currentVal;
+      prefillTradePrice();
+    }
+
+    function prefillTradePrice() {
+      const id = document.getElementById('tradeTicker').value;
+      const h = state.holdings.find(x => x.id === id);
+      if (!h) return;
+      document.getElementById('tradePriceLabel').textContent = `체결 단가 (${h.currency === 'USD' ? '달러 $' : '원 ₩'})`;
+      document.getElementById('tradePrice').value = h.price;
+    }
+
+    function addTrade() {
+      const id = document.getElementById('tradeTicker').value;
+      const qty = parseFloat(document.getElementById('tradeQty').value);
+      const price = parseFloat(document.getElementById('tradePrice').value);
+
+      if (!qty || qty <= 0 || !price || price <= 0) {
+        showToast('수량과 체결 단가를 정확히 입력해 주세요');
+        return;
+      }
+
+      const h = state.holdings.find(x => x.id === id);
+      if (!h) return;
+
+      h.qty = Number((h.qty + qty).toFixed(4));
+      h.price = price;
+
+      const now = new Date();
+      const dateStr = `${now.getMonth() + 1}/${now.getDate()} ${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
+
+      state.logs.unshift({
+        logId: Date.now(),
+        date: dateStr,
+        tickerId: h.id,
+        name: h.name,
+        currency: h.currency,
+        qty,
+        price
+      });
+
+      document.getElementById('tradeQty').value = '';
+      saveState();
+      renderAll();
+      showToast(`${h.name} +${qty} 반영 완료!`);
+    }
+
+    function deleteLog(logId) {
+      const idx = state.logs.findIndex(l => l.logId === logId);
+      if (idx === -1) return;
+      const log = state.logs[idx];
+      const h = state.holdings.find(x => x.id === log.tickerId);
+      if (h) {
+        h.qty = Math.max(0, Number((h.qty - log.qty).toFixed(4)));
+      }
+      state.logs.splice(idx, 1);
+      saveState();
+      renderAll();
+      showToast('매수 내역이 취소되었습니다');
+    }
+
+    function updateHoldingDirect(id, field, val) {
+      const h = state.holdings.find(x => x.id === id);
+      const num = parseFloat(val);
+      if (!h || isNaN(num) || num < 0) return;
+      h[field] = num;
+      saveState();
+      renderAll();
+    }
+
+    function resetAllData() {
+      if (!confirm('모든 추가 매수 기록을 지우고 초기 잔고(665만 원)로 되돌릴까요?')) return;
+      state = JSON.parse(JSON.stringify(DEFAULT_STATE));
+      document.getElementById('fxRate').value = state.fxRate;
+      saveState();
+      populateTradeSelect();
+      renderAll();
+      showToast('초기 상태로 리셋되었습니다');
+    }
+
+    function renderAll() {
+      document.getElementById('fxRate').value = state.fxRate;
+      const { totals, grandTotal, fx } = getBucketTotals();
+      const priorities = computePriorities(totals, grandTotal);
+
+      document.getElementById('kpiTotal').textContent = formatKRW(grandTotal);
+      const maxBucketVal = Math.max(...Object.values(totals));
+      const neededForParity = Math.max(0, maxBucketVal * 4 - grandTotal);
+      document.getElementById('kpiParity').textContent = `균형(각 ${Math.round(maxBucketVal/10000)}만)까지 약 ${Math.round(neededForParity/10000).toLocaleString()}만 원 필요`;
+
+      const top = priorities[0];
+      if (top) {
+        document.getElementById('kpiTopPick').textContent = top.key;
+        document.getElementById('kpiTopGap').textContent = `현재 ${top.pct.toFixed(1)}% (목표 대비 ${top.gapPct >= 0 ? '-' : '+'}${Math.abs(top.gapPct).toFixed(1)}%)`;
+      }
+
+      document.getElementById('priorityList').innerHTML = priorities.map((p, idx) => {
+        const rankNum = idx + 1;
+        const cardClass = !p.eligible ? 'rank-hold' : (rankNum === 1 ? 'rank-1' : 'rank-2');
+        const badgeClass = !p.eligible ? 'badge-hold' : (rankNum === 1 ? 'badge-1' : 'badge-2');
+        const badgeText = !p.eligible ? '매수 보류' : `${rankNum}순위 추천`;
+        const actionMsg = !p.eligible
+          ? `목표 25% 초과(${p.pct.toFixed(1)}%) — RSI 30 이하 급락 전까지 매수 중단`
+          : (p.extremeOversold && p.isOverweight
+              ? `🔥 RSI ${p.rsi} 극단적 과매도 발동! 권장 매수: ${formatKRW(p.allocKRW)}`
+              : `권장 배분액: ${formatKRW(p.allocKRW)} (${p.mainTicker})`);
+
+        return `
+          <div class="rank-card ${cardClass}">
+            <div class="rank-top">
+              <div>
+                <span class="badge ${badgeClass}">${badgeText}</span>
+                <span class="rank-name">${p.key}</span>
+              </div>
+              <span class="rank-score">우선점수 ${p.score}점</span>
+            </div>
+            <div class="rank-meta">
+              <span>현재 비중: <b>${p.pct.toFixed(2)}%</b> (${formatKRW(p.val)})</span>
+              <span>목표 격차: <b>${p.gapPct > 0 ? '-' + p.gapPct.toFixed(1) + '%' : '+' + Math.abs(p.gapPct).toFixed(1) + '%'}</b></span>
+            </div>
+            <div class="rank-controls">
+              <div class="mini-field">
+                <span>RSI(14)</span>
+                <input type="number" value="${p.rsi}" min="1" max="99" onchange="updateIndicator('${p.key}', 'rsi', this.value)" />
+              </div>
+              <div class="mini-field">
+                <span>볼린저밴드</span>
+                <select onchange="updateIndicator('${p.key}', 'bb', this.value)">
+                  <option value="lower" ${p.bb==='lower'?'selected':''}>하단 터치 (+25)</option>
+                  <option value="mid_low" ${p.bb==='mid_low'?'selected':''}>중단 하회 (+10)</option>
+                  <option value="mid" ${p.bb==='mid'?'selected':''}>중단 부근 (0)</option>
+                  <option value="mid_high" ${p.bb==='mid_high'?'selected':''}>중단 상회 (-5)</option>
+                  <option value="upper" ${p.bb==='upper'?'selected':''}>상단 돌파 (-20)</option>
+                </select>
+              </div>
+            </div>
+            <div class="rank-action">${actionMsg}</div>
+          </div>
+        `;
+      }).join('');
+
+      document.getElementById('bucketBars').innerHTML = BUCKET_META.map(b => {
+        const val = totals[b.key] || 0;
+        const pct = grandTotal > 0 ? (val / grandTotal) * 100 : 0;
+        const shortfallToMax = Math.max(0, maxBucketVal - val);
+        return `
+          <div class="bucket-item">
+            <div class="bucket-header">
+              <span>${b.key}</span>
+              <span>${pct.toFixed(2)}% / 목표 25%</span>
+            </div>
+            <div class="bar-bg">
+              <div class="bar-fill" style="width:${Math.min(100, pct)}%; background:${b.color};"></div>
+              <div class="target-marker" title="목표 25%"></div>
+            </div>
+            <div class="bucket-sub">
+              <span>평가액: ${formatKRW(val)}</span>
+              <span>균형 부족액: ${formatKRW(shortfallToMax)}</span>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      document.getElementById('holdingsList').innerHTML = state.holdings.map(h => {
+        const valKRW = h.currency === 'USD' ? h.qty * h.price * fx : h.qty * h.price;
+        const pct = grandTotal > 0 ? (valKRW / grandTotal) * 100 : 0;
+        return `
+          <div class="holding-row">
+            <div>
+              <div class="holding-name">${h.name}</div>
+              <div class="holding-sub">${h.bucket} · 비중 ${pct.toFixed(2)}%</div>
+              <div style="margin-top:4px; display:flex; gap:6px; align-items:center; font-size:0.72rem; color:#94a3b8;">
+                수량 <input type="number" value="${h.qty}" step="any" style="width:52px; background:#0f172a; border:1px solid #334155; color:#fff; padding:2px 4px; border-radius:4px;" onchange="updateHoldingDirect('${h.id}','qty',this.value)" />
+                단가 <input type="number" value="${h.price}" step="any" style="width:66px; background:#0f172a; border:1px solid #334155; color:#fff; padding:2px 4px; border-radius:4px;" onchange="updateHoldingDirect('${h.id}','price',this.value)" />
+              </div>
+            </div>
+            <div class="holding-val">
+              <div>${formatKRW(valKRW)}</div>
+              ${h.currency === 'USD' ? `<div class="holding-sub">$${(h.qty * h.price).toFixed(2)}</div>` : ''}
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      const logEl = document.getElementById('tradeLogList');
+      if (!state.logs.length) {
+        logEl.innerHTML = `<div style="font-size:0.78rem; color:#94a3b8; text-align:center; padding:14px 0;">아직 기록된 추가 매수 내역이 없습니다. 위에서 매수 수량을 입력해 보세요.</div>`;
+      } else {
+        logEl.innerHTML = state.logs.map(l => `
+          <div class="log-item">
+            <div>
+              <b>${l.name}</b> +${l.qty}주 (${l.currency === 'USD' ? '$' + l.price : l.price.toLocaleString() + '원'})
+              <div style="font-size:0.68rem; color:#94a3b8;">${l.date}</div>
+            </div>
+            <button class="del-btn" onclick="deleteLog(${l.logId})">취소</button>
+          </div>
+        `).join('');
+      }
+    }
+
+    function copyReport() {
+      const { totals, grandTotal } = getBucketTotals();
+      const priorities = computePriorities(totals, grandTotal);
+      const lines = [
+        `[1:1:1:1 퀀트 포트폴리오 현황 - 총 ${formatKRW(grandTotal)}]`,
+        ...BUCKET_META.map(b => {
+          const v = totals[b.key] || 0;
+          const p = grandTotal > 0 ? ((v / grandTotal) * 100).toFixed(2) : '0.00';
+          return `- ${b.key}: ${p}% (${formatKRW(v)})`;
+        }),
+        ``,
+        `[오늘의 매수 우선순위]`,
+        ...priorities.map((p, i) => `${i + 1}순위. ${p.key} (${p.eligible ? '매수 가능 · ' + formatKRW(p.allocKRW) : '목표 25% 초과 보류'})`)
+      ];
+      const text = lines.join('
+');
+      const box = document.getElementById('copyBox');
+      box.style.display = 'block';
+      box.value = text;
+      box.focus();
+      box.select();
+      try { document.execCommand('copy'); } catch (e) {}
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).catch(() => {});
+      }
+      showToast('클립보드에 복사되었습니다!');
+    }
+
+    populateTradeSelect();
+    renderAll();
+  </script>
+</body>
+</html>
