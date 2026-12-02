@@ -2,6 +2,26 @@ module.exports = async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
 
+  const defaultUs = ['GPIQ', 'QLD', 'QQQM'];
+  const defaultKr = ['411060', '452360', '441680'];
+
+  const extraRaw = (req.query && req.query.tickers) ? String(req.query.tickers) : '';
+  const extraList = extraRaw
+    .split(',')
+    .map((s) => s.trim().toUpperCase())
+    .filter((s) => s.length > 0 && s.length <= 15);
+
+  const usSet = new Set(defaultUs);
+  const krSet = new Set(defaultKr);
+
+  for (const sym of extraList) {
+    if (/^\d{6}$/.test(sym)) {
+      krSet.add(sym);
+    } else if (/^[A-Z0-9.\-^=]+$/.test(sym)) {
+      usSet.add(sym);
+    }
+  }
+
   async function fetchLiveQuote(symbol) {
     const hosts = ['query1.finance.yahoo.com', 'query2.finance.yahoo.com'];
     for (const host of hosts) {
@@ -59,7 +79,6 @@ module.exports = async function handler(req, res) {
           bestTime = regTime;
         }
 
-        // If 1m chart bar has a newer timestamp than meta quote, use the newer 1m trade price
         if (latestBarPrice && latestBarTime > bestTime && price && Math.abs(latestBarPrice - price) / price < 0.15) {
           price = latestBarPrice;
           if (st === 'PRE') source = '프리마켓1분봉';
@@ -156,29 +175,43 @@ module.exports = async function handler(req, res) {
   }
 
   try {
-    const [qld, qqqm, gpiq, fx, krGold, krSol, krTiger, cGold, cSchd, cGpiq, cQld] = await Promise.all([
-      fetchLiveQuote('QLD'),
-      fetchLiveQuote('QQQM'),
-      fetchLiveQuote('GPIQ'),
+    const usArray = Array.from(usSet);
+    const krArray = Array.from(krSet);
+
+    const [usResults, krResults, fx, cGold, cSchd, cGpiq, cQld] = await Promise.all([
+      Promise.all(usArray.map(async (sym) => [sym, await fetchLiveQuote(sym)])),
+      Promise.all(krArray.map(async (code) => [code, await fetchNaverPrice(code)])),
       fetchLiveQuote('KRW=X'),
-      fetchNaverPrice('411060'),
-      fetchNaverPrice('452360'),
-      fetchNaverPrice('441680'),
       fetchDailyCloses('GLD'),
       fetchDailyCloses('SCHD'),
       fetchDailyCloses('GPIQ'),
       fetchDailyCloses('QLD')
     ]);
 
-    const prices = {};
-    const priceSources = {};
+    const quotes = {};
+    const quoteSources = {};
+    let qldState = '';
 
-    if (qld) { prices.QLD = qld.price; priceSources.QLD = qld.source; }
-    if (qqqm) { prices.QQQM = qqqm.price; priceSources.QQQM = qqqm.source; }
-    if (gpiq) { prices.GPIQ = gpiq.price; priceSources.GPIQ = gpiq.source; }
-    if (krGold) { prices.GOLD = krGold.price; priceSources.GOLD = krGold.source; }
-    if (krSol) { prices.SOL_SCHD = krSol.price; priceSources.SOL_SCHD = krSol.source; }
-    if (krTiger) { prices.TIGER_CC = krTiger.price; priceSources.TIGER_CC = krTiger.source; }
+    for (const [sym, info] of usResults) {
+      if (info) {
+        quotes[sym] = info.price;
+        quoteSources[sym] = info.source;
+        if (sym === 'QLD') qldState = info.state || '';
+      }
+    }
+
+    for (const [code, info] of krResults) {
+      if (info) {
+        quotes[code] = info.price;
+        quoteSources[code] = info.source;
+      }
+    }
+
+    const prices = { ...quotes };
+    const priceSources = { ...quoteSources };
+    if (quotes['411060']) { prices.GOLD = quotes['411060']; priceSources.GOLD = quoteSources['411060']; }
+    if (quotes['452360']) { prices.SOL_SCHD = quotes['452360']; priceSources.SOL_SCHD = quoteSources['452360']; }
+    if (quotes['441680']) { prices.TIGER_CC = quotes['441680']; priceSources.TIGER_CC = quoteSources['441680']; }
 
     const indicators = {
       '금 현물/헤지': { rsi: Math.round(calcRSI(cGold)), bb: calcBollingerPos(cGold) },
@@ -187,15 +220,13 @@ module.exports = async function handler(req, res) {
       '나스닥 성장': { rsi: Math.round(calcRSI(cQld)), bb: calcBollingerPos(cQld) }
     };
 
-    const st = (qld && qld.state) || '';
-    const mode = st === 'REGULAR' ? 'REGULAR_LIVE' : ((st === 'PRE' || st === 'POST') ? 'EXTENDED_LIVE' : 'CLOSE_SYNC');
+    const mode = qldState === 'REGULAR' ? 'REGULAR_LIVE' : ((qldState === 'PRE' || qldState === 'POST') ? 'EXTENDED_LIVE' : 'CLOSE_SYNC');
 
     return res.status(200).json({
       ok: true,
       mode,
       updatedAt: new Date().toISOString(),
       fxRate: fx ? fx.price : null,
-      futures: { nqPct: 0, ymPct: 0, gcPct: 0 },
       prices,
       priceSources,
       indicators
