@@ -40,19 +40,24 @@ module.exports = async function handler(req, res) {
         const quote = (result.indicators && result.indicators.quote && result.indicators.quote[0]) || {};
         const closes = (quote.close || []).filter((v) => typeof v === 'number' && !isNaN(v));
         const meta = result.meta || {};
-        const regPrice = meta.regularMarketPrice;
-        const prePrice = meta.preMarketPrice;
-        const postPrice = meta.postMarketPrice;
-        const prevClose = meta.chartPreviousClose || meta.previousClose || (closes.length >= 2 ? closes[closes.length - 2] : closes[closes.length - 1]);
-        const lastPrice = typeof regPrice === 'number' && regPrice > 0
-          ? regPrice
-          : (closes.length ? closes[closes.length - 1] : prevClose);
+
+        const latestClose = closes.length ? closes[closes.length - 1] : null;
+        const regPrice = typeof meta.regularMarketPrice === 'number' && meta.regularMarketPrice > 0
+          ? meta.regularMarketPrice
+          : latestClose;
+
+        const prevClose = (typeof meta.chartPreviousClose === 'number' && meta.chartPreviousClose > 0)
+          ? meta.chartPreviousClose
+          : (closes.length >= 2 ? closes[closes.length - 2] : regPrice);
+
+        const prePrice = typeof meta.preMarketPrice === 'number' && meta.preMarketPrice > 0 ? meta.preMarketPrice : null;
+        const postPrice = typeof meta.postMarketPrice === 'number' && meta.postMarketPrice > 0 ? meta.postMarketPrice : null;
 
         return {
           closes,
-          lastPrice,
-          prePrice: typeof prePrice === 'number' && prePrice > 0 ? prePrice : null,
-          postPrice: typeof postPrice === 'number' && postPrice > 0 ? postPrice : null,
+          lastPrice: regPrice,
+          prePrice,
+          postPrice,
           prevClose,
           marketState: meta.marketState || ''
         };
@@ -125,202 +130,13 @@ module.exports = async function handler(req, res) {
 
   function getFuturesChangePct(fut) {
     if (!fut || !fut.lastPrice || !fut.prevClose || fut.prevClose <= 0) return 0;
-    return (fut.lastPrice - fut.prevClose) / fut.prevClose;
+    const rawPct = (fut.lastPrice - fut.prevClose) / fut.prevClose;
+    // Guard against bogus futures quotes (> 8% daily jump)
+    if (Math.abs(rawPct) > 0.08) return 0;
+    return rawPct;
   }
 
   function withLiveClose(closes, pctChange, mult = 1) {
     if (!closes || !closes.length) return closes;
     const base = closes[closes.length - 1];
-    const synthetic = base * (1 + pctChange * mult);
-    return [...closes, synthetic];
-  }
-
-  function resolveUsAsset(item, futPct, mult = 1, futLabel = 'NQ선물') {
-    if (!item || !item.lastPrice) return null;
-    const st = item.marketState;
-
-    if (st === 'REGULAR') {
-      return {
-        price: Math.round(item.lastPrice * 100) / 100,
-        source: '미본장실시간',
-        effectivePct: item.prevClose > 0 ? (item.lastPrice - item.prevClose) / item.prevClose : 0
-      };
-    }
-
-    if (st === 'PRE' && item.prePrice) {
-      return {
-        price: Math.round(item.prePrice * 100) / 100,
-        source: '프리마켓실시간',
-        effectivePct: (item.prePrice - item.lastPrice) / item.lastPrice
-      };
-    }
-
-    if ((st === 'POST' || st === 'POSTPOST') && item.postPrice) {
-      return {
-        price: Math.round(item.postPrice * 100) / 100,
-        source: '애프터실시간',
-        effectivePct: (item.postPrice - item.lastPrice) / item.lastPrice
-      };
-    }
-
-    const projected = item.lastPrice * (1 + futPct * mult);
-    const pctDisp = futPct * mult * 100;
-    return {
-      price: Math.round(projected * 100) / 100,
-      source: `${futLabel}(${pctDisp >= 0 ? '+' : ''}${pctDisp.toFixed(2)}%)`,
-      effectivePct: futPct * mult
-    };
-  }
-
-  try {
-    const yahooEntries = await Promise.allSettled(
-      Object.entries(symbols).map(async ([key, sym]) => [key, await fetchYahoo(sym)])
-    );
-
-    const fetched = {};
-    for (const item of yahooEntries) {
-      if (item.status === 'fulfilled') {
-        const [k, v] = item.value;
-        fetched[k] = v;
-      }
-    }
-
-    const krCodes = {
-      SOL_SCHD: '452360',
-      TIGER_CC: '441680',
-      GOLD: '411060'
-    };
-    const naverEntries = await Promise.allSettled(
-      Object.entries(krCodes).map(async ([key, code]) => [key, await fetchNaverPrice(code)])
-    );
-    const naverData = {};
-    for (const item of naverEntries) {
-      if (item.status === 'fulfilled' && item.value[1] && item.value[1].price > 0) {
-        naverData[item.value[0]] = item.value[1];
-      }
-    }
-
-    const fxRate = fetched.USDKRW && fetched.USDKRW.lastPrice
-      ? Math.round(fetched.USDKRW.lastPrice * 100) / 100
-      : null;
-
-    const nqPct = getFuturesChangePct(fetched.NQ_FUT);
-    const ymPct = getFuturesChangePct(fetched.YM_FUT);
-    const gcPct = getFuturesChangePct(fetched.GC_FUT);
-
-    const usState = (fetched.QLD && fetched.QLD.marketState) || (fetched.QQQM && fetched.QQQM.marketState) || '';
-    const usRegularOpen = usState === 'REGULAR';
-    const usExtendedOpen = usState === 'PRE' || usState === 'POST' || usState === 'POSTPOST';
-
-    const ccPct = nqPct >= 0 ? nqPct * 0.5 : nqPct * 0.85;
-
-    const prices = {};
-    const priceSources = {};
-
-    const krGoldOpen = naverData.GOLD && naverData.GOLD.status === 'OPEN';
-    const baseGold = (naverData.GOLD && naverData.GOLD.price) || (fetched.KRX_GOLD && fetched.KRX_GOLD.lastPrice);
-    if (baseGold) {
-      if (krGoldOpen) {
-        prices.GOLD = Math.round(baseGold);
-        priceSources.GOLD = 'KRX실시간';
-      } else {
-        prices.GOLD = Math.round(baseGold * (1 + gcPct));
-        priceSources.GOLD = `금선물(${gcPct >= 0 ? '+' : ''}${(gcPct * 100).toFixed(2)}%)`;
-      }
-    }
-
-    const baseSol = (naverData.SOL_SCHD && naverData.SOL_SCHD.price) || (fetched.SOL_SCHD && fetched.SOL_SCHD.lastPrice);
-    if (baseSol) {
-      if (naverData.SOL_SCHD && naverData.SOL_SCHD.status === 'OPEN') {
-        prices.SOL_SCHD = Math.round(baseSol);
-        priceSources.SOL_SCHD = 'KRX실시간';
-      } else {
-        prices.SOL_SCHD = Math.round(baseSol * (1 + ymPct));
-        priceSources.SOL_SCHD = `다우선물(${ymPct >= 0 ? '+' : ''}${(ymPct * 100).toFixed(2)}%)`;
-      }
-    }
-
-    const baseTiger = (naverData.TIGER_CC && naverData.TIGER_CC.price) || (fetched.TIGER_CC && fetched.TIGER_CC.lastPrice);
-    if (baseTiger) {
-      if (naverData.TIGER_CC && naverData.TIGER_CC.status === 'OPEN') {
-        prices.TIGER_CC = Math.round(baseTiger);
-        priceSources.TIGER_CC = 'KRX실시간';
-      } else {
-        prices.TIGER_CC = Math.round(baseTiger * (1 + ccPct));
-        priceSources.TIGER_CC = '나스닥선물반영';
-      }
-    }
-
-    const gpiqRes = resolveUsAsset(fetched.GPIQ, nqPct >= 0 ? 0.5 : 0.85, nqPct, 'NQ선물');
-    if (gpiqRes) {
-      prices.GPIQ = gpiqRes.price;
-      priceSources.GPIQ = gpiqRes.source;
-    }
-
-    const qldRes = resolveUsAsset(fetched.QLD, nqPct, 2, 'NQ선물2x');
-    if (qldRes) {
-      prices.QLD = qldRes.price;
-      priceSources.QLD = qldRes.source;
-    }
-
-    const qqqmRes = resolveUsAsset(fetched.QQQM, nqPct, 1, 'NQ선물');
-    if (qqqmRes) {
-      prices.QQQM = qqqmRes.price;
-      priceSources.QQQM = qqqmRes.source;
-    }
-
-    const indicators = {};
-    if (fetched.GOLD_PROXY && fetched.GOLD_PROXY.closes && fetched.GOLD_PROXY.closes.length) {
-      const c = usRegularOpen ? fetched.GOLD_PROXY.closes : withLiveClose(fetched.GOLD_PROXY.closes, gcPct, 1);
-      indicators['금 현물/헤지'] = {
-        rsi: Math.round(calcRSI(c)),
-        bb: calcBollingerPos(c).bb
-      };
-    }
-    if (fetched.SCHD_PROXY && fetched.SCHD_PROXY.closes && fetched.SCHD_PROXY.closes.length) {
-      const c = usRegularOpen ? fetched.SCHD_PROXY.closes : withLiveClose(fetched.SCHD_PROXY.closes, ymPct, 1);
-      indicators['배당성장'] = {
-        rsi: Math.round(calcRSI(c)),
-        bb: calcBollingerPos(c).bb
-      };
-    }
-    if (fetched.GPIQ && fetched.GPIQ.closes && fetched.GPIQ.closes.length) {
-      const eff = gpiqRes ? gpiqRes.effectivePct : ccPct;
-      const c = usRegularOpen ? fetched.GPIQ.closes : withLiveClose(fetched.GPIQ.closes, eff, 1);
-      indicators['커버드콜 인컴'] = {
-        rsi: Math.round(calcRSI(c)),
-        bb: calcBollingerPos(c).bb
-      };
-    }
-    if (fetched.QLD && fetched.QLD.closes && fetched.QLD.closes.length) {
-      const eff = qldRes ? qldRes.effectivePct : nqPct * 2;
-      const c = usRegularOpen ? fetched.QLD.closes : withLiveClose(fetched.QLD.closes, eff, 1);
-      indicators['나스닥 성장'] = {
-        rsi: Math.round(calcRSI(c)),
-        bb: calcBollingerPos(c).bb
-      };
-    }
-
-    const mode = usRegularOpen
-      ? 'REGULAR_LIVE'
-      : (usExtendedOpen ? 'EXTENDED_LIVE' : 'FUTURES_LIVE');
-
-    return res.status(200).json({
-      ok: true,
-      mode,
-      usMarketState: usState,
-      updatedAt: new Date().toISOString(),
-      fxRate,
-      futures: {
-        nqPct: Math.round(nqPct * 10000) / 100,
-        ymPct: Math.round(ymPct * 10000) / 100,
-        gcPct: Math.round(gcPct * 10000) / 100
-      },
-      prices,
-      priceSources,
-      indicators
-    });
-  } catch (err) {
-    return res.status(500).json({ ok: false, error: err.message });
-  }
-};
+    const synthetic = base * (1 +
