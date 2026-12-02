@@ -1,35 +1,50 @@
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Cache-Control', 's-maxage=300, stale-while-revalidate=600');
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
 
-  // Representative liquid tickers for each bucket + KR tickers + USD/KRW
-  // Note: Yahoo Finance chart API provides daily OHLC closes without API key
   const symbols = {
-    GOLD_PROXY: 'GLD',        // Gold spot proxy for RSI/BB
-    SCHD_PROXY: 'SCHD',       // US Dividend Dow Jones proxy for RSI/BB
-    GPIQ: 'GPIQ',             // Covered call income
-    QLD: 'QLD',               // Nasdaq 100 2x
-    QQQM: 'QQQM',             // Nasdaq 100
-    SOL_SCHD: '452360.KS',    // SOL 미국배당다우존스(H)
-    TIGER_CC: '441680.KS',    // TIGER 미국나스닥100커버드콜(합성)
-    KRX_GOLD: '411060.KS',    // ACE KRX금현물
+    GOLD_PROXY: 'GLD',
+    SCHD_PROXY: 'SCHD',
+    GPIQ: 'GPIQ',
+    QLD: 'QLD',
+    QQQM: 'QQQM',
+    SOL_SCHD: '452360.KS',
+    TIGER_CC: '441680.KS',
+    KRX_GOLD: '411060.KS',
     USDKRW: 'KRW=X'
   };
 
-  async function fetchHistory(symbol) {
+  async function fetchYahoo(symbol) {
     const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=3mo&interval=1d`;
     const r = await fetch(url, {
-      headers: { 'User-Agent': 'Mozilla/5.0' }
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+      }
     });
-    if (!r.ok) throw new Error(`HTTP ${r.status} for ${symbol}`);
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const data = await r.json();
     const result = data?.chart?.result?.[0];
-    if (!result) throw new Error(`No data for ${symbol}`);
+    if (!result) throw new Error('No result');
     const closesRaw = result.indicators?.quote?.[0]?.close || [];
     const closes = closesRaw.filter((v) => typeof v === 'number' && !isNaN(v));
     const metaPrice = result.meta?.regularMarketPrice;
-    const lastPrice = typeof metaPrice === 'number' ? metaPrice : closes[closes.length - 1];
+    const prevClose = result.meta?.chartPreviousClose;
+    const lastPrice = typeof metaPrice === 'number' && metaPrice > 0
+      ? metaPrice
+      : (closes.length ? closes[closes.length - 1] : prevClose);
     return { closes, lastPrice };
+  }
+
+  async function fetchNaverPrice(code) {
+    const url = `https://polling.finance.naver.com/api/realtime/domestic/stock/${code}`;
+    const r = await fetch(url, {
+      headers: { 'User-Agent': 'Mozilla/5.0' }
+    });
+    if (!r.ok) throw new Error(`Naver HTTP ${r.status}`);
+    const data = await r.json();
+    const raw = data?.datas?.[0]?.closePrice || data?.datas?.[0]?.nv;
+    if (!raw) throw new Error('No Naver price');
+    return Number(String(raw).replace(/,/g, ''));
   }
 
   function calcRSI(closes, period = 14) {
@@ -77,27 +92,42 @@ export default async function handler(req, res) {
   }
 
   try {
-    const entries = await Promise.allSettled(
-      Object.entries(symbols).map(async ([key, sym]) => [key, await fetchHistory(sym)])
+    const yahooEntries = await Promise.allSettled(
+      Object.entries(symbols).map(async ([key, sym]) => [key, await fetchYahoo(sym)])
     );
 
     const fetched = {};
-    for (const item of entries) {
+    for (const item of yahooEntries) {
       if (item.status === 'fulfilled') {
         const [k, v] = item.value;
         fetched[k] = v;
       }
     }
 
+    const krCodes = {
+      SOL_SCHD: '452360',
+      TIGER_CC: '441680',
+      GOLD: '411060'
+    };
+    const naverEntries = await Promise.allSettled(
+      Object.entries(krCodes).map(async ([key, code]) => [key, await fetchNaverPrice(code)])
+    );
+    const naverPrices = {};
+    for (const item of naverEntries) {
+      if (item.status === 'fulfilled' && item.value[1] > 0) {
+        naverPrices[item.value[0]] = item.value[1];
+      }
+    }
+
     const fxRate = fetched.USDKRW?.lastPrice ? Math.round(fetched.USDKRW.lastPrice * 100) / 100 : null;
 
     const prices = {};
-    if (fetched.KRX_GOLD?.lastPrice) prices.GOLD = Math.round(fetched.KRX_GOLD.lastPrice);
-    if (fetched.SOL_SCHD?.lastPrice) prices.SOL_SCHD = Math.round(fetched.SOL_SCHD.lastPrice);
-    if (fetched.TIGER_CC?.lastPrice) prices.TIGER_CC = Math.round(fetched.TIGER_CC.lastPrice);
-    if (fetched.GPIQ?.lastPrice) prices.GPIQ = Math.round(fetched.GPIQ.lastPrice * 100) / 100;
-    if (fetched.QLD?.lastPrice) prices.QLD = Math.round(fetched.QLD.lastPrice * 100) / 100;
-    if (fetched.QQQM?.lastPrice) prices.QQQM = Math.round(fetched.QQQM.lastPrice * 100) / 100;
+    prices.GOLD = naverPrices.GOLD || (fetched.KRX_GOLD?.lastPrice ? Math.round(fetched.KRX_GOLD.lastPrice) : null);
+    prices.SOL_SCHD = naverPrices.SOL_SCHD || (fetched.SOL_SCHD?.lastPrice ? Math.round(fetched.SOL_SCHD.lastPrice) : null);
+    prices.TIGER_CC = naverPrices.TIGER_CC || (fetched.TIGER_CC?.lastPrice ? Math.round(fetched.TIGER_CC.lastPrice) : null);
+    prices.GPIQ = fetched.GPIQ?.lastPrice ? Math.round(fetched.GPIQ.lastPrice * 100) / 100 : null;
+    prices.QLD = fetched.QLD?.lastPrice ? Math.round(fetched.QLD.lastPrice * 100) / 100 : null;
+    prices.QQQM = fetched.QQQM?.lastPrice ? Math.round(fetched.QQQM.lastPrice * 100) / 100 : null;
 
     const indicators = {};
     if (fetched.GOLD_PROXY?.closes?.length) {
