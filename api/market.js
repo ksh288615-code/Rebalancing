@@ -2,50 +2,69 @@ module.exports = async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
 
-  const usSymbols = {
-    GPIQ: 'GPIQ',
-    QLD: 'QLD',
-    QQQM: 'QQQM',
-    USDKRW: 'KRW=X'
-  };
-
-  const rsiSymbols = {
-    '금 현물/헤지': 'GLD',
-    '배당성장': 'SCHD',
-    '커버드콜 인컴': 'GPIQ',
-    '나스닥 성장': 'QLD'
-  };
-
-  // Fetch exact current price (1d range gives cleanest meta.regularMarketPrice / pre / post)
   async function fetchLiveQuote(symbol) {
     const hosts = ['query1.finance.yahoo.com', 'query2.finance.yahoo.com'];
     for (const host of hosts) {
       try {
-        const url = `https://${host}/v8/finance/chart/${encodeURIComponent(symbol)}?range=1d&interval=1m&includePrePost=true`;
-        const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+        const url = `https://${host}/v8/finance/chart/${encodeURIComponent(symbol)}?range=1d&interval=1m&includePrePost=true&_=${Date.now()}`;
+        const r = await fetch(url, {
+          headers: {
+            'User-Agent': 'Mozilla/5.0',
+            'Cache-Control': 'no-cache'
+          }
+        });
         if (!r.ok) continue;
         const data = await r.json();
         const result = data && data.chart && data.chart.result && data.chart.result[0];
         if (!result || !result.meta) continue;
         const meta = result.meta;
 
+        const timestamps = result.timestamp || [];
+        const closes = (result.indicators && result.indicators.quote && result.indicators.quote[0] && result.indicators.quote[0].close) || [];
+
+        let latestBarPrice = null;
+        let latestBarTime = 0;
+        for (let i = closes.length - 1; i >= 0; i--) {
+          if (typeof closes[i] === 'number' && !isNaN(closes[i]) && closes[i] > 0) {
+            latestBarPrice = closes[i];
+            latestBarTime = timestamps[i] || 0;
+            break;
+          }
+        }
+
         const reg = typeof meta.regularMarketPrice === 'number' && meta.regularMarketPrice > 0 ? meta.regularMarketPrice : null;
         const pre = typeof meta.preMarketPrice === 'number' && meta.preMarketPrice > 0 ? meta.preMarketPrice : null;
         const post = typeof meta.postMarketPrice === 'number' && meta.postMarketPrice > 0 ? meta.postMarketPrice : null;
+
+        const regTime = meta.regularMarketTime || 0;
+        const preTime = meta.preMarketTime || 0;
+        const postTime = meta.postMarketTime || 0;
         const st = meta.marketState || '';
 
         let price = reg;
         let source = '미본장종가';
+        let bestTime = regTime;
 
-        if (st === 'REGULAR' && reg) {
-          price = reg;
-          source = '미본장실시간';
-        } else if (st === 'PRE' && pre && reg && Math.abs(pre - reg) / reg < 0.15) {
+        if (st === 'PRE' && pre && preTime >= bestTime) {
           price = pre;
           source = '프리마켓실시간';
-        } else if ((st === 'POST' || st === 'POSTPOST') && post && reg && Math.abs(post - reg) / reg < 0.15) {
+          bestTime = preTime;
+        } else if ((st === 'POST' || st === 'POSTPOST') && post && postTime >= bestTime) {
           price = post;
           source = '애프터실시간';
+          bestTime = postTime;
+        } else if (st === 'REGULAR' && reg) {
+          price = reg;
+          source = '미본장실시간';
+          bestTime = regTime;
+        }
+
+        // If 1m chart bar has a newer timestamp than meta quote, use the newer 1m trade price
+        if (latestBarPrice && latestBarTime > bestTime && price && Math.abs(latestBarPrice - price) / price < 0.15) {
+          price = latestBarPrice;
+          if (st === 'PRE') source = '프리마켓1분봉';
+          else if (st === 'POST' || st === 'POSTPOST') source = '애프터1분봉';
+          else if (st === 'REGULAR') source = '미본장1분봉';
         }
 
         if (price) {
