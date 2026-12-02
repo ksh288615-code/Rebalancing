@@ -616,22 +616,51 @@
     var state = loadState();
 
     function loadState() {
+      var candidateKeys = [
+        'quant_rebalancer_1111_v9',
+        'quant_rebalancer_1111_v8',
+        'quant_rebalancer_1111_v7',
+        'quant_rebalancer_1111_v6',
+        'quant_rebalancer_1111_v5',
+        'quant_rebalancer_1111_v4',
+        'quant_rebalancer_1111_v3',
+        'quant_rebalancer_1111_v2'
+      ];
       try {
-        var saved = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('quant_rebalancer_1111_v7') || localStorage.getItem('quant_rebalancer_1111_v6');
-        if (saved) {
-          var parsed = JSON.parse(saved);
-          if (!parsed.priceSources) parsed.priceSources = {};
-          if (Array.isArray(parsed.holdings)) {
-            parsed.holdings.forEach(function(h) {
-              if (!h.symbol) {
-                if (h.id === 'GOLD') h.symbol = '411060';
-                else if (h.id === 'SOL_SCHD') h.symbol = '452360';
-                else if (h.id === 'TIGER_CC') h.symbol = '441680';
-                else h.symbol = h.id;
-              }
-            });
+        // Also scan any localStorage key starting with quant_rebalancer
+        for (var k = 0; k < localStorage.length; k++) {
+          var keyName = localStorage.key(k);
+          if (keyName && keyName.indexOf('quant_rebalancer') === 0 && candidateKeys.indexOf(keyName) === -1) {
+            candidateKeys.push(keyName);
           }
-          return parsed;
+        }
+        var bestParsed = null;
+        for (var i = 0; i < candidateKeys.length; i++) {
+          var raw = localStorage.getItem(candidateKeys[i]);
+          if (!raw) continue;
+          var parsed = JSON.parse(raw);
+          if (!parsed || !Array.isArray(parsed.holdings)) continue;
+          // Prefer the version that has user trade logs or custom holdings
+          if (!bestParsed) bestParsed = parsed;
+          if ((parsed.logs && parsed.logs.length > 0) || parsed.holdings.length > 6) {
+            bestParsed = parsed;
+            break;
+          }
+        }
+        if (bestParsed) {
+          if (!bestParsed.priceSources) bestParsed.priceSources = {};
+          bestParsed.holdings.forEach(function(h) {
+            if (!h.symbol) {
+              if (h.id === 'GOLD') h.symbol = '411060';
+              else if (h.id === 'SOL_SCHD') h.symbol = '452360';
+              else if (h.id === 'TIGER_CC') h.symbol = '441680';
+              else h.symbol = h.id;
+            }
+            if (typeof h.builtIn === 'undefined') {
+              h.builtIn = ['GOLD', 'SOL_SCHD', 'TIGER_CC', 'GPIQ', 'QLD', 'QQQM'].indexOf(h.id) !== -1;
+            }
+          });
+          return bestParsed;
         }
       } catch (e) {}
       return JSON.parse(JSON.stringify(DEFAULT_STATE));
@@ -715,3 +744,473 @@
       return Math.round(num).toLocaleString('ko-KR') + '원';
     }
 
+    function getBucketTotals() {
+      var fxEl = document.getElementById('fxRate');
+      var fx = (fxEl && parseFloat(fxEl.value)) || state.fxRate || 1327.73;
+      state.fxRate = fx;
+
+      var totals = {
+        '금 현물/헤지': 0,
+        '배당성장': 0,
+        '커버드콜 인컴': 0,
+        '나스닥 성장': 0
+      };
+      var grandTotal = 0;
+
+      state.holdings.forEach(function(h) {
+        var valKRW = h.currency === 'USD' ? h.qty * h.price * fx : h.qty * h.price;
+        totals[h.bucket] = (totals[h.bucket] || 0) + valKRW;
+        grandTotal += valKRW;
+      });
+
+      return { totals: totals, grandTotal: grandTotal, fx: fx };
+    }
+
+    function computePriorities(totals, grandTotal) {
+      var bbBonusMap = { lower: 25, mid_low: 10, mid: 0, mid_high: -5, upper: -20 };
+      var budgetEl = document.getElementById('todayBudget');
+      var budgetKRW = ((budgetEl && parseFloat(budgetEl.value)) || 0) * 10000;
+
+      var items = BUCKET_META.map(function(b) {
+        var val = totals[b.key] || 0;
+        var pct = grandTotal > 0 ? (val / grandTotal) * 100 : 0;
+        var gapPct = 25 - pct;
+        var ind = state.indicators[b.key] || { rsi: 50, bb: 'mid' };
+        var rsi = Number(ind.rsi) || 50;
+        var bbScore = bbBonusMap[ind.bb] || 0;
+
+        var isOverweight = pct >= 25;
+        var extremeOversold = rsi <= 30;
+        var eligible = !isOverweight || extremeOversold;
+
+        var rsiBonus = rsi <= 30 ? 30 : (rsi <= 40 ? 15 : (rsi >= 70 ? -25 : (50 - rsi) * 0.5));
+        var rawScore = Math.max(0, Math.min(100, Math.round(50 + gapPct * 1.4 + rsiBonus + bbScore)));
+
+        return {
+          key: b.key,
+          color: b.color,
+          mainTicker: b.mainTicker,
+          val: val,
+          pct: pct,
+          gapPct: gapPct,
+          rsi: rsi,
+          bb: ind.bb,
+          isOverweight: isOverweight,
+          extremeOversold: extremeOversold,
+          eligible: eligible,
+          score: eligible ? rawScore : Math.min(25, rawScore)
+        };
+      });
+
+      items.sort(function(a, b) {
+        if (a.eligible !== b.eligible) return a.eligible ? -1 : 1;
+        return b.score - a.score;
+      });
+
+      var eligibleItems = items.filter(function(i) { return i.eligible; });
+      var totalWeight = eligibleItems.reduce(function(s, i) { return s + Math.max(5, i.gapPct + (55 - i.rsi) * 0.3); }, 0);
+
+      items.forEach(function(item) {
+        if (!item.eligible || budgetKRW <= 0 || totalWeight <= 0) {
+          item.allocKRW = 0;
+        } else {
+          var w = Math.max(5, item.gapPct + (55 - item.rsi) * 0.3);
+          item.allocKRW = Math.round((budgetKRW * (w / totalWeight)) / 1000) * 1000;
+        }
+      });
+
+      return items;
+    }
+
+    function updateIndicator(bucketKey, field, value) {
+      if (!state.indicators[bucketKey]) state.indicators[bucketKey] = { rsi: 50, bb: 'mid' };
+      state.indicators[bucketKey][field] = field === 'rsi' ? Number(value) : value;
+      saveState();
+      renderAll();
+    }
+
+    function applyPreset(type) {
+      if (type === 'normal') {
+        state.indicators = {
+          '금 현물/헤지': { rsi: 48, bb: 'mid' },
+          '배당성장': { rsi: 46, bb: 'mid_low' },
+          '커버드콜 인컴': { rsi: 51, bb: 'mid' },
+          '나스닥 성장': { rsi: 54, bb: 'mid_high' }
+        };
+      } else if (type === 'nasdaq_dip') {
+        state.indicators = {
+          '금 현물/헤지': { rsi: 55, bb: 'mid_high' },
+          '배당성장': { rsi: 42, bb: 'mid_low' },
+          '커버드콜 인컴': { rsi: 29, bb: 'lower' },
+          '나스닥 성장': { rsi: 27, bb: 'lower' }
+        };
+      } else if (type === 'gold_div_dip') {
+        state.indicators = {
+          '금 현물/헤지': { rsi: 33, bb: 'lower' },
+          '배당성장': { rsi: 34, bb: 'lower' },
+          '커버드콜 인컴': { rsi: 52, bb: 'mid' },
+          '나스닥 성장': { rsi: 58, bb: 'mid_high' }
+        };
+      }
+      saveState();
+      renderAll();
+      showToast('시뮬레이션 프리셋이 적용되었습니다');
+    }
+
+    function populateTradeSelect() {
+      var sel = document.getElementById('tradeTicker');
+      if (!sel) return;
+      var currentVal = sel.value;
+      sel.innerHTML = state.holdings.map(function(h) {
+        return '<option value="' + h.id + '">' + h.name + ' (' + h.bucket + ')</option>';
+      }).join('');
+      if (currentVal && state.holdings.some(function(h) { return h.id === currentVal; })) {
+        sel.value = currentVal;
+      }
+      prefillTradePrice();
+    }
+
+    function prefillTradePrice() {
+      var sel = document.getElementById('tradeTicker');
+      if (!sel) return;
+      var h = state.holdings.find(function(x) { return x.id === sel.value; });
+      if (!h) return;
+      document.getElementById('tradePriceLabel').textContent = '체결 단가 (' + (h.currency === 'USD' ? '달러 $' : '원 ₩') + ')';
+      document.getElementById('tradePrice').value = h.price;
+    }
+
+    function addCustomStock() {
+      var rawCode = (document.getElementById('newTickerCode').value || '').trim().toUpperCase();
+      var rawName = (document.getElementById('newTickerName').value || '').trim();
+      var bucket = document.getElementById('newTickerBucket').value;
+      var qty = parseFloat(document.getElementById('newTickerQty').value);
+
+      if (!rawCode) {
+        showToast('티커(예: NVDA) 또는 6자리 종목코드(예: 005930)를 입력하세요');
+        return;
+      }
+      if (isNaN(qty) || qty < 0) qty = 0;
+
+      var isKorean = /^\d{6}$/.test(rawCode);
+      if (!isKorean && !/^[A-Z0-9.\-^=]+$/.test(rawCode)) {
+        showToast('올바른 미국 티커 또는 한국 6자리 코드를 입력해 주세요');
+        return;
+      }
+
+      var existing = state.holdings.find(function(h) { return (h.symbol || h.id) === rawCode; });
+      if (existing) {
+        existing.qty = Number((existing.qty + qty).toFixed(4));
+        if (rawName) existing.name = rawName;
+        existing.bucket = bucket;
+      } else {
+        state.holdings.push({
+          id: 'CUSTOM_' + rawCode + '_' + Date.now(),
+          symbol: rawCode,
+          name: rawName || rawCode,
+          bucket: bucket,
+          currency: isKorean ? 'KRW' : 'USD',
+          qty: qty,
+          price: isKorean ? 10000 : 100,
+          builtIn: false
+        });
+      }
+
+      document.getElementById('newTickerCode').value = '';
+      document.getElementById('newTickerName').value = '';
+      document.getElementById('newTickerQty').value = '';
+
+      saveState();
+      populateTradeSelect();
+      renderAll();
+      syncMarketData(false);
+      showToast((rawName || rawCode) + ' 종목이 추가되었습니다!');
+    }
+
+    function removeHolding(id) {
+      var h = state.holdings.find(function(x) { return x.id === id; });
+      if (!h) return;
+      if (!confirm(h.name + ' 종목을 포트폴리오 목록에서 삭제할까요?')) return;
+      state.holdings = state.holdings.filter(function(x) { return x.id !== id; });
+      saveState();
+      populateTradeSelect();
+      renderAll();
+      showToast(h.name + ' 삭제 완료');
+    }
+
+    function addTrade() {
+      var id = document.getElementById('tradeTicker').value;
+      var qty = parseFloat(document.getElementById('tradeQty').value);
+      var price = parseFloat(document.getElementById('tradePrice').value);
+
+      if (!qty || qty <= 0 || !price || price <= 0) {
+        showToast('수량과 체결 단가를 정확히 입력해 주세요');
+        return;
+      }
+
+      var h = state.holdings.find(function(x) { return x.id === id; });
+      if (!h) return;
+
+      h.qty = Number((h.qty + qty).toFixed(4));
+      h.price = price;
+
+      var now = new Date();
+      var dateStr = (now.getMonth() + 1) + '/' + now.getDate() + ' ' + String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+
+      state.logs.unshift({
+        logId: Date.now(),
+        date: dateStr,
+        tickerId: h.id,
+        name: h.name,
+        currency: h.currency,
+        qty: qty,
+        price: price
+      });
+
+      document.getElementById('tradeQty').value = '';
+      saveState();
+      renderAll();
+      showToast(h.name + ' +' + qty + ' 반영 완료!');
+    }
+
+    function deleteLog(logId) {
+      var idx = state.logs.findIndex(function(l) { return l.logId === logId; });
+      if (idx === -1) return;
+      var log = state.logs[idx];
+      var h = state.holdings.find(function(x) { return x.id === log.tickerId; });
+      if (h) {
+        h.qty = Math.max(0, Number((h.qty - log.qty).toFixed(4)));
+      }
+      state.logs.splice(idx, 1);
+      saveState();
+      renderAll();
+      showToast('매수 내역이 취소되었습니다');
+    }
+
+    function updateHoldingDirect(id, field, val) {
+      var h = state.holdings.find(function(x) { return x.id === id; });
+      var num = parseFloat(val);
+      if (!h || isNaN(num) || num < 0) return;
+      h[field] = num;
+      saveState();
+      renderAll();
+    }
+
+    function resetAllData() {
+      if (!confirm('추가한 개별종목과 매수 기록을 모두 지우고 초기 상태로 되돌릴까요?')) return;
+      state = JSON.parse(JSON.stringify(DEFAULT_STATE));
+      document.getElementById('fxRate').value = state.fxRate;
+      saveState();
+      populateTradeSelect();
+      renderAll();
+      syncMarketData(false);
+      showToast('초기 상태로 리셋되었습니다');
+    }
+
+    function renderAll(previousGrandTotal) {
+      document.getElementById('fxRate').value = state.fxRate;
+      var res = getBucketTotals();
+      var totals = res.totals;
+      var grandTotal = res.grandTotal;
+      var fx = res.fx;
+      var priorities = computePriorities(totals, grandTotal);
+
+      document.getElementById('kpiTotal').textContent = formatKRW(grandTotal);
+      var maxBucketVal = Math.max.apply(null, Object.values(totals));
+      var neededForParity = Math.max(0, maxBucketVal * 4 - grandTotal);
+
+      var deltaEl = document.getElementById('kpiDelta');
+      if (typeof previousGrandTotal === 'number' && previousGrandTotal > 0 && Math.abs(grandTotal - previousGrandTotal) >= 10) {
+        var diff = grandTotal - previousGrandTotal;
+        var sign = diff > 0 ? '+' : '-';
+        deltaEl.style.color = diff > 0 ? '#34d399' : '#f87171';
+        deltaEl.textContent = '시세 반영 변동: ' + sign + formatKRW(Math.abs(diff));
+      } else {
+        deltaEl.style.color = '#34d399';
+        deltaEl.textContent = '균형까지 약 ' + Math.round(neededForParity / 10000).toLocaleString() + '만 원 필요';
+      }
+
+      var top = priorities[0];
+      if (top) {
+        document.getElementById('kpiTopPick').textContent = top.key;
+        document.getElementById('kpiTopGap').textContent = '현재 ' + top.pct.toFixed(1) + '% (목표 대비 ' + (top.gapPct >= 0 ? '-' : '+') + Math.abs(top.gapPct).toFixed(1) + '%)';
+      }
+
+      document.getElementById('priorityList').innerHTML = priorities.map(function(p, idx) {
+        var rankNum = idx + 1;
+        var cardClass = !p.eligible ? 'rank-hold' : (rankNum === 1 ? 'rank-1' : 'rank-2');
+        var badgeClass = !p.eligible ? 'badge-hold' : (rankNum === 1 ? 'badge-1' : 'badge-2');
+        var badgeText = !p.eligible ? '매수 보류' : rankNum + '순위 추천';
+        var actionMsg = !p.eligible
+          ? '목표 25% 초과(' + p.pct.toFixed(1) + '%) — RSI 30 이하 급락 전까지 매수 중단'
+          : (p.extremeOversold && p.isOverweight
+              ? '🔥 RSI ' + p.rsi + ' 극단적 과매도 발동! 권장 매수: ' + formatKRW(p.allocKRW)
+              : '권장 배분액: ' + formatKRW(p.allocKRW) + ' (' + p.mainTicker + ')');
+
+        return (
+          '<div class="rank-card ' + cardClass + '">' +
+            '<div class="rank-top">' +
+              '<div>' +
+                '<span class="badge ' + badgeClass + '">' + badgeText + '</span>' +
+                '<span class="rank-name">' + p.key + '</span>' +
+              '</div>' +
+              '<span class="rank-score">우선점수 ' + p.score + '점</span>' +
+            '</div>' +
+            '<div class="rank-meta">' +
+              '<span>현재 비중: <b>' + p.pct.toFixed(2) + '%</b> (' + formatKRW(p.val) + ')</span>' +
+              '<span>목표 격차: <b>' + (p.gapPct > 0 ? '-' + p.gapPct.toFixed(1) + '%' : '+' + Math.abs(p.gapPct).toFixed(1) + '%') + '</b></span>' +
+            '</div>' +
+            '<div class="rank-controls">' +
+              '<div class="mini-field">' +
+                '<span>RSI(14)</span>' +
+                '<input type="number" data-bucket="' + p.key + '" data-field="rsi" class="ind-input" value="' + p.rsi + '" min="1" max="99" />' +
+              '</div>' +
+              '<div class="mini-field">' +
+                '<span>볼린저밴드</span>' +
+                '<select data-bucket="' + p.key + '" data-field="bb" class="ind-input">' +
+                  '<option value="lower"' + (p.bb === 'lower' ? ' selected' : '') + '>하단 터치 (+25)</option>' +
+                  '<option value="mid_low"' + (p.bb === 'mid_low' ? ' selected' : '') + '>중단 하회 (+10)</option>' +
+                  '<option value="mid"' + (p.bb === 'mid' ? ' selected' : '') + '>중단 부근 (0)</option>' +
+                  '<option value="mid_high"' + (p.bb === 'mid_high' ? ' selected' : '') + '>중단 상회 (-5)</option>' +
+                  '<option value="upper"' + (p.bb === 'upper' ? ' selected' : '') + '>상단 돌파 (-20)</option>' +
+                '</select>' +
+              '</div>' +
+            '</div>' +
+            '<div class="rank-action">' + actionMsg + '</div>' +
+          '</div>'
+        );
+      }).join('');
+
+      document.getElementById('bucketBars').innerHTML = BUCKET_META.map(function(b) {
+        var val = totals[b.key] || 0;
+        var pct = grandTotal > 0 ? (val / grandTotal) * 100 : 0;
+        var shortfallToMax = Math.max(0, maxBucketVal - val);
+        return (
+          '<div class="bucket-item">' +
+            '<div class="bucket-header">' +
+              '<span>' + b.key + '</span>' +
+              '<span>' + pct.toFixed(2) + '% / 목표 25%</span>' +
+            '</div>' +
+            '<div class="bar-bg">' +
+              '<div class="bar-fill" style="width:' + Math.min(100, pct) + '%; background:' + b.color + ';"></div>' +
+              '<div class="target-marker" title="목표 25%"></div>' +
+            '</div>' +
+            '<div class="bucket-sub">' +
+              '<span>평가액: ' + formatKRW(val) + '</span>' +
+              '<span>균형 부족액: ' + formatKRW(shortfallToMax) + '</span>' +
+            '</div>' +
+          '</div>'
+        );
+      }).join('');
+
+      document.getElementById('holdingsList').innerHTML = state.holdings.map(function(h) {
+        var valKRW = h.currency === 'USD' ? h.qty * h.price * fx : h.qty * h.price;
+        var pct = grandTotal > 0 ? (valKRW / grandTotal) * 100 : 0;
+        var sym = h.symbol || h.id;
+        var src = state.priceSources && (state.priceSources[sym] || state.priceSources[h.id]);
+        return (
+          '<div class="holding-row">' +
+            '<div>' +
+              '<div class="holding-name">' + h.name + (src ? '<span class="live-badge">' + src + '</span>' : '') + '</div>' +
+              '<div class="holding-sub">' + h.bucket + ' · 코드 ' + sym + ' · 비중 ' + pct.toFixed(2) + '%</div>' +
+              '<div style="margin-top:4px; display:flex; gap:6px; align-items:center; font-size:0.72rem; color:#94a3b8;">' +
+                '수량 <input type="number" class="hold-input" data-id="' + h.id + '" data-field="qty" value="' + h.qty + '" step="any" style="width:52px; background:#0f172a; border:1px solid #334155; color:#fff; padding:2px 4px; border-radius:4px;" /> ' +
+                '현재가 <input type="number" class="hold-input" data-id="' + h.id + '" data-field="price" value="' + h.price + '" step="any" style="width:66px; background:#0f172a; border:1px solid #334155; color:#fff; padding:2px 4px; border-radius:4px;" />' +
+              '</div>' +
+            '</div>' +
+            '<div class="holding-val">' +
+              '<div>' + formatKRW(valKRW) + '</div>' +
+              (h.currency === 'USD' ? '<div class="holding-sub">$' + (h.qty * h.price).toFixed(2) + '</div>' : '') +
+              (!h.builtIn ? '<button type="button" class="remove-hold-btn" data-removeid="' + h.id + '">종목삭제</button>' : '') +
+            '</div>' +
+          '</div>'
+        );
+      }).join('');
+
+      var logEl = document.getElementById('tradeLogList');
+      if (!state.logs.length) {
+        logEl.innerHTML = '<div style="font-size:0.78rem; color:#94a3b8; text-align:center; padding:14px 0;">아직 기록된 추가 매수 내역이 없습니다. 위에서 매수 수량을 입력해 보세요.</div>';
+      } else {
+        logEl.innerHTML = state.logs.map(function(l) {
+          return (
+            '<div class="log-item">' +
+              '<div>' +
+                '<b>' + l.name + '</b> +' + l.qty + '주 (' + (l.currency === 'USD' ? '$' + l.price : l.price.toLocaleString() + '원') + ')' +
+                '<div style="font-size:0.68rem; color:#94a3b8;">' + l.date + '</div>' +
+              '</div>' +
+              '<button type="button" class="del-btn" data-logid="' + l.logId + '">취소</button>' +
+            '</div>'
+          );
+        }).join('');
+      }
+    }
+
+    function copyReport() {
+      var res = getBucketTotals();
+      var totals = res.totals;
+      var grandTotal = res.grandTotal;
+      var priorities = computePriorities(totals, grandTotal);
+      var lines = ['[1:1:1:1 퀀트 포트폴리오 현황 - 총 ' + formatKRW(grandTotal) + ']'];
+      BUCKET_META.forEach(function(b) {
+        var v = totals[b.key] || 0;
+        var p = grandTotal > 0 ? ((v / grandTotal) * 100).toFixed(2) : '0.00';
+        lines.push('- ' + b.key + ': ' + p + '% (' + formatKRW(v) + ')');
+      });
+      lines.push('');
+      lines.push('[오늘의 매수 우선순위]');
+      priorities.forEach(function(p, i) {
+        lines.push((i + 1) + '순위. ' + p.key + ' (' + (p.eligible ? '매수 가능 · ' + formatKRW(p.allocKRW) : '목표 25% 초과 보류') + ')');
+      });
+      var text = lines.join('\n');
+      var box = document.getElementById('copyBox');
+      box.style.display = 'block';
+      box.value = text;
+      box.focus();
+      box.select();
+      try { document.execCommand('copy'); } catch (e) {}
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).catch(function() {});
+      }
+      showToast('클립보드에 복사되었습니다!');
+    }
+
+    document.addEventListener('DOMContentLoaded', function() {
+      document.querySelectorAll('.preset-btn').forEach(function(btn) {
+        btn.addEventListener('click', function() { applyPreset(btn.getAttribute('data-preset')); });
+      });
+
+      document.getElementById('btnSyncMarket').addEventListener('click', function() { syncMarketData(true); });
+      document.getElementById('fxRate').addEventListener('change', function() { saveState(); renderAll(); });
+      document.getElementById('todayBudget').addEventListener('input', renderAll);
+      document.getElementById('tradeTicker').addEventListener('change', prefillTradePrice);
+      document.getElementById('btnAddTrade').addEventListener('click', addTrade);
+      document.getElementById('btnAddCustomStock').addEventListener('click', addCustomStock);
+      document.getElementById('btnResetAll').addEventListener('click', resetAllData);
+      document.getElementById('btnCopyReport').addEventListener('click', copyReport);
+
+      document.getElementById('priorityList').addEventListener('change', function(e) {
+        var el = e.target.closest('.ind-input');
+        if (el) updateIndicator(el.getAttribute('data-bucket'), el.getAttribute('data-field'), el.value);
+      });
+
+      document.getElementById('holdingsList').addEventListener('change', function(e) {
+        var el = e.target.closest('.hold-input');
+        if (el) updateHoldingDirect(el.getAttribute('data-id'), el.getAttribute('data-field'), el.value);
+      });
+
+      document.getElementById('holdingsList').addEventListener('click', function(e) {
+        var btn = e.target.closest('.remove-hold-btn');
+        if (btn) removeHolding(btn.getAttribute('data-removeid'));
+      });
+
+      document.getElementById('tradeLogList').addEventListener('click', function(e) {
+        var btn = e.target.closest('.del-btn');
+        if (btn) deleteLog(Number(btn.getAttribute('data-logid')));
+      });
+
+      populateTradeSelect();
+      renderAll();
+      syncMarketData(false);
+    });
+  </script>
+</body>
+</html>
