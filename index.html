@@ -68,7 +68,6 @@
     }
     .fx-box input:focus { outline: none; }
 
-    /* Live Sync Bar */
     .sync-bar {
       display: flex;
       justify-content: space-between;
@@ -95,7 +94,6 @@
     }
     .sync-btn:disabled { opacity: 0.6; }
 
-    /* KPI Summary */
     .kpi-grid {
       display: grid;
       grid-template-columns: 1fr 1fr;
@@ -112,7 +110,6 @@
     .kpi .val { font-size: 1.05rem; font-weight: 800; }
     .kpi .hint { font-size: 0.7rem; color: var(--green); margin-top: 2px; }
 
-    /* Pure CSS Radio Tabs */
     .tab-radio { display: none; }
     .tabs {
       display: grid;
@@ -151,7 +148,6 @@
     #radio-trade:checked ~ #tab-trade { display: block; }
     #radio-portfolio:checked ~ #tab-portfolio { display: block; }
 
-    /* Cards & Controls */
     .card {
       background: var(--card);
       border: 1px solid var(--border);
@@ -211,7 +207,6 @@
       text-align: right;
     }
 
-    /* Priority Rank Cards */
     .rank-card {
       background: var(--bg);
       border: 1px solid var(--border);
@@ -280,7 +275,6 @@
       border-radius: 7px;
     }
 
-    /* Form Elements */
     .form-group { margin-bottom: 10px; }
     .form-group label { display: block; font-size: 0.76rem; color: var(--muted); margin-bottom: 4px; font-weight: 600; }
     .form-control {
@@ -320,7 +314,6 @@
       touch-action: manipulation;
     }
 
-    /* Bucket Progress Bars */
     .bucket-item { margin-bottom: 12px; }
     .bucket-header {
       display: flex;
@@ -358,7 +351,6 @@
       margin-top: 3px;
     }
 
-    /* Holdings Table */
     .holding-row {
       display: flex;
       justify-content: space-between;
@@ -381,7 +373,6 @@
       margin-left: 4px;
     }
 
-    /* Logs */
     .log-item {
       display: flex;
       justify-content: space-between;
@@ -474,7 +465,6 @@
     <label for="radio-portfolio" class="tab-label">📊 1:1:1:1 현황</label>
   </div>
 
-  <!-- TAB 1: DAILY BUY PRIORITY -->
   <div id="tab-priority" class="panel">
     <div class="card">
       <div class="card-title">
@@ -493,7 +483,6 @@
     </div>
   </div>
 
-  <!-- TAB 2: ADD PURCHASE LOGGER -->
   <div id="tab-trade" class="panel">
     <div class="card">
       <div class="card-title"><span>➕ 추가 매수 체결 반영하기</span></div>
@@ -523,7 +512,6 @@
     </div>
   </div>
 
-  <!-- TAB 3: PORTFOLIO & EXPORT -->
   <div id="tab-portfolio" class="panel">
     <div class="card">
       <div class="card-title"><span>⚖️ 4대 버킷 비중 (목표 각 25%)</span></div>
@@ -555,7 +543,7 @@
       }).catch(function() {});
     }
 
-    var STORAGE_KEY = 'quant_rebalancer_1111_v5';
+    var STORAGE_KEY = 'quant_rebalancer_1111_v6';
 
     var DEFAULT_STATE = {
       fxRate: 1327.73,
@@ -589,7 +577,7 @@
 
     function loadState() {
       try {
-        var saved = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('quant_rebalancer_1111_v4') || localStorage.getItem('quant_rebalancer_1111_v3');
+        var saved = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('quant_rebalancer_1111_v5') || localStorage.getItem('quant_rebalancer_1111_v4');
         if (saved) {
           var parsed = JSON.parse(saved);
           if (!Array.isArray(parsed.liveUpdatedIds)) parsed.liveUpdatedIds = [];
@@ -1029,8 +1017,7 @@
       priorities.forEach(function(p, i) {
         lines.push((i + 1) + '순위. ' + p.key + ' (' + (p.eligible ? '매수 가능 · ' + formatKRW(p.allocKRW) : '목표 25% 초과 보류') + ')');
       });
-      var text = lines.join('
-');
+      var text = lines.join('\n');
       var box = document.getElementById('copyBox');
       box.style.display = 'block';
       box.value = text;
