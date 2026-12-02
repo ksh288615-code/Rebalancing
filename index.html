@@ -38,35 +38,47 @@
       margin: 0 auto;
     }
     header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
       margin-bottom: 10px;
       padding-bottom: 10px;
       border-bottom: 1px solid var(--border);
     }
+    .header-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+    }
     header h1 { font-size: 1.15rem; font-weight: 800; letter-spacing: -0.02em; }
-    header .sub { font-size: 0.73rem; color: var(--muted); }
+    header .sub { font-size: 0.72rem; color: var(--muted); }
+    .ticker-strip {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
     .fx-box {
       display: flex;
       align-items: center;
+      justify-content: space-between;
       gap: 4px;
       background: var(--card);
-      padding: 5px 8px;
+      padding: 6px 9px;
       border-radius: 8px;
       border: 1px solid var(--border);
-      font-size: 0.75rem;
+      font-size: 0.73rem;
     }
+    .fx-box span.lbl { color: var(--muted); font-weight: 700; white-space: nowrap; }
     .fx-box input {
-      width: 58px;
+      width: 66px;
       background: transparent;
       border: none;
       color: var(--text);
-      font-weight: 700;
+      font-weight: 800;
       text-align: right;
       font-size: 0.8rem;
     }
     .fx-box input:focus { outline: none; }
+    .gold-box { border-color: rgba(245, 158, 11, 0.4); }
+    .gold-box .gold-val { color: #fbbf24; font-weight: 800; font-size: 0.8rem; }
 
     .sync-bar {
       display: flex;
@@ -436,19 +448,29 @@
 <body>
 
   <header>
-    <div>
-      <h1>1:1:1:1 퀀트 리밸런서</h1>
-      <div class="sub">ETF·개별종목 실시간 현재가 &amp; 자동 비중 트래커</div>
+    <div class="header-top">
+      <div>
+        <h1>1:1:1:1 퀀트 리밸런서</h1>
+        <div class="sub">ETF·개별종목·금현물 실시간 현재가 트래커</div>
+      </div>
     </div>
-    <div class="fx-box">
-      <span>USD/KRW</span>
-      <input type="number" id="fxRate" value="1327.73" step="0.1" />
-      <span>원</span>
+    <div class="ticker-strip">
+      <div class="fx-box">
+        <span class="lbl">USD/KRW</span>
+        <div>
+          <input type="number" id="fxRate" value="1327.73" step="0.1" />
+          <span>원</span>
+        </div>
+      </div>
+      <div class="fx-box gold-box">
+        <span class="lbl" id="goldRateLabel">KRX 금(1g)</span>
+        <span class="gold-val" id="goldRateDisplay">로딩중...</span>
+      </div>
     </div>
   </header>
 
   <div class="sync-bar">
-    <span class="sync-status" id="syncStatus">📡 현재가·환율·RSI 불러오는 중...</span>
+    <span class="sync-status" id="syncStatus">📡 현재가·환율·금시세 불러오는 중...</span>
     <button type="button" class="sync-btn" id="btnSyncMarket">🔄 지금 업데이트</button>
   </div>
 
@@ -583,14 +605,16 @@
       }).catch(function() {});
     }
 
-    var STORAGE_KEY = 'quant_rebalancer_1111_v9';
+    var STORAGE_KEY = 'quant_rebalancer_1111_v10';
 
     var DEFAULT_STATE = {
       fxRate: 1327.73,
+      goldKrw1g: null,
+      goldSource: 'KRX 금(1g)',
       lastSync: null,
       priceSources: {},
       holdings: [
-        { id: 'GOLD', symbol: '411060', name: 'KRX 금현물 / ACE KRX금현물', bucket: '금 현물/헤지', currency: 'KRW', qty: 0, price: 21420, builtIn: true },
+        { id: 'GOLD', symbol: '411060', name: 'KRX 금현물 / ACE KRX금현물', bucket: '금 현물/헤지', currency: 'KRW', qty: 0, price: 132000, builtIn: true },
         { id: 'SOL_SCHD', symbol: '452360', name: 'SOL 미국배당다우존스(H)', bucket: '배당성장', currency: 'KRW', qty: 1, price: 13740, builtIn: true },
         { id: 'TIGER_CC', symbol: '441680', name: 'TIGER 미국나스닥100커버드콜(합성)', bucket: '커버드콜 인컴', currency: 'KRW', qty: 146, price: 9355, builtIn: true },
         { id: 'GPIQ', symbol: 'GPIQ', name: 'GPIQ', bucket: '커버드콜 인컴', currency: 'USD', qty: 10, price: 51.49, builtIn: true },
@@ -617,6 +641,7 @@
 
     function loadState() {
       var candidateKeys = [
+        'quant_rebalancer_1111_v10',
         'quant_rebalancer_1111_v9',
         'quant_rebalancer_1111_v8',
         'quant_rebalancer_1111_v7',
@@ -627,7 +652,6 @@
         'quant_rebalancer_1111_v2'
       ];
       try {
-        // Also scan any localStorage key starting with quant_rebalancer
         for (var k = 0; k < localStorage.length; k++) {
           var keyName = localStorage.key(k);
           if (keyName && keyName.indexOf('quant_rebalancer') === 0 && candidateKeys.indexOf(keyName) === -1) {
@@ -640,7 +664,6 @@
           if (!raw) continue;
           var parsed = JSON.parse(raw);
           if (!parsed || !Array.isArray(parsed.holdings)) continue;
-          // Prefer the version that has user trade logs or custom holdings
           if (!bestParsed) bestParsed = parsed;
           if ((parsed.logs && parsed.logs.length > 0) || parsed.holdings.length > 6) {
             bestParsed = parsed;
@@ -685,7 +708,7 @@
       var statusEl = document.getElementById('syncStatus');
       var btn = document.getElementById('btnSyncMarket');
       if (btn) btn.disabled = true;
-      if (statusEl) statusEl.textContent = '⏳ ETF·개별종목 현재가 및 환율 동기화 중...';
+      if (statusEl) statusEl.textContent = '⏳ 현재가·환율·금시세 동기화 중...';
 
       var beforeTotal = getBucketTotals().grandTotal;
 
@@ -701,12 +724,18 @@
         if (typeof data.fxRate === 'number' && data.fxRate > 0) {
           state.fxRate = data.fxRate;
         }
-        if (data.priceSources) state.priceSources = data.priceSources;
+        if (typeof data.goldKrw1g === 'number' && data.goldKrw1g > 0) {
+          state.goldKrw1g = data.goldKrw1g;
+        }
+        if (data.priceSources) {
+          state.priceSources = data.priceSources;
+          if (data.priceSources.GOLD) state.goldSource = data.priceSources.GOLD;
+        }
 
         if (data.prices) {
           state.holdings.forEach(function(h) {
             var sym = h.symbol || h.id;
-            var liveP = data.prices[sym] || data.prices[h.id];
+            var liveP = (h.id === 'GOLD' && data.prices.GOLD) ? data.prices.GOLD : (data.prices[sym] || data.prices[h.id]);
             if (typeof liveP === 'number' && liveP > 0) {
               h.price = liveP;
             }
@@ -726,8 +755,8 @@
         prefillTradePrice();
         renderAll(beforeTotal);
 
-        if (statusEl) statusEl.textContent = '✅ 전 종목 현재가·환율·RSI 반영 완료 (' + label + ')';
-        if (manual) showToast('ETF·개별종목 최신 현재가가 반영되었습니다!');
+        if (statusEl) statusEl.textContent = '✅ 전 종목·환율·금시세 반영 완료 (' + label + ')';
+        if (manual) showToast('최신 환율과 실시간 금시세가 반영되었습니다!');
       } catch (err) {
         if (statusEl) {
           statusEl.textContent = state.lastSync
@@ -1008,6 +1037,16 @@
 
     function renderAll(previousGrandTotal) {
       document.getElementById('fxRate').value = state.fxRate;
+
+      var goldLbl = document.getElementById('goldRateLabel');
+      var goldDisp = document.getElementById('goldRateDisplay');
+      if (goldLbl) goldLbl.textContent = (state.goldSource || 'KRX 금(1g)');
+      if (goldDisp) {
+        goldDisp.textContent = state.goldKrw1g
+          ? Math.round(state.goldKrw1g).toLocaleString('ko-KR') + '원'
+          : '조회중...';
+      }
+
       var res = getBucketTotals();
       var totals = res.totals;
       var grandTotal = res.grandTotal;
@@ -1106,7 +1145,7 @@
         var valKRW = h.currency === 'USD' ? h.qty * h.price * fx : h.qty * h.price;
         var pct = grandTotal > 0 ? (valKRW / grandTotal) * 100 : 0;
         var sym = h.symbol || h.id;
-        var src = state.priceSources && (state.priceSources[sym] || state.priceSources[h.id]);
+        var src = state.priceSources && (state.priceSources[h.id] || state.priceSources[sym]);
         return (
           '<div class="holding-row">' +
             '<div>' +
