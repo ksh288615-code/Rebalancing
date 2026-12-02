@@ -15,9 +15,7 @@ module.exports = async function handler(req, res) {
   const krSet = new Set(defaultKr);
 
   for (const sym of extraList) {
-    if (/^\d{6}$/.test(sym)) {
-      krSet.add(sym);
-    } else if (/^[A-Z0-9.\-^=]+$/.test(sym)) {
+    if (/^\d{6}$/.test(sym)) { krSet.add(sym); } else if (/^[A-Z0-9.\-^=]+$/.test(sym)) {
       usSet.add(sym);
     }
   }
@@ -133,6 +131,21 @@ module.exports = async function handler(req, res) {
     }
   }
 
+  async function fetchKrxGoldSpot() {
+    try {
+      const url = 'https://m.stock.naver.com/front-api/marketIndex/productDetail?category=metals&reutersCode=M04020000';
+      const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+      if (!r.ok) return null;
+      const data = await r.json();
+      const raw = data && data.result && (data.result.closePrice || data.result.calcPrice);
+      if (!raw) return null;
+      const val = Number(String(raw).replace(/,/g, ''));
+      return val > 0 ? Math.round(val) : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
   function calcRSI(closes, period = 14) {
     if (!closes || closes.length < period + 1) return 50;
     let gains = 0;
@@ -178,10 +191,12 @@ module.exports = async function handler(req, res) {
     const usArray = Array.from(usSet);
     const krArray = Array.from(krSet);
 
-    const [usResults, krResults, fx, cGold, cSchd, cGpiq, cQld] = await Promise.all([
+    const [usResults, krResults, fx, goldOz, krxGold1g, cGold, cSchd, cGpiq, cQld] = await Promise.all([
       Promise.all(usArray.map(async (sym) => [sym, await fetchLiveQuote(sym)])),
       Promise.all(krArray.map(async (code) => [code, await fetchNaverPrice(code)])),
       fetchLiveQuote('KRW=X'),
+      fetchLiveQuote('GC=F'),
+      fetchKrxGoldSpot(),
       fetchDailyCloses('GLD'),
       fetchDailyCloses('SCHD'),
       fetchDailyCloses('GPIQ'),
@@ -207,9 +222,20 @@ module.exports = async function handler(req, res) {
       }
     }
 
+    const fxVal = fx ? fx.price : null;
+    const goldOzVal = goldOz ? goldOz.price : null;
+    const intlGold1gKrw = (fxVal && goldOzVal) ? Math.round((goldOzVal * fxVal) / 31.1034768) : null;
+    const goldKrw1g = krxGold1g || intlGold1gKrw;
+
     const prices = { ...quotes };
     const priceSources = { ...quoteSources };
-    if (quotes['411060']) { prices.GOLD = quotes['411060']; priceSources.GOLD = quoteSources['411060']; }
+    if (goldKrw1g) {
+      prices.GOLD = goldKrw1g;
+      priceSources.GOLD = krxGold1g ? 'KRX금1g' : '국제금환산';
+    } else if (quotes['411060']) {
+      prices.GOLD = quotes['411060'];
+      priceSources.GOLD = quoteSources['411060'];
+    }
     if (quotes['452360']) { prices.SOL_SCHD = quotes['452360']; priceSources.SOL_SCHD = quoteSources['452360']; }
     if (quotes['441680']) { prices.TIGER_CC = quotes['441680']; priceSources.TIGER_CC = quoteSources['441680']; }
 
@@ -226,7 +252,9 @@ module.exports = async function handler(req, res) {
       ok: true,
       mode,
       updatedAt: new Date().toISOString(),
-      fxRate: fx ? fx.price : null,
+      fxRate: fxVal,
+      goldKrw1g,
+      goldUsdOz: goldOzVal,
       prices,
       priceSources,
       indicators
