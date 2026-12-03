@@ -113,7 +113,7 @@
       display: grid;
       grid-template-columns: 1fr 1fr;
       gap: 10px;
-      margin-bottom: 14px;
+      margin-bottom: 10px;
     }
     .kpi {
       background: var(--card);
@@ -123,8 +123,46 @@
       box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
     }
     .kpi .label { font-size: 0.74rem; color: var(--muted); margin-bottom: 4px; font-weight: 600; }
-    .kpi .val { font-size: 1.08rem; font-weight: 800; letter-spacing: -0.01em; color: var(--text); }
+    .kpi .val { font-size: 1.06rem; font-weight: 800; letter-spacing: -0.01em; color: var(--text); }
     .kpi .hint { font-size: 0.72rem; color: var(--green); margin-top: 4px; line-height: 1.35; font-weight: 600; }
+
+    .div-banner {
+      background: linear-gradient(135deg, #ecfdf5 0%, #f0fdf4 100%);
+      border: 1px solid #a7f3d0;
+      border-radius: 13px;
+      padding: 12px 14px;
+      margin-bottom: 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .div-banner-left .div-title { font-size: 0.75rem; font-weight: 700; color: #065f46; }
+    .div-banner-left .div-main { font-size: 1.05rem; font-weight: 800; color: #047857; margin-top: 2px; }
+    .div-banner-left .div-sub { font-size: 0.72rem; color: #059669; margin-top: 2px; font-weight: 600; }
+    .div-tax-box {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      background: #ffffff;
+      border: 1px solid #a7f3d0;
+      padding: 5px 8px;
+      border-radius: 8px;
+      font-size: 0.72rem;
+      color: #065f46;
+      font-weight: 700;
+    }
+    .div-tax-box input {
+      width: 42px;
+      border: none;
+      background: transparent;
+      text-align: right;
+      font-weight: 800;
+      color: #047857;
+      font-size: 0.76rem;
+    }
+    .div-tax-box input:focus { outline: none; }
 
     .tab-radio { display: none; }
     .tabs {
@@ -348,6 +386,55 @@
     }
     .btn-secondary:active { background: #e2e8f0; }
 
+    .div-summary-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .div-stat-box {
+      background: var(--card-light);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 11px;
+    }
+    .div-stat-lbl { font-size: 0.71rem; color: var(--muted); font-weight: 600; }
+    .div-stat-val { font-size: 0.95rem; font-weight: 800; color: var(--text); margin-top: 2px; }
+    .div-stat-sub { font-size: 0.7rem; color: var(--muted); margin-top: 2px; }
+    .div-item-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 9px 10px;
+      background: var(--card-light);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      margin-bottom: 7px;
+      font-size: 0.78rem;
+      gap: 8px;
+    }
+    .div-item-row:last-child { margin-bottom: 0; }
+    .div-pill-pay {
+      display: inline-block;
+      background: #d1fae5;
+      color: #065f46;
+      font-size: 0.66rem;
+      font-weight: 800;
+      padding: 2px 6px;
+      border-radius: 5px;
+      margin-left: 5px;
+    }
+    .div-pill-skip {
+      display: inline-block;
+      background: #e2e8f0;
+      color: #475569;
+      font-size: 0.66rem;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 5px;
+      margin-left: 5px;
+    }
+
     .bucket-item {
       background: var(--card-light);
       border: 1px solid var(--border);
@@ -505,9 +592,18 @@
     }
     .holding-inputs {
       display: flex;
-      gap: 8px;
+      gap: 6px;
       align-items: center;
       flex-wrap: wrap;
+    }
+    .mini-ctrl-inp {
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      color: #0f172a;
+      padding: 4px 6px;
+      border-radius: 6px;
+      font-weight: 700;
+      font-size: 0.74rem;
     }
     .live-badge {
       display: inline-block;
@@ -631,7 +727,7 @@
     <div class="header-top">
       <div>
         <h1>Portfolio</h1>
-        <div class="sub">커스텀 비중 · 자동 시세·RSI 리밸런서</div>
+        <div class="sub">커스텀 비중 · 자동 시세·배당·RSI 리밸런서</div>
       </div>
     </div>
     <div class="ticker-strip">
@@ -667,6 +763,19 @@
     </div>
   </div>
 
+  <div class="div-banner">
+    <div class="div-banner-left">
+      <div class="div-title" id="bannerDivTitle">💰 이번 달 예상 배당금 (세후 / 세전)</div>
+      <div class="div-main" id="bannerDivNet">세후 0원 · 세전 0원</div>
+      <div class="div-sub" id="bannerDivSub">연간 예상 세후 0원 (세전 0원)</div>
+    </div>
+    <div class="div-tax-box">
+      <span>세율</span>
+      <input type="number" id="divTaxRate" value="15.4" min="0" max="50" step="0.1" />
+      <span>%</span>
+    </div>
+  </div>
+
   <input type="radio" name="mainTab" id="radio-priority" class="tab-radio" checked />
   <input type="radio" name="mainTab" id="radio-trade" class="tab-radio" />
   <input type="radio" name="mainTab" id="radio-portfolio" class="tab-radio" />
@@ -675,7 +784,7 @@
   <div class="tabs">
     <label for="radio-priority" class="tab-label">🎯 우선순위</label>
     <label for="radio-trade" class="tab-label">➕ 매수기록</label>
-    <label for="radio-portfolio" class="tab-label">📊 비중설정</label>
+    <label for="radio-portfolio" class="tab-label">📊 비중·배당</label>
     <label for="radio-charts" class="tab-label">📈 일봉차트</label>
   </div>
 
@@ -732,6 +841,14 @@
   <div id="tab-portfolio" class="panel">
     <div class="card">
       <div class="card-title">
+        <span id="divCardTitle">💰 이번 달 예상 배당금 상세 (세전 · 세후)</span>
+        <span id="divYieldBadge" style="font-size:0.74rem; font-weight:700; color:#059669;">포트폴리오 연배당률 0.00%</span>
+      </div>
+      <div id="dividendDetailBox"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">
         <span>📈 내 총평가액 일별 추이</span>
         <span id="assetHistoryDelta" style="font-size:0.75rem; color:#059669; font-weight:700;">오늘 기준 기록</span>
       </div>
@@ -763,11 +880,11 @@
       <div class="form-row-2">
         <div class="form-group">
           <label>티커 / 종목코드 (필수)</label>
-          <input type="text" id="newTickerCode" class="form-control" placeholder="예: NVDA, 005930" />
+          <input type="text" id="newTickerCode" class="form-control" placeholder="예: GPIQ, SCHD, 005930" />
         </div>
         <div class="form-group">
           <label>표시 종목명 (선택)</label>
-          <input type="text" id="newTickerName" class="form-control" placeholder="예: 엔비디아, 삼성전자" />
+          <input type="text" id="newTickerName" class="form-control" placeholder="예: 골드만 나스닥커버드콜" />
         </div>
       </div>
       <div class="form-row-2">
@@ -780,18 +897,35 @@
           <input type="number" id="newTickerQty" class="form-control" placeholder="예: 5" step="any" min="0" />
         </div>
       </div>
+      <div class="form-row-2">
+        <div class="form-group">
+          <label>예상 연 배당률 % (비우면 자동추정)</label>
+          <input type="number" id="newTickerDivYield" class="form-control" placeholder="예: 9.8" step="0.1" min="0" max="100" />
+        </div>
+        <div class="form-group">
+          <label>배당 주기</label>
+          <select id="newTickerDivFreq" class="form-control">
+            <option value="auto">자동 감지 (종목별 기본)</option>
+            <option value="monthly">월배당 (매월 지급)</option>
+            <option value="quarterly">분기배당 (3·6·9·12월)</option>
+            <option value="semiannual">반기배당 (6·12월)</option>
+            <option value="annual">연배당 (12월 지급)</option>
+            <option value="none">무배당 (0%)</option>
+          </select>
+        </div>
+      </div>
       <button type="button" class="btn-primary" id="btnAddCustomStock">종목 등록 및 실시간 시세 연동</button>
     </div>
 
     <div class="card">
       <div class="card-title">
-        <span>💼 보유 종목 상세 (현재가 자동반영 · 직접 수정 가능)</span>
+        <span>💼 보유 종목 상세 (현재가 · 배당률 직접 수정 가능)</span>
       </div>
       <div id="holdingsList"></div>
     </div>
 
     <div class="card">
-      <div class="card-title"><span>📋 현재 포트폴리오 &amp; 우선순위 복사</span></div>
+      <div class="card-title"><span>📋 현재 포트폴리오 &amp; 예상 배당금 복사</span></div>
       <button type="button" class="btn-primary" id="btnCopyReport">결과 복사하기 (카톡·채팅 공유용)</button>
       <textarea id="copyBox" class="export-box" readonly></textarea>
     </div>
@@ -822,7 +956,57 @@
       }).catch(function() {});
     }
 
-    var STORAGE_KEY = 'quant_rebalancer_1111_v16';
+    var STORAGE_KEY = 'quant_rebalancer_1111_v17';
+
+    var KNOWN_DIVIDEND_META = {
+      'GPIQ': { yieldPct: 9.8, freq: 'monthly' },
+      'GPIX': { yieldPct: 8.2, freq: 'monthly' },
+      'JEPI': { yieldPct: 7.5, freq: 'monthly' },
+      'JEPQ': { yieldPct: 9.4, freq: 'monthly' },
+      'QYLD': { yieldPct: 11.8, freq: 'monthly' },
+      '441680': { yieldPct: 11.2, freq: 'monthly' },
+      'TIGER_CC': { yieldPct: 11.2, freq: 'monthly' },
+      '458730': { yieldPct: 11.5, freq: 'monthly' },
+      'SCHD': { yieldPct: 3.5, freq: 'quarterly' },
+      '452360': { yieldPct: 3.4, freq: 'monthly' },
+      'SOL_SCHD': { yieldPct: 3.4, freq: 'monthly' },
+      '360750': { yieldPct: 1.2, freq: 'quarterly' },
+      'QQQM': { yieldPct: 0.6, freq: 'quarterly' },
+      'QQQ': { yieldPct: 0.6, freq: 'quarterly' },
+      'QLD': { yieldPct: 0.2, freq: 'quarterly' },
+      'SPY': { yieldPct: 1.2, freq: 'quarterly' },
+      'VOO': { yieldPct: 1.3, freq: 'quarterly' },
+      '411060': { yieldPct: 0.0, freq: 'none' },
+      'GOLD': { yieldPct: 0.0, freq: 'none' },
+      'GLD': { yieldPct: 0.0, freq: 'none' },
+      'IAU': { yieldPct: 0.0, freq: 'none' },
+      '005930': { yieldPct: 2.1, freq: 'quarterly' },
+      '000660': { yieldPct: 0.8, freq: 'quarterly' }
+    };
+
+    function guessDividendInfo(symbol, name, bucket) {
+      var sym = String(symbol || '').toUpperCase().trim();
+      if (KNOWN_DIVIDEND_META[sym]) {
+        return {
+          divYield: KNOWN_DIVIDEND_META[sym].yieldPct,
+          divFreq: KNOWN_DIVIDEND_META[sym].freq
+        };
+      }
+      var text = (sym + ' ' + (name || '') + ' ' + (bucket || '')).toUpperCase();
+      if (text.indexOf('금') !== -1 || text.indexOf('GOLD') !== -1 || text.indexOf('GLD') !== -1) {
+        return { divYield: 0, freq: 'none' };
+      }
+      if (text.indexOf('커버드콜') !== -1 || text.indexOf('COVERED') !== -1 || text.indexOf('월배당') !== -1) {
+        return { divYield: 10.0, divFreq: 'monthly' };
+      }
+      if (text.indexOf('배당') !== -1 || text.indexOf('DIV') !== -1 || text.indexOf('SCHD') !== -1) {
+        return { divYield: 3.5, divFreq: 'quarterly' };
+      }
+      if (text.indexOf('QLD') !== -1 || text.indexOf('TQQQ') !== -1) {
+        return { divYield: 0.2, divFreq: 'quarterly' };
+      }
+      return { divYield: 1.5, divFreq: 'quarterly' };
+    }
 
     var DEFAULT_BUCKETS = [
       { key: '금 현물/헤지', color: '#f59e0b', mainTicker: 'KRX 금현물 / ACE KRX금현물', targetPct: 25, builtIn: true },
@@ -835,6 +1019,7 @@
 
     var DEFAULT_STATE = {
       fxRate: 1327.73,
+      divTaxRate: 15.4,
       goldKrw1g: null,
       goldSource: 'KRX 금(1g)',
       lastSync: null,
@@ -860,6 +1045,9 @@
     function ensureBucketsAndIndicators(targetState) {
       var s = targetState || state;
       if (!s || typeof s !== 'object') return;
+      if (typeof s.divTaxRate !== 'number' || isNaN(s.divTaxRate) || s.divTaxRate < 0) {
+        s.divTaxRate = 15.4;
+      }
       if (!Array.isArray(s.buckets) || !s.buckets.length) {
         s.buckets = JSON.parse(JSON.stringify(DEFAULT_BUCKETS));
       }
@@ -886,11 +1074,19 @@
         if (!h) return;
         var exists = s.buckets.some(function(b) { return b && b.key === h.bucket; });
         if (!exists) h.bucket = fallbackKey;
+        var guessed = guessDividendInfo(h.symbol || h.id, h.name, h.bucket);
+        if (typeof h.divYield !== 'number' || isNaN(h.divYield) || h.divYield < 0) {
+          h.divYield = guessed.divYield;
+        }
+        if (!h.divFreq) {
+          h.divFreq = guessed.divFreq;
+        }
       });
     }
 
     function loadState() {
       var candidateKeys = [
+        'quant_rebalancer_1111_v17',
         'quant_rebalancer_1111_v16',
         'quant_rebalancer_1111_v15',
         'quant_rebalancer_1111_v14',
@@ -1205,6 +1401,146 @@
       return { totals: totals, grandTotal: grandTotal, fx: fx };
     }
 
+    function computeDividends(grandTotal, fx) {
+      ensureBucketsAndIndicators(state);
+      var taxEl = document.getElementById('divTaxRate');
+      var taxRate = taxEl ? parseFloat(taxEl.value) : state.divTaxRate;
+      if (isNaN(taxRate) || taxRate < 0) taxRate = 15.4;
+      state.divTaxRate = taxRate;
+      var taxFactor = Math.max(0, 1 - taxRate / 100);
+
+      var curMonth = new Date().getMonth() + 1;
+      var annualGrossKRW = 0;
+      var thisMonthGrossKRW = 0;
+      var items = [];
+
+      state.holdings.forEach(function(h) {
+        var valKRW = h.currency === 'USD' ? h.qty * h.price * fx : h.qty * h.price;
+        var yPct = Math.max(0, Number(h.divYield) || 0);
+        var freq = h.divFreq || 'quarterly';
+        var annualGross = valKRW * (yPct / 100);
+        annualGrossKRW += annualGross;
+
+        var paysThisMonth = false;
+        var payoutCount = 0;
+        var freqLabel = '무배당';
+
+        if (freq === 'monthly' && yPct > 0) {
+          paysThisMonth = true;
+          payoutCount = 12;
+          freqLabel = '월배당';
+        } else if (freq === 'quarterly' && yPct > 0) {
+          payoutCount = 4;
+          paysThisMonth = (curMonth % 3 === 0);
+          freqLabel = '분기배당(3·6·9·12월)';
+        } else if (freq === 'semiannual' && yPct > 0) {
+          payoutCount = 2;
+          paysThisMonth = (curMonth === 6 || curMonth === 12);
+          freqLabel = '반기배당(6·12월)';
+        } else if (freq === 'annual' && yPct > 0) {
+          payoutCount = 1;
+          paysThisMonth = (curMonth === 12);
+          freqLabel = '연배당(12월)';
+        }
+
+        var monthGross = (paysThisMonth && payoutCount > 0) ? (annualGross / payoutCount) : 0;
+        var monthNet = monthGross * taxFactor;
+        thisMonthGrossKRW += monthGross;
+
+        items.push({
+          id: h.id,
+          name: h.name,
+          symbol: h.symbol || h.id,
+          currency: h.currency,
+          divYield: yPct,
+          freqLabel: freqLabel,
+          paysThisMonth: paysThisMonth,
+          annualGrossKRW: annualGross,
+          annualNetKRW: annualGross * taxFactor,
+          monthGrossKRW: monthGross,
+          monthNetKRW: monthNet
+        });
+      });
+
+      var annualNetKRW = annualGrossKRW * taxFactor;
+      var thisMonthNetKRW = thisMonthGrossKRW * taxFactor;
+      var portfolioYieldPct = grandTotal > 0 ? (annualGrossKRW / grandTotal) * 100 : 0;
+
+      return {
+        curMonth: curMonth,
+        taxRate: taxRate,
+        annualGrossKRW: annualGrossKRW,
+        annualNetKRW: annualNetKRW,
+        thisMonthGrossKRW: thisMonthGrossKRW,
+        thisMonthNetKRW: thisMonthNetKRW,
+        portfolioYieldPct: portfolioYieldPct,
+        items: items
+      };
+    }
+
+    function renderDividendSection(divInfo) {
+      var m = divInfo.curMonth;
+      var bannerTitle = document.getElementById('bannerDivTitle');
+      var bannerMain = document.getElementById('bannerDivNet');
+      var bannerSub = document.getElementById('bannerDivSub');
+      var cardTitle = document.getElementById('divCardTitle');
+      var yieldBadge = document.getElementById('divYieldBadge');
+      var detailBox = document.getElementById('dividendDetailBox');
+
+      if (bannerTitle) bannerTitle.textContent = '💰 ' + m + '월 예상 배당금 (세후 / 세전)';
+      if (bannerMain) bannerMain.textContent = '세후 ' + formatKRW(divInfo.thisMonthNetKRW) + ' · 세전 ' + formatKRW(divInfo.thisMonthGrossKRW);
+      if (bannerSub) bannerSub.textContent = '연간 예상 세후 ' + formatKRW(divInfo.annualNetKRW) + ' (세전 ' + formatKRW(divInfo.annualGrossKRW) + ')';
+      if (cardTitle) cardTitle.textContent = '💰 ' + m + '월 예상 배당금 상세 (세전 · 세후)';
+      if (yieldBadge) yieldBadge.textContent = '포트폴리오 연배당률 ' + divInfo.portfolioYieldPct.toFixed(2) + '%';
+
+      if (!detailBox) return;
+      if (!divInfo.items.length) {
+        detailBox.innerHTML = '<div class="empty-box">종목과 수량을 등록하면 ' + m + '월 예상 배당금(세전·세후)이 자동 계산됩니다.</div>';
+        return;
+      }
+
+      var summaryHtml =
+        '<div class="div-summary-grid">' +
+          '<div class="div-stat-box">' +
+            '<div class="div-stat-lbl">' + m + '월 예상 (세전 → 세후)</div>' +
+            '<div class="div-stat-val" style="color:#059669;">' + formatKRW(divInfo.thisMonthNetKRW) + '</div>' +
+            '<div class="div-stat-sub">세전 ' + formatKRW(divInfo.thisMonthGrossKRW) + ' (세율 ' + divInfo.taxRate + '%)</div>' +
+          '</div>' +
+          '<div class="div-stat-box">' +
+            '<div class="div-stat-lbl">연간 예상 (세전 → 세후)</div>' +
+            '<div class="div-stat-val">' + formatKRW(divInfo.annualNetKRW) + '</div>' +
+            '<div class="div-stat-sub">세전 ' + formatKRW(divInfo.annualGrossKRW) + '</div>' +
+          '</div>' +
+        '</div>';
+
+      var rowsHtml = divInfo.items.map(function(it) {
+        var pill = it.paysThisMonth
+          ? '<span class="div-pill-pay">' + m + '월 지급예정</span>'
+          : '<span class="div-pill-skip">' + m + '월 미지급</span>';
+        var rightHtml = it.paysThisMonth
+          ? '<div style="text-align:right; flex-shrink:0;">' +
+              '<div style="font-weight:800; color:#059669;">세후 ' + formatKRW(it.monthNetKRW) + '</div>' +
+              '<div style="font-size:0.7rem; color:#64748b;">세전 ' + formatKRW(it.monthGrossKRW) + '</div>' +
+            '</div>'
+          : '<div style="text-align:right; flex-shrink:0;">' +
+              '<div style="font-weight:700; color:#94a3b8;">0원</div>' +
+              '<div style="font-size:0.7rem; color:#94a3b8;">연 세후 ' + formatKRW(it.annualNetKRW) + '</div>' +
+            '</div>';
+
+        return (
+          '<div class="div-item-row">' +
+            '<div>' +
+              '<div style="font-weight:800; color:#0f172a;">' + it.name + pill + '</div>' +
+              '<div style="font-size:0.71rem; color:#64748b; margin-top:2px;">연 ' + it.divYield.toFixed(1) + '% · ' + it.freqLabel + '</div>' +
+            '</div>' +
+            rightHtml +
+          '</div>'
+        );
+      }).join('');
+
+      detailBox.innerHTML = summaryHtml + rowsHtml;
+    }
+
     function computePriorities(totals, grandTotal) {
       ensureBucketsAndIndicators(state);
       var bbBonusMap = { lower: 25, mid_low: 10, mid: 0, mid_high: -5, upper: -20 };
@@ -1339,9 +1675,11 @@
       var rawName = (document.getElementById('newTickerName').value || '').trim();
       var bucket = document.getElementById('newTickerBucket').value;
       var qty = parseFloat(document.getElementById('newTickerQty').value);
+      var rawYield = parseFloat(document.getElementById('newTickerDivYield').value);
+      var rawFreq = document.getElementById('newTickerDivFreq').value;
 
       if (!rawCode) {
-        showToast('티커(예: NVDA) 또는 6자리 종목코드(예: 005930)를 입력하세요');
+        showToast('티커(예: GPIQ) 또는 6자리 종목코드(예: 005930)를 입력하세요');
         return;
       }
       if (isNaN(qty) || qty < 0) qty = 0;
@@ -1352,11 +1690,18 @@
         return;
       }
 
+      var guessed = guessDividendInfo(rawCode, rawName, bucket);
+      var finalYield = (!isNaN(rawYield) && rawYield >= 0) ? Math.min(100, rawYield) : guessed.divYield;
+      var finalFreq = (rawFreq && rawFreq !== 'auto') ? rawFreq : guessed.divFreq;
+      if (finalFreq === 'none') finalYield = 0;
+
       var existing = state.holdings.find(function(h) { return (h.symbol || h.id) === rawCode; });
       if (existing) {
         existing.qty = Number((existing.qty + qty).toFixed(4));
         if (rawName) existing.name = rawName;
         existing.bucket = bucket;
+        existing.divYield = finalYield;
+        existing.divFreq = finalFreq;
       } else {
         state.holdings.push({
           id: 'CUSTOM_' + rawCode + '_' + Date.now(),
@@ -1366,6 +1711,8 @@
           currency: isKorean ? 'KRW' : 'USD',
           qty: qty,
           price: isKorean ? 10000 : 100,
+          divYield: finalYield,
+          divFreq: finalFreq,
           builtIn: false
         });
       }
@@ -1373,6 +1720,8 @@
       document.getElementById('newTickerCode').value = '';
       document.getElementById('newTickerName').value = '';
       document.getElementById('newTickerQty').value = '';
+      document.getElementById('newTickerDivYield').value = '';
+      document.getElementById('newTickerDivFreq').value = 'auto';
 
       saveState();
       populateTradeSelect();
@@ -1447,9 +1796,15 @@
 
     function updateHoldingDirect(id, field, val) {
       var h = state.holdings.find(function(x) { return x.id === id; });
-      var num = parseFloat(val);
-      if (!h || isNaN(num) || num < 0) return;
-      h[field] = num;
+      if (!h) return;
+      if (field === 'divFreq') {
+        h.divFreq = val;
+        if (val === 'none') h.divYield = 0;
+      } else {
+        var num = parseFloat(val);
+        if (isNaN(num) || num < 0) return;
+        h[field] = num;
+      }
       saveState();
       renderAll();
     }
@@ -1459,6 +1814,7 @@
       state = JSON.parse(JSON.stringify(DEFAULT_STATE));
       ensureBucketsAndIndicators(state);
       document.getElementById('fxRate').value = state.fxRate;
+      document.getElementById('divTaxRate').value = state.divTaxRate;
       saveState();
       populateBucketSelect();
       populateTradeSelect();
@@ -1780,6 +2136,7 @@
     function renderAll(previousGrandTotal) {
       ensureBucketsAndIndicators(state);
       document.getElementById('fxRate').value = state.fxRate;
+      document.getElementById('divTaxRate').value = state.divTaxRate;
 
       var goldLbl = document.getElementById('goldRateLabel');
       var goldDisp = document.getElementById('goldRateDisplay');
@@ -1796,6 +2153,9 @@
       var totals = res.totals;
       var grandTotal = res.grandTotal;
       var fx = res.fx;
+      var divInfo = computeDividends(grandTotal, fx);
+      renderDividendSection(divInfo);
+
       var priorities = computePriorities(totals, grandTotal);
       var bucketCount = Math.max(1, state.buckets.length);
       var targetSum = getTargetSum();
@@ -1917,6 +2277,7 @@
           var pct = grandTotal > 0 ? (valKRW / grandTotal) * 100 : 0;
           var sym = h.symbol || h.id;
           var src = state.priceSources && (state.priceSources[h.id] || state.priceSources[sym]);
+          var freq = h.divFreq || 'quarterly';
           return (
             '<div class="holding-row">' +
               '<div class="holding-top">' +
@@ -1931,8 +2292,16 @@
               '</div>' +
               '<div class="holding-bottom">' +
                 '<div class="holding-inputs">' +
-                  '<span>수량 <input type="number" class="hold-input" data-id="' + h.id + '" data-field="qty" value="' + h.qty + '" step="any" style="width:62px; background:#ffffff; border:1px solid #cbd5e1; color:#0f172a; padding:4px 6px; border-radius:6px; font-weight:700;" /></span>' +
-                  '<span>현재가 <input type="number" class="hold-input" data-id="' + h.id + '" data-field="price" value="' + h.price + '" step="any" style="width:76px; background:#ffffff; border:1px solid #cbd5e1; color:#0f172a; padding:4px 6px; border-radius:6px; font-weight:700;" /></span>' +
+                  '<span>수량 <input type="number" class="hold-input mini-ctrl-inp" data-id="' + h.id + '" data-field="qty" value="' + h.qty + '" step="any" style="width:56px;" /></span>' +
+                  '<span>현재가 <input type="number" class="hold-input mini-ctrl-inp" data-id="' + h.id + '" data-field="price" value="' + h.price + '" step="any" style="width:72px;" /></span>' +
+                  '<span>배당% <input type="number" class="hold-input mini-ctrl-inp" data-id="' + h.id + '" data-field="divYield" value="' + (h.divYield || 0) + '" step="0.1" min="0" max="100" style="width:50px;" /></span>' +
+                  '<select class="hold-input mini-ctrl-inp" data-id="' + h.id + '" data-field="divFreq">' +
+                    '<option value="monthly"' + (freq === 'monthly' ? ' selected' : '') + '>월배당</option>' +
+                    '<option value="quarterly"' + (freq === 'quarterly' ? ' selected' : '') + '>분기</option>' +
+                    '<option value="semiannual"' + (freq === 'semiannual' ? ' selected' : '') + '>반기</option>' +
+                    '<option value="annual"' + (freq === 'annual' ? ' selected' : '') + '>연배당</option>' +
+                    '<option value="none"' + (freq === 'none' ? ' selected' : '') + '>무배당</option>' +
+                  '</select>' +
                 '</div>' +
                 '<button type="button" class="remove-hold-btn" data-removeid="' + h.id + '">종목삭제</button>' +
               '</div>' +
@@ -1966,8 +2335,11 @@
       var res = getBucketTotals();
       var totals = res.totals;
       var grandTotal = res.grandTotal;
+      var divInfo = computeDividends(grandTotal, res.fx);
       var priorities = computePriorities(totals, grandTotal);
       var lines = ['[Portfolio 현황 - 총 ' + formatKRW(grandTotal) + ']'];
+      lines.push('[' + divInfo.curMonth + '월 예상 배당금] 세후 ' + formatKRW(divInfo.thisMonthNetKRW) + ' / 세전 ' + formatKRW(divInfo.thisMonthGrossKRW) + ' (연 세후 ' + formatKRW(divInfo.annualNetKRW) + ')');
+      lines.push('');
       state.buckets.forEach(function(b) {
         var v = totals[b.key] || 0;
         var p = grandTotal > 0 ? ((v / grandTotal) * 100).toFixed(2) : '0.00';
@@ -2041,6 +2413,7 @@
 
       document.getElementById('btnSyncMarket').addEventListener('click', function() { syncMarketData(true); });
       document.getElementById('fxRate').addEventListener('change', function() { saveState(); renderAll(); });
+      document.getElementById('divTaxRate').addEventListener('change', function() { saveState(); renderAll(); });
       document.getElementById('todayBudget').addEventListener('input', renderAll);
       document.getElementById('btnNormalizeTargets').addEventListener('click', normalizeBucketTargetsTo100);
       document.getElementById('btnAddBucket').addEventListener('click', addCustomBucket);
