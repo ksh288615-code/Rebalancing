@@ -122,6 +122,7 @@
     .kpi .val { font-size: 1.05rem; font-weight: 800; }
     .kpi .hint { font-size: 0.7rem; color: var(--green); margin-top: 2px; }
 
+    /* Pure CSS 4-Tab Navigation */
     .tab-radio { display: none; }
     .tabs {
       display: grid;
@@ -528,6 +529,7 @@
     <label for="radio-charts" class="tab-label">📈 일봉차트</label>
   </div>
 
+  <!-- TAB 1: PRIORITY -->
   <div id="tab-priority" class="panel">
     <div class="card">
       <div class="card-title">
@@ -546,6 +548,7 @@
     </div>
   </div>
 
+  <!-- TAB 2: ADD PURCHASE -->
   <div id="tab-trade" class="panel">
     <div class="card">
       <div class="card-title"><span>➕ 기존 종목 추가 매수 반영</span></div>
@@ -575,7 +578,20 @@
     </div>
   </div>
 
+  <!-- TAB 3: PORTFOLIO -->
   <div id="tab-portfolio" class="panel">
+    <div class="card">
+      <div class="card-title">
+        <span>📈 내 총평가액 일별 추이</span>
+        <span id="assetHistoryDelta" style="font-size:0.75rem; color:#34d399;">오늘 기준 기록</span>
+      </div>
+      <div id="assetHistoryChart"></div>
+      <div class="chart-foot">
+        <span id="assetHistoryRange">앱 접속·업데이트 시 일별 마감 평가액 자동 누적</span>
+        <span id="assetHistoryCount">0일 기록됨</span>
+      </div>
+    </div>
+
     <div class="card">
       <div class="card-title"><span>⚖️ 4대 버킷 비중 (목표 각 25%)</span></div>
       <div id="bucketBars"></div>
@@ -625,6 +641,7 @@
     </div>
   </div>
 
+  <!-- TAB 4: DAILY CHARTS -->
   <div id="tab-charts" class="panel">
     <div id="chartsContainer"></div>
   </div>
@@ -640,7 +657,7 @@
       }).catch(function() {});
     }
 
-    var STORAGE_KEY = 'quant_rebalancer_1111_v13';
+    var STORAGE_KEY = 'quant_rebalancer_1111_v14';
 
     var DEFAULT_STATE = {
       fxRate: 1327.73,
@@ -649,6 +666,7 @@
       lastSync: null,
       priceSources: {},
       charts: {},
+      dailyHistory: [],
       holdings: [
         { id: 'GOLD', symbol: '411060', name: 'KRX 금현물 / ACE KRX금현물', bucket: '금 현물/헤지', currency: 'KRW', qty: 0, price: 132000, builtIn: true },
         { id: 'SOL_SCHD', symbol: '452360', name: 'SOL 미국배당다우존스(H)', bucket: '배당성장', currency: 'KRW', qty: 1, price: 13740, builtIn: true },
@@ -677,6 +695,7 @@
 
     function loadState() {
       var candidateKeys = [
+        'quant_rebalancer_1111_v14',
         'quant_rebalancer_1111_v13',
         'quant_rebalancer_1111_v12',
         'quant_rebalancer_1111_v11',
@@ -701,7 +720,7 @@
           var parsed = JSON.parse(raw);
           if (!parsed || !Array.isArray(parsed.holdings)) continue;
           if (!bestParsed) bestParsed = parsed;
-          if ((parsed.logs && parsed.logs.length > 0) || parsed.holdings.length > 6) {
+          if ((parsed.logs && parsed.logs.length > 0) || parsed.holdings.length > 6 || (parsed.dailyHistory && parsed.dailyHistory.length > 0)) {
             bestParsed = parsed;
             break;
           }
@@ -709,6 +728,7 @@
         if (bestParsed) {
           if (!bestParsed.priceSources) bestParsed.priceSources = {};
           if (!bestParsed.charts) bestParsed.charts = {};
+          if (!Array.isArray(bestParsed.dailyHistory)) bestParsed.dailyHistory = [];
           bestParsed.holdings.forEach(function(h) {
             if (!h.symbol) {
               if (h.id === 'GOLD') h.symbol = '411060';
@@ -815,6 +835,32 @@
       } finally {
         if (btn) btn.disabled = false;
       }
+    }
+
+    function getTodayDateStr() {
+      var d = new Date();
+      var y = d.getFullYear();
+      var m = String(d.getMonth() + 1).padStart(2, '0');
+      var day = String(d.getDate()).padStart(2, '0');
+      return y + '-' + m + '-' + day;
+    }
+
+    function recordDailySnapshot(grandTotal) {
+      if (!grandTotal || isNaN(grandTotal) || grandTotal <= 0) return;
+      if (!Array.isArray(state.dailyHistory)) state.dailyHistory = [];
+      var today = getTodayDateStr();
+      var val = Math.round(grandTotal);
+      var existing = state.dailyHistory.find(function(item) { return item.date === today; });
+      if (existing) {
+        existing.total = val;
+      } else {
+        state.dailyHistory.push({ date: today, total: val });
+        state.dailyHistory.sort(function(a, b) { return a.date.localeCompare(b.date); });
+        if (state.dailyHistory.length > 365) {
+          state.dailyHistory = state.dailyHistory.slice(-365);
+        }
+      }
+      saveState();
     }
 
     function formatKRW(num) {
@@ -1083,6 +1129,121 @@
       showToast('초기 상태로 리셋되었습니다');
     }
 
+    function renderAssetHistoryChart() {
+      var container = document.getElementById('assetHistoryChart');
+      var deltaEl = document.getElementById('assetHistoryDelta');
+      var rangeEl = document.getElementById('assetHistoryRange');
+      var countEl = document.getElementById('assetHistoryCount');
+      if (!container) return;
+
+      var hist = (state.dailyHistory || []).slice(-60);
+      if (countEl) countEl.textContent = hist.length + '일 기록됨';
+
+      if (!hist.length) {
+        container.innerHTML = '<div style="height:145px; display:flex; align-items:center; justify-content:center; color:#94a3b8; font-size:0.78rem; background:#0f172a; border-radius:9px;">데이터를 기록하는 중입니다...</div>';
+        return;
+      }
+
+      var first = hist[0];
+      var last = hist[hist.length - 1];
+      var prev = hist.length >= 2 ? hist[hist.length - 2] : first;
+      var diff = last.total - prev.total;
+      var pct = prev.total > 0 ? (diff / prev.total) * 100 : 0;
+
+      if (deltaEl) {
+        if (hist.length === 1) {
+          deltaEl.style.color = '#93c5fd';
+          deltaEl.textContent = '시작일 · ' + formatKRW(last.total);
+        } else {
+          deltaEl.style.color = diff >= 0 ? '#f87171' : '#60a5fa';
+          deltaEl.textContent = '전일비 ' + (diff >= 0 ? '+' : '-') + formatKRW(Math.abs(diff)) + ' (' + (diff >= 0 ? '+' : '') + pct.toFixed(2) + '%)';
+        }
+      }
+      if (rangeEl) {
+        rangeEl.textContent = first.date.slice(5).replace('-', '/') + ' ~ ' + last.date.slice(5).replace('-', '/');
+      }
+
+      var W = 460;
+      var H = 148;
+      var padL = 10;
+      var padR = 64;
+      var padT = 16;
+      var padB = 20;
+      var plotW = W - padL - padR;
+      var plotH = H - padT - padB;
+
+      var vals = hist.map(function(d) { return d.total; });
+      var minV = Math.min.apply(null, vals);
+      var maxV = Math.max.apply(null, vals);
+      if (minV === maxV) {
+        minV = Math.max(0, minV * 0.98);
+        maxV = maxV * 1.02;
+      } else {
+        var span = maxV - minV;
+        minV = Math.max(0, minV - span * 0.12);
+        maxV = maxV + span * 0.12;
+      }
+
+      function yOf(v) {
+        return padT + ((maxV - v) / (maxV - minV)) * plotH;
+      }
+
+      function fmtMan(v) {
+        return Math.round(v / 10000).toLocaleString('ko-KR') + '만';
+      }
+
+      var gridLevels = [maxV, (maxV + minV) / 2, minV];
+      var gridSvg = gridLevels.map(function(gv) {
+        var gy = yOf(gv).toFixed(1);
+        return '<line x1="' + padL + '" y1="' + gy + '" x2="' + (W - padR) + '" y2="' + gy + '" stroke="#1e293b" stroke-width="1" />' +
+               '<text x="' + (W - padR + 5) + '" y="' + (Number(gy) + 3) + '" fill="#94a3b8" font-size="9.5">' + fmtMan(gv) + '</text>';
+      }).join('');
+
+      var pts = hist.map(function(d, idx) {
+        var x = hist.length === 1
+          ? padL + plotW / 2
+          : padL + (idx / (hist.length - 1)) * plotW;
+        var y = yOf(d.total);
+        return { x: x, y: y, date: d.date.slice(5).replace('-', '/'), total: d.total };
+      });
+
+      var lineColor = diff >= 0 ? '#10b981' : '#3b82f6';
+      var areaSvg = '';
+      var lineSvg = '';
+      if (pts.length >= 2) {
+        var polyStr = pts.map(function(p) { return p.x.toFixed(1) + ',' + p.y.toFixed(1); }).join(' ');
+        var areaStr = pts[0].x.toFixed(1) + ',' + (padT + plotH).toFixed(1) + ' ' + polyStr + ' ' + pts[pts.length - 1].x.toFixed(1) + ',' + (padT + plotH).toFixed(1);
+        areaSvg = '<polygon points="' + areaStr + '" fill="' + lineColor + '" opacity="0.14" />';
+        lineSvg = '<polyline fill="none" stroke="' + lineColor + '" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" points="' + polyStr + '" />';
+      }
+
+      var dotsSvg = pts.map(function(p, idx) {
+        var isLast = idx === pts.length - 1;
+        var r = isLast ? 4 : (pts.length <= 20 ? 2.6 : 0);
+        if (r === 0) return '';
+        return '<circle cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="' + r + '" fill="' + lineColor + '" stroke="#0f172a" stroke-width="1.2" />';
+      }).join('');
+
+      var lastPt = pts[pts.length - 1];
+      var calloutX = Math.min(W - padR - 58, Math.max(padL, lastPt.x - 28));
+      var calloutY = Math.max(11, lastPt.y - 7);
+      var calloutSvg = '<text x="' + calloutX.toFixed(1) + '" y="' + calloutY.toFixed(1) + '" fill="#f8fafc" font-size="9.5" font-weight="bold">' + fmtMan(lastPt.total) + '원</text>';
+
+      var firstLbl = pts[0].date;
+      var midLbl = pts[Math.floor(pts.length / 2)].date;
+      var lastLbl = pts[pts.length - 1].date;
+      var dateSvg = pts.length === 1
+        ? '<text x="' + (padL + plotW / 2 - 14) + '" y="' + (H - 4) + '" fill="#64748b" font-size="9.5">' + lastLbl + ' (오늘)</text>'
+        : '<text x="' + padL + '" y="' + (H - 4) + '" fill="#64748b" font-size="9.5">' + firstLbl + '</text>' +
+          '<text x="' + (padL + plotW / 2 - 12) + '" y="' + (H - 4) + '" fill="#64748b" font-size="9.5">' + midLbl + '</text>' +
+          '<text x="' + (W - padR - 26) + '" y="' + (H - 4) + '" fill="#64748b" font-size="9.5">' + lastLbl + '</text>';
+
+      container.innerHTML =
+        '<svg viewBox="0 0 ' + W + ' ' + H + '" class="chart-svg" style="height:148px;" preserveAspectRatio="none">' +
+          gridSvg + areaSvg + lineSvg + dotsSvg + calloutSvg + dateSvg +
+        '</svg>';
+    }
+
     function buildCandlestickSVG(bars) {
       if (!bars || bars.length < 2) {
         return '<div style="height:155px; display:flex; align-items:center; justify-content:center; color:#94a3b8; font-size:0.78rem; background:#0f172a; border-radius:9px;">차트 데이터를 불러오는 중입니다...</div>';
@@ -1298,6 +1459,7 @@
       var fx = res.fx;
       var priorities = computePriorities(totals, grandTotal);
 
+      recordDailySnapshot(grandTotal);
       document.getElementById('kpiTotal').textContent = formatKRW(grandTotal);
       var maxBucketVal = Math.max.apply(null, Object.values(totals));
       var neededForParity = Math.max(0, maxBucketVal * 4 - grandTotal);
@@ -1427,6 +1589,7 @@
         }).join('');
       }
 
+      renderAssetHistoryChart();
       renderCharts();
     }
 
