@@ -1,6 +1,9 @@
 const INDEX_CHART_SYMBOLS = {
   SP500: '^GSPC',
   NASDAQ: '^IXIC',
+  NQ: 'NQ=F',
+  NQ_NIGHT: 'MNQ=F',
+  SOX: '^SOX',
   KOSPI: '^KS11',
   BTC: 'BTC-USD',
   ETH: 'ETH-USD',
