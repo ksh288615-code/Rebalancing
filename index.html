@@ -6,12 +6,12 @@
   <meta name="theme-color" content="#0f172a" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="1:1:1:1 리밸런서" />
+  <meta name="apple-mobile-web-app-title" content="Portfolio" />
   <meta name="mobile-web-app-capable" content="yes" />
-  <title>1:1:1:1 퀀트 리밸런서</title>
+  <title>Portfolio</title>
   <link rel="manifest" href="./manifest.json" />
-  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
-  <link rel="apple-touch-icon" href="./icon.svg" />
+  <link rel="icon" type="image/png" href="./icon-512.png" />
+  <link rel="apple-touch-icon" href="./icon-512.png" />
   <style>
     :root {
       --bg: #0f172a;
@@ -48,7 +48,7 @@
       align-items: center;
       margin-bottom: 8px;
     }
-    header h1 { font-size: 1.15rem; font-weight: 800; letter-spacing: -0.02em; }
+    header h1 { font-size: 1.25rem; font-weight: 800; letter-spacing: -0.02em; }
     header .sub { font-size: 0.72rem; color: var(--muted); }
     .ticker-strip {
       display: grid;
@@ -479,8 +479,8 @@
   <header>
     <div class="header-top">
       <div>
-        <h1>1:1:1:1 퀀트 리밸런서</h1>
-        <div class="sub">ETF·개별종목·금현물 실시간 트래커</div>
+        <h1>Portfolio</h1>
+        <div class="sub">1:1:1:1 자동 시세·RSI 리밸런서</div>
       </div>
     </div>
     <div class="ticker-strip">
@@ -1607,7 +1607,7 @@
       var totals = res.totals;
       var grandTotal = res.grandTotal;
       var priorities = computePriorities(totals, grandTotal);
-      var lines = ['[1:1:1:1 퀀트 포트폴리오 현황 - 총 ' + formatKRW(grandTotal) + ']'];
+      var lines = ['[Portfolio 현황 - 총 ' + formatKRW(grandTotal) + ']'];
       BUCKET_META.forEach(function(b) {
         var v = totals[b.key] || 0;
         var p = grandTotal > 0 ? ((v / grandTotal) * 100).toFixed(2) : '0.00';
