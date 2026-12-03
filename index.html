@@ -1049,7 +1049,7 @@
       }).catch(function() {});
     }
 
-    var STORAGE_KEY = 'quant_rebalancer_1111_v22';
+    var STORAGE_KEY = 'quant_rebalancer_1111_v23';
     var OVERWEIGHT_TRIM_PCT = 30.0;
 
     var BB_LABEL_MAP = {
@@ -1198,6 +1198,7 @@
 
     function loadState() {
       var candidateKeys = [
+        'quant_rebalancer_1111_v23',
         'quant_rebalancer_1111_v22',
         'quant_rebalancer_1111_v21',
         'quant_rebalancer_1111_v20',
@@ -1332,8 +1333,8 @@
       var extraMap = [
         { key: 'SP500', yahoo: '^GSPC' },
         { key: 'NQ', yahoo: 'NQ=F' },
-        { key: 'NQ_NIGHT', yahoo: 'MNQ=F' },
         { key: 'SOX', yahoo: '^SOX' },
+        { key: 'KOSPI_NIGHT', yahoo: 'EWY' },
         { key: 'BTC', yahoo: 'BTC-USD' },
         { key: 'ETH', yahoo: 'ETH-USD' }
       ];
@@ -1486,7 +1487,7 @@
       var timeoutId = setTimeout(function() { controller.abort(); }, 15000);
 
       try {
-        var res = await fetch('/api/market?tickers=' + queryStr + '&extra=SP500,NQ,NQ_NIGHT,SOX,BTC,ETH&t=' + Date.now(), {
+        var res = await fetch('/api/market?tickers=' + queryStr + '&extra=SP500,NQ,SOX,KOSPI_NIGHT,BTC,ETH&t=' + Date.now(), {
           cache: 'no-store',
           signal: controller.signal
         });
@@ -2200,9 +2201,9 @@
         { key: 'SP500', title: 'S&P 500 지수 (^GSPC)', unit: '', liveOverride: null },
         { key: 'NASDAQ', title: '나스닥 종합 (IXIC)', unit: '', liveOverride: null },
         { key: 'NQ', title: '나스닥 100 선물 (NQ=F)', unit: '', liveOverride: null },
-        { key: 'NQ_NIGHT', title: '나스닥 야간선물 · Globex (MNQ=F)', unit: '', liveOverride: null },
         { key: 'SOX', title: '필라델피아 반도체지수 (^SOX)', unit: '', liveOverride: null },
         { key: 'KOSPI', title: '코스피 지수 (KOSPI)', unit: '', liveOverride: null },
+        { key: 'KOSPI_NIGHT', title: '코스피 야간선물 대리 · MSCI 한국 (EWY)', unit: '$', liveOverride: null },
         { key: 'BTC', title: '비트코인 (BTC-USD)', unit: '$', liveOverride: null },
         { key: 'ETH', title: '이더리움 (ETH-USD)', unit: '$', liveOverride: null },
         { key: 'GOLD', title: '국제 금 (GLD)', unit: '$', liveOverride: null },
@@ -2352,8 +2353,8 @@
               '<span>목표 ' + p.targetPct.toFixed(1) + '% 대비 <b>' + (p.gapPct > 0 ? '-' + p.gapPct.toFixed(1) + '%' : '+' + Math.abs(p.gapPct).toFixed(1) + '%') + '</b></span>' +
             '</div>' +
             '<div class="p-indicators">' +
-              '<div class="ctrl-box"><span>RSI(14)</span><strong>' + p.rsi + '</strong></div>' +
-              '<div class="ctrl-box"><span>볼린저</span><strong>' + bbLabel + '</strong></div>' +
+              '<div class="ind-readonly"><span>RSI(14)</span><strong>' + p.rsi + '</strong></div>' +
+              '<div class="ind-readonly"><span>볼린저</span><strong>' + bbLabel + '</strong></div>' +
             '</div>' +
             '<div class="p-rec">' + recText + '</div>' +
           '</div>'
