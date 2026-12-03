@@ -706,7 +706,7 @@
       }).catch(function() {});
     }
 
-    var STORAGE_KEY = 'quant_rebalancer_1111_v15';
+    var STORAGE_KEY = 'quant_rebalancer_1111_v16';
 
     var DEFAULT_BUCKETS = [
       { key: '금 현물/헤지', color: '#f59e0b', mainTicker: 'KRX 금현물 / ACE KRX금현물', builtIn: true },
@@ -773,17 +773,13 @@
 
     function loadState() {
       var candidateKeys = [
+        'quant_rebalancer_1111_v16',
         'quant_rebalancer_1111_v15',
         'quant_rebalancer_1111_v14',
         'quant_rebalancer_1111_v13',
         'quant_rebalancer_1111_v12',
         'quant_rebalancer_1111_v11',
-        'quant_rebalancer_1111_v10',
-        'quant_rebalancer_1111_v9',
-        'quant_rebalancer_1111_v8',
-        'quant_rebalancer_1111_v7',
-        'quant_rebalancer_1111_v6',
-        'quant_rebalancer_1111_v5'
+        'quant_rebalancer_1111_v10'
       ];
       try {
         for (var k = 0; k < localStorage.length; k++) {
@@ -799,7 +795,7 @@
           var parsed = JSON.parse(raw);
           if (!parsed || !Array.isArray(parsed.holdings)) continue;
           if (!bestParsed) bestParsed = parsed;
-          if ((parsed.logs && parsed.logs.length > 0) || parsed.holdings.length > 6 || (parsed.dailyHistory && parsed.dailyHistory.length > 0) || (parsed.buckets && parsed.buckets.length > 0)) {
+          if ((parsed.logs && parsed.logs.length > 0) || parsed.holdings.length > 6 || (parsed.dailyHistory && parsed.dailyHistory.length > 0)) {
             bestParsed = parsed;
             break;
           }
@@ -931,7 +927,7 @@
       var queryStr = encodeURIComponent(symbols.join(','));
 
       var controller = new AbortController();
-      var timeoutId = setTimeout(function() { controller.abort(); }, 12000);
+      var timeoutId = setTimeout(function() { controller.abort(); }, 15000);
 
       try {
         var res = await fetch('/api/market?tickers=' + queryStr + '&t=' + Date.now(), {
@@ -939,7 +935,7 @@
           signal: controller.signal
         });
         clearTimeout(timeoutId);
-        if (!res.ok) throw new Error('API 응답 오류');
+        if (!res.ok) throw new Error('API 응답 오류 (' + res.status + ')');
         var data = await res.json();
         if (!data.ok) throw new Error(data.error || '데이터 오류');
 
@@ -1100,7 +1096,7 @@
         if (!item.eligible || budgetKRW <= 0 || totalWeight <= 0) {
           item.allocKRW = 0;
         } else {
-          var w = Math.max(5, item.gapPct + (55 - i.rsi) * 0.3);
+          var w = Math.max(5, item.gapPct + (55 - item.rsi) * 0.3);
           item.allocKRW = Math.round((budgetKRW * (w / totalWeight)) / 1000) * 1000;
         }
       });
