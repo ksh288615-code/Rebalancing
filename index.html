@@ -715,6 +715,15 @@
       { key: '나스닥 성장', color: '#3b82f6', mainTicker: 'QLD / QQQM', builtIn: true }
     ];
 
+    var DEFAULT_HOLDINGS = [
+      { id: 'GOLD', symbol: '411060', name: 'KRX 금현물 / ACE KRX금현물', bucket: '금 현물/헤지', currency: 'KRW', qty: 0, price: 132000, builtIn: true },
+      { id: 'SOL_SCHD', symbol: '452360', name: 'SOL 미국배당다우존스(H)', bucket: '배당성장', currency: 'KRW', qty: 0, price: 13740, builtIn: true },
+      { id: 'TIGER_CC', symbol: '441680', name: 'TIGER 미국나스닥100커버드콜(합성)', bucket: '커버드콜 인컴', currency: 'KRW', qty: 0, price: 9355, builtIn: true },
+      { id: 'GPIQ', symbol: 'GPIQ', name: 'GPIQ', bucket: '커버드콜 인컴', currency: 'USD', qty: 0, price: 51.49, builtIn: true },
+      { id: 'QLD', symbol: 'QLD', name: 'QLD', bucket: '나스닥 성장', currency: 'USD', qty: 0, price: 74.90, builtIn: true },
+      { id: 'QQQM', symbol: 'QQQM', name: 'QQQM', bucket: '나스닥 성장', currency: 'USD', qty: 0, price: 273.93, builtIn: true }
+    ];
+
     var DEFAULT_STATE = {
       fxRate: 1327.73,
       goldKrw1g: null,
@@ -724,14 +733,7 @@
       charts: {},
       dailyHistory: [],
       buckets: JSON.parse(JSON.stringify(DEFAULT_BUCKETS)),
-      holdings: [
-        { id: 'GOLD', symbol: '411060', name: 'KRX 금현물 / ACE KRX금현물', bucket: '금 현물/헤지', currency: 'KRW', qty: 0, price: 132000, builtIn: true },
-        { id: 'SOL_SCHD', symbol: '452360', name: 'SOL 미국배당다우존스(H)', bucket: '배당성장', currency: 'KRW', qty: 0, price: 13740, builtIn: true },
-        { id: 'TIGER_CC', symbol: '441680', name: 'TIGER 미국나스닥100커버드콜(합성)', bucket: '커버드콜 인컴', currency: 'KRW', qty: 0, price: 9355, builtIn: true },
-        { id: 'GPIQ', symbol: 'GPIQ', name: 'GPIQ', bucket: '커버드콜 인컴', currency: 'USD', qty: 0, price: 51.49, builtIn: true },
-        { id: 'QLD', symbol: 'QLD', name: 'QLD', bucket: '나스닥 성장', currency: 'USD', qty: 0, price: 74.90, builtIn: true },
-        { id: 'QQQM', symbol: 'QQQM', name: 'QQQM', bucket: '나스닥 성장', currency: 'USD', qty: 0, price: 273.93, builtIn: true }
-      ],
+      holdings: JSON.parse(JSON.stringify(DEFAULT_HOLDINGS)),
       indicators: {
         '금 현물/헤지': { rsi: 48, bb: 'mid' },
         '배당성장': { rsi: 46, bb: 'mid_low' },
@@ -741,25 +743,30 @@
       logs: []
     };
 
-    var state = loadState();
-
-    function ensureBucketsAndIndicators() {
-      if (!Array.isArray(state.buckets) || !state.buckets.length) {
-        state.buckets = JSON.parse(JSON.stringify(DEFAULT_BUCKETS));
+    function ensureBucketsAndIndicators(targetState) {
+      var s = targetState || state;
+      if (!s || typeof s !== 'object') return;
+      if (!Array.isArray(s.buckets) || !s.buckets.length) {
+        s.buckets = JSON.parse(JSON.stringify(DEFAULT_BUCKETS));
       }
-      if (!state.indicators || typeof state.indicators !== 'object') {
-        state.indicators = {};
+      if (!Array.isArray(s.holdings) || !s.holdings.length) {
+        s.holdings = JSON.parse(JSON.stringify(DEFAULT_HOLDINGS));
       }
-      state.buckets.forEach(function(b) {
+      if (!s.indicators || typeof s.indicators !== 'object') {
+        s.indicators = {};
+      }
+      s.buckets.forEach(function(b) {
+        if (!b || !b.key) return;
         if (!b.mainTicker) b.mainTicker = b.key;
         if (!b.color) b.color = '#06b6d4';
-        if (!state.indicators[b.key]) {
-          state.indicators[b.key] = { rsi: 50, bb: 'mid' };
+        if (!s.indicators[b.key]) {
+          s.indicators[b.key] = { rsi: 50, bb: 'mid' };
         }
       });
-      var fallbackKey = state.buckets[0].key;
-      state.holdings.forEach(function(h) {
-        var exists = state.buckets.some(function(b) { return b.key === h.bucket; });
+      var fallbackKey = s.buckets[0] ? s.buckets[0].key : '나스닥 성장';
+      s.holdings.forEach(function(h) {
+        if (!h) return;
+        var exists = s.buckets.some(function(b) { return b && b.key === h.bucket; });
         if (!exists) h.bucket = fallbackKey;
       });
     }
@@ -801,9 +808,6 @@
           if (!bestParsed.priceSources) bestParsed.priceSources = {};
           if (!bestParsed.charts) bestParsed.charts = {};
           if (!Array.isArray(bestParsed.dailyHistory)) bestParsed.dailyHistory = [];
-          if (!Array.isArray(bestParsed.buckets) || !bestParsed.buckets.length) {
-            bestParsed.buckets = JSON.parse(JSON.stringify(DEFAULT_BUCKETS));
-          }
           bestParsed.holdings.forEach(function(h) {
             if (!h.symbol) {
               if (h.id === 'GOLD') h.symbol = '411060';
@@ -815,13 +819,16 @@
               h.builtIn = ['GOLD', 'SOL_SCHD', 'TIGER_CC', 'GPIQ', 'QLD', 'QQQM'].indexOf(h.id) !== -1;
             }
           });
+          ensureBucketsAndIndicators(bestParsed);
           return bestParsed;
         }
       } catch (e) {}
-      return JSON.parse(JSON.stringify(DEFAULT_STATE));
+      var fresh = JSON.parse(JSON.stringify(DEFAULT_STATE));
+      ensureBucketsAndIndicators(fresh);
+      return fresh;
     }
 
-    ensureBucketsAndIndicators();
+    var state = loadState();
 
     function saveState() {
       try {
@@ -839,7 +846,7 @@
     }
 
     function populateBucketSelect() {
-      ensureBucketsAndIndicators();
+      ensureBucketsAndIndicators(state);
       var sel = document.getElementById('newTickerBucket');
       if (!sel) return;
       var cur = sel.value;
@@ -1021,7 +1028,7 @@
     }
 
     function getBucketTotals() {
-      ensureBucketsAndIndicators();
+      ensureBucketsAndIndicators(state);
       var fxEl = document.getElementById('fxRate');
       var fx = (fxEl && parseFloat(fxEl.value)) || state.fxRate || 1327.73;
       state.fxRate = fx;
@@ -1042,7 +1049,7 @@
     }
 
     function computePriorities(totals, grandTotal) {
-      ensureBucketsAndIndicators();
+      ensureBucketsAndIndicators(state);
       var bbBonusMap = { lower: 25, mid_low: 10, mid: 0, mid_high: -5, upper: -20 };
       var budgetEl = document.getElementById('todayBudget');
       var budgetKRW = ((budgetEl && parseFloat(budgetEl.value)) || 0) * 10000;
@@ -1109,7 +1116,7 @@
     }
 
     function applyPreset(type) {
-      ensureBucketsAndIndicators();
+      ensureBucketsAndIndicators(state);
       var presets = {
         normal: {
           '금 현물/헤지': { rsi: 48, bb: 'mid' },
@@ -1282,6 +1289,7 @@
     function resetAllData() {
       if (!confirm('추가한 버킷·종목과 매수 기록을 모두 지우고 초기 상태로 되돌릴까요?')) return;
       state = JSON.parse(JSON.stringify(DEFAULT_STATE));
+      ensureBucketsAndIndicators(state);
       document.getElementById('fxRate').value = state.fxRate;
       saveState();
       populateBucketSelect();
@@ -1602,7 +1610,7 @@
     }
 
     function renderAll(previousGrandTotal) {
-      ensureBucketsAndIndicators();
+      ensureBucketsAndIndicators(state);
       document.getElementById('fxRate').value = state.fxRate;
 
       var goldLbl = document.getElementById('goldRateLabel');
@@ -1631,7 +1639,8 @@
 
       recordDailySnapshot(grandTotal);
       document.getElementById('kpiTotal').textContent = formatKRW(grandTotal);
-      var maxBucketVal = Math.max.apply(null, Object.values(totals));
+      var bucketVals = Object.values(totals);
+      var maxBucketVal = bucketVals.length ? Math.max.apply(null, bucketVals) : 0;
       var neededForParity = Math.max(0, maxBucketVal * bucketCount - grandTotal);
 
       var deltaEl = document.getElementById('kpiDelta');
@@ -1831,7 +1840,7 @@
         if (!state.charts) state.charts = {};
         if (!Array.isArray(state.dailyHistory)) state.dailyHistory = [];
         if (!Array.isArray(state.logs)) state.logs = [];
-        ensureBucketsAndIndicators();
+        ensureBucketsAndIndicators(state);
         saveState();
         populateBucketSelect();
         populateTradeSelect();
