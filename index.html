@@ -506,13 +506,13 @@
   <div class="kpi-grid">
     <div class="kpi">
       <div class="label">순수 4대 버킷 총평가액</div>
-      <div class="val" id="kpiTotal">6,659,019원</div>
+      <div class="val" id="kpiTotal">0원</div>
       <div class="hint" id="kpiDelta">보유수량 × 실시간 현재가</div>
     </div>
     <div class="kpi">
       <div class="label">오늘의 1순위 매수 타겟</div>
-      <div class="val" id="kpiTopPick" style="color:#34d399;">KRX 금현물</div>
-      <div class="hint" id="kpiTopGap">목표(25%) 대비 -25.00%</div>
+      <div class="val" id="kpiTopPick" style="color:#34d399;">금 현물/헤지</div>
+      <div class="hint" id="kpiTopGap">목표(25%) 대비 -25.0%</div>
     </div>
   </div>
 
@@ -677,11 +677,11 @@
       dailyHistory: [],
       holdings: [
         { id: 'GOLD', symbol: '411060', name: 'KRX 금현물 / ACE KRX금현물', bucket: '금 현물/헤지', currency: 'KRW', qty: 0, price: 132000, builtIn: true },
-        { id: 'SOL_SCHD', symbol: '452360', name: 'SOL 미국배당다우존스(H)', bucket: '배당성장', currency: 'KRW', qty: 1, price: 13740, builtIn: true },
-        { id: 'TIGER_CC', symbol: '441680', name: 'TIGER 미국나스닥100커버드콜(합성)', bucket: '커버드콜 인컴', currency: 'KRW', qty: 146, price: 9355, builtIn: true },
-        { id: 'GPIQ', symbol: 'GPIQ', name: 'GPIQ', bucket: '커버드콜 인컴', currency: 'USD', qty: 10, price: 51.49, builtIn: true },
-        { id: 'QLD', symbol: 'QLD', name: 'QLD', bucket: '나스닥 성장', currency: 'USD', qty: 42, price: 74.90, builtIn: true },
-        { id: 'QQQM', symbol: 'QQQM', name: 'QQQM', bucket: '나스닥 성장', currency: 'USD', qty: 1, price: 273.93, builtIn: true }
+        { id: 'SOL_SCHD', symbol: '452360', name: 'SOL 미국배당다우존스(H)', bucket: '배당성장', currency: 'KRW', qty: 0, price: 13740, builtIn: true },
+        { id: 'TIGER_CC', symbol: '441680', name: 'TIGER 미국나스닥100커버드콜(합성)', bucket: '커버드콜 인컴', currency: 'KRW', qty: 0, price: 9355, builtIn: true },
+        { id: 'GPIQ', symbol: 'GPIQ', name: 'GPIQ', bucket: '커버드콜 인컴', currency: 'USD', qty: 0, price: 51.49, builtIn: true },
+        { id: 'QLD', symbol: 'QLD', name: 'QLD', bucket: '나스닥 성장', currency: 'USD', qty: 0, price: 74.90, builtIn: true },
+        { id: 'QQQM', symbol: 'QQQM', name: 'QQQM', bucket: '나스닥 성장', currency: 'USD', qty: 0, price: 273.93, builtIn: true }
       ],
       indicators: {
         '금 현물/헤지': { rsi: 48, bb: 'mid' },
@@ -1128,7 +1128,7 @@
     }
 
     function resetAllData() {
-      if (!confirm('추가한 개별종목과 매수 기록을 모두 지우고 초기 상태로 되돌릴까요?')) return;
+      if (!confirm('추가한 개별종목과 매수 기록을 모두 지우고 0주 초기 상태로 되돌릴까요?')) return;
       state = JSON.parse(JSON.stringify(DEFAULT_STATE));
       document.getElementById('fxRate').value = state.fxRate;
       saveState();
@@ -1149,7 +1149,7 @@
       if (countEl) countEl.textContent = hist.length + '일 기록됨';
 
       if (!hist.length) {
-        container.innerHTML = '<div style="height:145px; display:flex; align-items:center; justify-content:center; color:#94a3b8; font-size:0.78rem; background:#0f172a; border-radius:9px;">데이터를 기록하는 중입니다...</div>';
+        container.innerHTML = '<div style="height:145px; display:flex; align-items:center; justify-content:center; color:#94a3b8; font-size:0.78rem; background:#0f172a; border-radius:9px;">보유 수량을 입력하면 일별 평가액 추이가 기록됩니다.</div>';
         return;
       }
 
@@ -1479,6 +1479,9 @@
         var sign = diff > 0 ? '+' : '-';
         deltaEl.style.color = diff > 0 ? '#34d399' : '#f87171';
         deltaEl.textContent = '시세 반영 변동: ' + sign + formatKRW(Math.abs(diff));
+      } else if (grandTotal <= 0) {
+        deltaEl.style.color = '#94a3b8';
+        deltaEl.textContent = '매수기록 또는 보유 수량을 입력하세요';
       } else {
         deltaEl.style.color = '#34d399';
         deltaEl.textContent = '균형까지 약 ' + Math.round(neededForParity / 10000).toLocaleString() + '만 원 필요';
