@@ -26,6 +26,7 @@ module.exports = async function handler(req, res) {
       try {
         const url = `https://${host}/v8/finance/chart/${encodeURIComponent(symbol)}?range=1d&interval=1m&includePrePost=true&_=${Date.now()}`;
         const r = await fetch(url, {
+          signal: AbortSignal.timeout(6500),
           headers: {
             'User-Agent': 'Mozilla/5.0',
             'Cache-Control': 'no-cache'
@@ -101,7 +102,7 @@ module.exports = async function handler(req, res) {
     for (const host of hosts) {
       try {
         const url = `https://${host}/v8/finance/chart/${encodeURIComponent(symbol)}?range=3mo&interval=1d`;
-        const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+        const r = await fetch(url, { signal: AbortSignal.timeout(6500), headers: { 'User-Agent': 'Mozilla/5.0' } });
         if (!r.ok) continue;
         const data = await r.json();
         const result = data && data.chart && data.chart.result && data.chart.result[0];
@@ -138,7 +139,7 @@ module.exports = async function handler(req, res) {
   async function fetchNaverPrice(code) {
     try {
       const url = `https://polling.finance.naver.com/api/realtime/domestic/stock/${code}`;
-      const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+      const r = await fetch(url, { signal: AbortSignal.timeout(5000), headers: { 'User-Agent': 'Mozilla/5.0' } });
       if (!r.ok) return null;
       const data = await r.json();
       const row = data && data.datas && data.datas[0];
@@ -156,7 +157,7 @@ module.exports = async function handler(req, res) {
   async function fetchKrxGoldSpot() {
     try {
       const url = 'https://m.stock.naver.com/front-api/marketIndex/productDetail?category=metals&reutersCode=M04020000';
-      const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+      const r = await fetch(url, { signal: AbortSignal.timeout(5000), headers: { 'User-Agent': 'Mozilla/5.0' } });
       if (!r.ok) return null;
       const data = await r.json();
       const raw = data && data.result && (data.result.closePrice || data.result.calcPrice);
