@@ -762,6 +762,10 @@
     .h-title { font-size: 0.86rem; font-weight: 800; color: var(--text); }
     .h-sub { font-size: 0.71rem; color: var(--muted); margin-top: 2px; }
     .h-amount { text-align: right; font-size: 0.88rem; font-weight: 800; color: var(--text); flex-shrink: 0; }
+    .h-pnl { font-size: 0.72rem; font-weight: 700; margin-top: 2px; }
+    .pnl-up { color: var(--negative); }
+    .pnl-dn { color: var(--accent); }
+    .pnl-flat { color: var(--muted); }
     .h-bottom {
       display: flex;
       justify-content: space-between;
@@ -907,9 +911,9 @@
 
   <div class="metrics-grid">
     <div class="metric-card">
-      <div class="metric-label">총평가액</div>
+      <div class="metric-label">총평가액 · 누적수익</div>
       <div class="metric-val" id="kpiTotal">0원</div>
-      <div class="metric-note" id="kpiDelta">보유수량 × 현재가 기준</div>
+      <div class="metric-note" id="kpiDelta">원금 대비 평가손익 · 수익률</div>
     </div>
     <div class="metric-card">
       <div class="metric-label">1순위 매수 버킷</div>
@@ -1094,7 +1098,7 @@
           <input type="number" id="newTickerQty" class="field-input" placeholder="0" step="any" min="0" />
         </div>
         <div class="field-group">
-          <label>평균 매수단가 (선택 · 양도세용)</label>
+          <label>평균 매수단가 (선택 · 수익률용)</label>
           <input type="number" id="newTickerAvgCost" class="field-input" placeholder="비우면 현재가" step="any" min="0" />
         </div>
       </div>
@@ -1122,7 +1126,7 @@
       <div class="panel-header">
         <h2 class="panel-title">보유 종목 상세</h2>
       </div>
-      <p class="panel-desc">계좌별로 모아보거나 수량·단가·평단가(양도세 기준)·배당 정보를 직접 수정할 수 있습니다.</p>
+      <p class="panel-desc">계좌별로 모아보거나 수량·단가·평단가(수익률·양도세 기준)·배당 정보를 직접 수정할 수 있습니다.</p>
       <div class="filter-strip" id="accountFilterStrip">
         <button type="button" class="filter-chip active" data-acct="ALL">전체</button>
         <button type="button" class="filter-chip" data-acct="중개형 ISA">중개형 ISA</button>
@@ -1178,7 +1182,7 @@
       }).catch(function() {});
     }
 
-    var STORAGE_KEY = 'quant_rebalancer_1111_v25';
+    var STORAGE_KEY = 'quant_rebalancer_1111_v26';
     var OVERWEIGHT_TRIM_PCT = 30.0;
     var CGT_BASIC_DEDUCTION_KRW = 2500000;
     var CGT_TAX_RATE = 0.22;
@@ -1348,6 +1352,7 @@
 
     function loadState() {
       var candidateKeys = [
+        'quant_rebalancer_1111_v26',
         'quant_rebalancer_1111_v25',
         'quant_rebalancer_1111_v24',
         'quant_rebalancer_1111_v23',
@@ -1730,16 +1735,31 @@
       var totals = {};
       state.buckets.forEach(function(b) { totals[b.key] = 0; });
       var grandTotal = 0;
+      var totalCostKRW = 0;
       var fallbackKey = state.buckets[0].key;
 
       state.holdings.forEach(function(h) {
-        var valKRW = h.currency === 'USD' ? h.qty * h.price * fx : h.qty * h.price;
+        var mult = h.currency === 'USD' ? fx : 1;
+        var valKRW = h.qty * h.price * mult;
+        var avgCost = Number(h.avgBuyPrice) > 0 ? Number(h.avgBuyPrice) : Number(h.price);
+        var costKRW = h.qty * avgCost * mult;
         var bKey = totals.hasOwnProperty(h.bucket) ? h.bucket : fallbackKey;
         totals[bKey] = (totals[bKey] || 0) + valKRW;
         grandTotal += valKRW;
+        totalCostKRW += costKRW;
       });
 
-      return { totals: totals, grandTotal: grandTotal, fx: fx };
+      var totalPnlKRW = grandTotal - totalCostKRW;
+      var totalReturnPct = totalCostKRW > 0 ? (totalPnlKRW / totalCostKRW) * 100 : 0;
+
+      return {
+        totals: totals,
+        grandTotal: grandTotal,
+        totalCostKRW: totalCostKRW,
+        totalPnlKRW: totalPnlKRW,
+        totalReturnPct: totalReturnPct,
+        fx: fx
+      };
     }
 
     function computeCapitalGainsTax() {
@@ -2622,7 +2642,7 @@
       }).join('');
     }
 
-    function renderAll(previousGrandTotal) {
+    function renderAll() {
       ensureBucketsAndIndicators(state);
       var fxDisp = document.getElementById('fxRateDisplay');
       if (fxDisp) {
@@ -2644,6 +2664,7 @@
 
       var res = getBucketTotals();
       var totals = res.totals, grandTotal = res.grandTotal, fx = res.fx;
+      var totalPnlKRW = res.totalPnlKRW, totalReturnPct = res.totalReturnPct;
 
       var guideBox = document.getElementById('starterGuideBox');
       if (guideBox) guideBox.style.display = (state.holdings.length === 0 && state.logs.length === 0) ? 'block' : 'none';
@@ -2657,7 +2678,6 @@
       var priorities = computePriorities(totals, grandTotal);
       renderRebalanceAlert(priorities, grandTotal);
 
-      var bucketCount = Math.max(1, state.buckets.length);
       var targetSum = getTargetSum();
       var targetSummaryEl = document.getElementById('bucketTargetSummary');
       if (targetSummaryEl) {
@@ -2668,21 +2688,15 @@
 
       recordDailySnapshot(grandTotal);
       document.getElementById('kpiTotal').textContent = formatKRW(grandTotal);
-      var bucketVals = Object.values(totals);
-      var maxBucketVal = bucketVals.length ? Math.max.apply(null, bucketVals) : 0;
-      var neededForParity = Math.max(0, maxBucketVal * bucketCount - grandTotal);
 
       var deltaEl = document.getElementById('kpiDelta');
-      if (typeof previousGrandTotal === 'number' && previousGrandTotal > 0 && Math.abs(grandTotal - previousGrandTotal) >= 10) {
-        var diff = grandTotal - previousGrandTotal;
-        deltaEl.style.color = diff > 0 ? '#047857' : '#b91c1c';
-        deltaEl.textContent = (diff > 0 ? '+' : '-') + formatKRW(Math.abs(diff));
-      } else if (grandTotal <= 0) {
+      if (grandTotal <= 0) {
         deltaEl.style.color = '#64748b';
         deltaEl.textContent = '종목 및 수량 입력 대기';
       } else {
-        deltaEl.style.color = '#047857';
-        deltaEl.textContent = '균형까지 약 ' + Math.round(neededForParity / 10000).toLocaleString() + '만 원';
+        var pnlSign = totalPnlKRW > 0 ? '+' : '';
+        deltaEl.style.color = totalPnlKRW > 0 ? '#b91c1c' : (totalPnlKRW < 0 ? '#1d4ed8' : '#64748b');
+        deltaEl.textContent = '평가손익 ' + pnlSign + formatKRW(totalPnlKRW) + ' (' + pnlSign + totalReturnPct.toFixed(2) + '%)';
       }
 
       var top = priorities[0];
@@ -2781,13 +2795,19 @@
           : '<div class="empty-state">등록된 종목이 없습니다. 위 <b>새 종목 추가</b>에서 종목을 등록해 주세요.</div>';
       } else {
         holdingsEl.innerHTML = filteredHoldings.map(function(h) {
-          var valKRW = h.currency === 'USD' ? h.qty * h.price * fx : h.qty * h.price;
+          var mult = h.currency === 'USD' ? fx : 1;
+          var valKRW = h.qty * h.price * mult;
           var pct = grandTotal > 0 ? (valKRW / grandTotal) * 100 : 0;
           var sym = h.symbol || h.id;
           var src = state.priceSources && (state.priceSources[h.id] || state.priceSources[sym]);
           var freq = h.divFreq || 'quarterly';
           var acct = h.account || '일반계좌';
-          var avgCost = Number(h.avgBuyPrice) || Number(h.price) || 0;
+          var avgCost = Number(h.avgBuyPrice) > 0 ? Number(h.avgBuyPrice) : Number(h.price);
+          var costKRW = h.qty * avgCost * mult;
+          var itemPnlKRW = valKRW - costKRW;
+          var itemRetPct = costKRW > 0 ? (itemPnlKRW / costKRW) * 100 : 0;
+          var pnlClass = itemPnlKRW > 0 ? 'pnl-up' : (itemPnlKRW < 0 ? 'pnl-dn' : 'pnl-flat');
+          var pnlSign = itemPnlKRW > 0 ? '+' : '';
 
           return (
             '<div class="holding-card">' +
@@ -2798,6 +2818,7 @@
                 '</div>' +
                 '<div class="h-amount">' +
                   '<div>' + formatKRW(valKRW) + '</div>' +
+                  '<div class="h-pnl ' + pnlClass + '">' + pnlSign + formatKRW(itemPnlKRW) + ' (' + pnlSign + itemRetPct.toFixed(2) + '%)</div>' +
                   (h.currency === 'USD' ? '<div class="h-sub">$' + (h.qty * h.price).toFixed(2) + '</div>' : '') +
                 '</div>' +
               '</div>' +
@@ -2866,10 +2887,11 @@
     function copyReport() {
       var res = getBucketTotals();
       var totals = res.totals, grandTotal = res.grandTotal;
+      var pnlSign = res.totalPnlKRW > 0 ? '+' : '';
       var divInfo = computeDividends(grandTotal, res.fx);
       var cgtInfo = computeCapitalGainsTax();
       var priorities = computePriorities(totals, grandTotal);
-      var lines = ['[Portfolio 현황 · 총 ' + formatKRW(grandTotal) + ']'];
+      var lines = ['[Portfolio 현황 · 총 ' + formatKRW(grandTotal) + ' (' + pnlSign + res.totalReturnPct.toFixed(2) + '%)]'];
       lines.push('[' + divInfo.curMonth + '월 예상 배당금] 세후 ' + formatKRW(divInfo.thisMonthNetKRW) + ' · 세전 ' + formatKRW(divInfo.thisMonthGrossKRW) + ' (연 세후 ' + formatKRW(divInfo.annualNetKRW) + ')');
       lines.push('[' + cgtInfo.year + '년 예상 양도세] ' + formatKRW(cgtInfo.estimatedTaxKRW) + ' (해외주식 순차익 ' + (cgtInfo.taxableNetGainKRW > 0 ? '+' : '') + formatKRW(cgtInfo.taxableNetGainKRW) + ')');
       lines.push('');
