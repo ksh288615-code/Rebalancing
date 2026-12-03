@@ -177,6 +177,7 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 6px;
     }
     .preset-row {
       display: flex;
@@ -339,13 +340,44 @@
       margin-bottom: 4px;
       gap: 6px;
     }
+    .target-pct-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 2px 6px;
+      font-size: 0.72rem;
+      color: var(--muted);
+    }
+    .target-pct-input {
+      width: 44px;
+      background: transparent;
+      border: none;
+      color: #fff;
+      font-weight: 800;
+      font-size: 0.76rem;
+      text-align: right;
+    }
+    .target-pct-input:focus { outline: none; color: #60a5fa; }
     .bucket-del-btn {
       background: rgba(239,68,68,0.16);
       color: #f87171;
       border: 1px solid rgba(239,68,68,0.35);
-      padding: 1px 6px;
+      padding: 2px 6px;
       border-radius: 5px;
       font-size: 0.66rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .normalize-btn {
+      background: rgba(59,130,246,0.18);
+      color: #93c5fd;
+      border: 1px solid rgba(59,130,246,0.4);
+      padding: 3px 7px;
+      border-radius: 6px;
+      font-size: 0.68rem;
       font-weight: 700;
       cursor: pointer;
     }
@@ -518,7 +550,7 @@
     <div class="header-top">
       <div>
         <h1>Portfolio</h1>
-        <div class="sub">1:1:1:1 자동 시세·RSI 리밸런서</div>
+        <div class="sub">커스텀 비중 · 자동 시세·RSI 리밸런서</div>
       </div>
     </div>
     <div class="ticker-strip">
@@ -562,7 +594,7 @@
   <div class="tabs">
     <label for="radio-priority" class="tab-label">🎯 우선순위</label>
     <label for="radio-trade" class="tab-label">➕ 매수기록</label>
-    <label for="radio-portfolio" class="tab-label">📊 1:1:1:1</label>
+    <label for="radio-portfolio" class="tab-label">📊 비중설정</label>
     <label for="radio-charts" class="tab-label">📈 일봉차트</label>
   </div>
 
@@ -631,8 +663,11 @@
 
     <div class="card">
       <div class="card-title">
-        <span>⚖️ 소속 버킷 비중</span>
-        <span id="bucketTargetSummary" style="font-size:0.72rem; color:#94a3b8;">균등 목표</span>
+        <span>⚖️ 소속 버킷 &amp; 목표 비중(%)</span>
+        <div style="display:flex; align-items:center; gap:6px;">
+          <span id="bucketTargetSummary" style="font-size:0.72rem; color:#94a3b8;">합계 100.0%</span>
+          <button type="button" class="normalize-btn" id="btnNormalizeTargets">100% 맞춤</button>
+        </div>
       </div>
       <div id="bucketBars"></div>
       <div class="add-bucket-row">
@@ -709,10 +744,10 @@
     var STORAGE_KEY = 'quant_rebalancer_1111_v16';
 
     var DEFAULT_BUCKETS = [
-      { key: '금 현물/헤지', color: '#f59e0b', mainTicker: 'KRX 금현물 / ACE KRX금현물', builtIn: true },
-      { key: '배당성장', color: '#10b981', mainTicker: 'SOL 미국배당다우존스(H)', builtIn: true },
-      { key: '커버드콜 인컴', color: '#8b5cf6', mainTicker: 'GPIQ / TIGER 나스닥100커버드콜', builtIn: true },
-      { key: '나스닥 성장', color: '#3b82f6', mainTicker: 'QLD / QQQM', builtIn: true }
+      { key: '금 현물/헤지', color: '#f59e0b', mainTicker: 'KRX 금현물 / ACE KRX금현물', targetPct: 25, builtIn: true },
+      { key: '배당성장', color: '#10b981', mainTicker: 'SOL 미국배당다우존스(H)', targetPct: 25, builtIn: true },
+      { key: '커버드콜 인컴', color: '#8b5cf6', mainTicker: 'GPIQ / TIGER 나스닥100커버드콜', targetPct: 25, builtIn: true },
+      { key: '나스닥 성장', color: '#3b82f6', mainTicker: 'QLD / QQQM', targetPct: 25, builtIn: true }
     ];
 
     var DEFAULT_HOLDINGS = [];
@@ -736,6 +771,11 @@
       logs: []
     };
 
+    function getEqualTargetPct(count) {
+      var n = Math.max(1, count || 1);
+      return Number((100 / n).toFixed(1));
+    }
+
     function ensureBucketsAndIndicators(targetState) {
       var s = targetState || state;
       if (!s || typeof s !== 'object') return;
@@ -748,10 +788,14 @@
       if (!s.indicators || typeof s.indicators !== 'object') {
         s.indicators = {};
       }
+      var fallbackPct = getEqualTargetPct(s.buckets.length);
       s.buckets.forEach(function(b) {
         if (!b || !b.key) return;
         if (!b.mainTicker) b.mainTicker = b.key;
         if (!b.color) b.color = '#06b6d4';
+        if (typeof b.targetPct !== 'number' || isNaN(b.targetPct) || b.targetPct < 0) {
+          b.targetPct = fallbackPct;
+        }
         if (!s.indicators[b.key]) {
           s.indicators[b.key] = { rsi: 50, bb: 'mid' };
         }
@@ -834,6 +878,48 @@
       window._toastTimer = setTimeout(function() { t.style.display = 'none'; }, 2200);
     }
 
+    function getTargetSum() {
+      ensureBucketsAndIndicators(state);
+      return state.buckets.reduce(function(sum, b) {
+        return sum + (Number(b.targetPct) || 0);
+      }, 0);
+    }
+
+    function updateBucketTargetPct(bucketKey, newPct) {
+      var num = parseFloat(newPct);
+      if (isNaN(num) || num < 0) return;
+      var target = state.buckets.find(function(b) { return b.key === bucketKey; });
+      if (!target) return;
+      target.targetPct = Math.min(100, Math.max(0, Number(num.toFixed(1))));
+      saveState();
+      renderAll();
+    }
+
+    function normalizeBucketTargetsTo100() {
+      ensureBucketsAndIndicators(state);
+      var count = state.buckets.length;
+      if (!count) return;
+      var total = getTargetSum();
+      if (total <= 0) {
+        var eq = getEqualTargetPct(count);
+        state.buckets.forEach(function(b) { b.targetPct = eq; });
+      } else {
+        var acc = 0;
+        state.buckets.forEach(function(b, idx) {
+          if (idx === count - 1) {
+            b.targetPct = Math.max(0, Number((100 - acc).toFixed(1)));
+          } else {
+            var val = Number(((Number(b.targetPct) || 0) / total * 100).toFixed(1));
+            b.targetPct = val;
+            acc += val;
+          }
+        });
+      }
+      saveState();
+      renderAll();
+      showToast('목표 비중 합계가 100%로 맞춰졌습니다!');
+    }
+
     function populateBucketSelect() {
       ensureBucketsAndIndicators(state);
       var sel = document.getElementById('newTickerBucket');
@@ -867,6 +953,7 @@
         key: name,
         color: color,
         mainTicker: name,
+        targetPct: 0,
         builtIn: false
       });
       if (!state.indicators[name]) {
@@ -877,7 +964,7 @@
       saveState();
       populateBucketSelect();
       renderAll();
-      showToast('"' + name + '" 버킷이 추가되었습니다!');
+      showToast('"' + name + '" 버킷이 추가되었습니다! 목표 비중(%)을 입력해 보세요.');
     }
 
     function removeCustomBucket(bucketKey) {
@@ -1042,10 +1129,9 @@
       var bbBonusMap = { lower: 25, mid_low: 10, mid: 0, mid_high: -5, upper: -20 };
       var budgetEl = document.getElementById('todayBudget');
       var budgetKRW = ((budgetEl && parseFloat(budgetEl.value)) || 0) * 10000;
-      var bucketCount = Math.max(1, state.buckets.length);
-      var targetPct = 100 / bucketCount;
 
       var items = state.buckets.map(function(b) {
+        var targetPct = typeof b.targetPct === 'number' ? b.targetPct : getEqualTargetPct(state.buckets.length);
         var val = totals[b.key] || 0;
         var pct = grandTotal > 0 ? (val / grandTotal) * 100 : 0;
         var gapPct = targetPct - pct;
@@ -1631,11 +1717,13 @@
       var fx = res.fx;
       var priorities = computePriorities(totals, grandTotal);
       var bucketCount = Math.max(1, state.buckets.length);
-      var targetPct = 100 / bucketCount;
+      var targetSum = getTargetSum();
 
       var targetSummaryEl = document.getElementById('bucketTargetSummary');
       if (targetSummaryEl) {
-        targetSummaryEl.textContent = bucketCount + '개 버킷 · 목표 각 ' + targetPct.toFixed(1) + '%';
+        var is100 = Math.abs(targetSum - 100) < 0.15;
+        targetSummaryEl.style.color = is100 ? '#34d399' : '#fbbf24';
+        targetSummaryEl.textContent = '목표 합계 ' + targetSum.toFixed(1) + '%';
       }
 
       recordDailySnapshot(grandTotal);
@@ -1661,7 +1749,7 @@
       var top = priorities[0];
       if (top) {
         document.getElementById('kpiTopPick').textContent = top.key;
-        document.getElementById('kpiTopGap').textContent = '현재 ' + top.pct.toFixed(1) + '% (목표 ' + targetPct.toFixed(1) + '% 대비 ' + (top.gapPct >= 0 ? '-' : '+') + Math.abs(top.gapPct).toFixed(1) + '%)';
+        document.getElementById('kpiTopGap').textContent = '현재 ' + top.pct.toFixed(1) + '% (목표 ' + top.targetPct.toFixed(1) + '% 대비 ' + (top.gapPct >= 0 ? '-' : '+') + Math.abs(top.gapPct).toFixed(1) + '%)';
       }
 
       document.getElementById('priorityList').innerHTML = priorities.map(function(p, idx) {
@@ -1670,7 +1758,7 @@
         var badgeClass = !p.eligible ? 'badge-hold' : (rankNum === 1 ? 'badge-1' : 'badge-2');
         var badgeText = !p.eligible ? '매수 보류' : rankNum + '순위 추천';
         var actionMsg = !p.eligible
-          ? '목표 ' + targetPct.toFixed(1) + '% 초과(' + p.pct.toFixed(1) + '%) — RSI 30 이하 급락 전까지 매수 중단'
+          ? '목표 ' + p.targetPct.toFixed(1) + '% 초과(' + p.pct.toFixed(1) + '%) — RSI 30 이하 급락 전까지 매수 중단'
           : (p.extremeOversold && p.isOverweight
               ? '🔥 RSI ' + p.rsi + ' 극단적 과매도 발동! 권장 매수: ' + formatKRW(p.allocKRW)
               : '권장 배분액: ' + formatKRW(p.allocKRW) + ' (' + p.mainTicker + ')');
@@ -1686,7 +1774,7 @@
             '</div>' +
             '<div class="rank-meta">' +
               '<span>현재 비중: <b>' + p.pct.toFixed(2) + '%</b> (' + formatKRW(p.val) + ')</span>' +
-              '<span>목표 격차: <b>' + (p.gapPct > 0 ? '-' + p.gapPct.toFixed(1) + '%' : '+' + Math.abs(p.gapPct).toFixed(1) + '%') + '</b></span>' +
+              '<span>목표 ' + p.targetPct.toFixed(1) + '% 대비: <b>' + (p.gapPct > 0 ? '-' + p.gapPct.toFixed(1) + '%' : '+' + Math.abs(p.gapPct).toFixed(1) + '%') + '</b></span>' +
             '</div>' +
             '<div class="rank-controls">' +
               '<div class="mini-field">' +
@@ -1710,26 +1798,31 @@
       }).join('');
 
       document.getElementById('bucketBars').innerHTML = state.buckets.map(function(b) {
+        var tPct = typeof b.targetPct === 'number' ? b.targetPct : getEqualTargetPct(state.buckets.length);
         var val = totals[b.key] || 0;
         var pct = grandTotal > 0 ? (val / grandTotal) * 100 : 0;
-        var shortfallToMax = Math.max(0, maxBucketVal - val);
-        var markerLeft = Math.min(98, Math.max(2, targetPct)).toFixed(1);
+        var targetVal = grandTotal * (tPct / 100);
+        var gapVal = Math.max(0, targetVal - val);
+        var markerLeft = Math.min(98, Math.max(2, tPct)).toFixed(1);
         return (
           '<div class="bucket-item">' +
             '<div class="bucket-header">' +
               '<span>' + b.key + '</span>' +
-              '<div style="display:flex; align-items:center; gap:6px;">' +
-                '<span>' + pct.toFixed(2) + '% / 목표 ' + targetPct.toFixed(1) + '%</span>' +
+              '<div style="display:flex; align-items:center; gap:5px;">' +
+                '<span>' + pct.toFixed(2) + '%</span>' +
+                '<span class="target-pct-wrap">' +
+                  '목표 <input type="number" class="target-pct-input" data-bucket="' + b.key + '" value="' + tPct + '" min="0" max="100" step="0.5" />%' +
+                '</span>' +
                 (state.buckets.length > 1 ? '<button type="button" class="bucket-del-btn" data-delbucket="' + b.key + '">삭제</button>' : '') +
               '</div>' +
             '</div>' +
             '<div class="bar-bg">' +
               '<div class="bar-fill" style="width:' + Math.min(100, pct) + '%; background:' + b.color + ';"></div>' +
-              '<div class="target-marker" style="left:' + markerLeft + '%;" title="목표 ' + targetPct.toFixed(1) + '%"></div>' +
+              '<div class="target-marker" style="left:' + markerLeft + '%;" title="목표 ' + tPct.toFixed(1) + '%"></div>' +
             '</div>' +
             '<div class="bucket-sub">' +
               '<span>평가액: ' + formatKRW(val) + '</span>' +
-              '<span>균형 부족액: ' + formatKRW(shortfallToMax) + '</span>' +
+              '<span>목표까지 부족액: ' + formatKRW(gapVal) + '</span>' +
             '</div>' +
           '</div>'
         );
@@ -1790,15 +1883,15 @@
       var totals = res.totals;
       var grandTotal = res.grandTotal;
       var priorities = computePriorities(totals, grandTotal);
-      var targetPct = (100 / Math.max(1, state.buckets.length)).toFixed(1);
       var lines = ['[Portfolio 현황 - 총 ' + formatKRW(grandTotal) + ']'];
       state.buckets.forEach(function(b) {
         var v = totals[b.key] || 0;
         var p = grandTotal > 0 ? ((v / grandTotal) * 100).toFixed(2) : '0.00';
-        lines.push('- ' + b.key + ': ' + p + '% (' + formatKRW(v) + ')');
+        var tPct = typeof b.targetPct === 'number' ? b.targetPct.toFixed(1) : getEqualTargetPct(state.buckets.length).toFixed(1);
+        lines.push('- ' + b.key + ': ' + p + '% / 목표 ' + tPct + '% (' + formatKRW(v) + ')');
       });
       lines.push('');
-      lines.push('[오늘의 매수 우선순위 · 목표 각 ' + targetPct + '%]');
+      lines.push('[오늘의 매수 우선순위]');
       priorities.forEach(function(p, i) {
         lines.push((i + 1) + '순위. ' + p.key + ' (' + (p.eligible ? '매수 가능 · ' + formatKRW(p.allocKRW) : '목표 초과 보류') + ')');
       });
@@ -1865,6 +1958,7 @@
       document.getElementById('btnSyncMarket').addEventListener('click', function() { syncMarketData(true); });
       document.getElementById('fxRate').addEventListener('change', function() { saveState(); renderAll(); });
       document.getElementById('todayBudget').addEventListener('input', renderAll);
+      document.getElementById('btnNormalizeTargets').addEventListener('click', normalizeBucketTargetsTo100);
       document.getElementById('btnAddBucket').addEventListener('click', addCustomBucket);
       document.getElementById('newBucketName').addEventListener('keydown', function(e) {
         if (e.key === 'Enter') addCustomBucket();
@@ -1876,6 +1970,11 @@
       document.getElementById('btnCopyReport').addEventListener('click', copyReport);
       document.getElementById('btnExportJson').addEventListener('click', exportBackupJson);
       document.getElementById('btnImportJson').addEventListener('click', importBackupJson);
+
+      document.getElementById('bucketBars').addEventListener('change', function(e) {
+        var inp = e.target.closest('.target-pct-input');
+        if (inp) updateBucketTargetPct(inp.getAttribute('data-bucket'), inp.value);
+      });
 
       document.getElementById('bucketBars').addEventListener('click', function(e) {
         var btn = e.target.closest('.bucket-del-btn');
