@@ -792,7 +792,7 @@
           var parsed = JSON.parse(raw);
           if (!parsed || !Array.isArray(parsed.holdings)) continue;
           if (!bestParsed) bestParsed = parsed;
-          if ((parsed.logs && parsed.logs.length > 0) || parsed.holdings.length > 6 || (parsed.dailyHistory && parsed.dailyHistory.length > 0) || (parsed.buckets && parsed.buckets.length > 4)) {
+          if ((parsed.logs && parsed.logs.length > 0) || parsed.holdings.length > 6 || (parsed.dailyHistory && parsed.dailyHistory.length > 0) || (parsed.buckets && parsed.buckets.length > 0)) {
             bestParsed = parsed;
             break;
           }
@@ -891,13 +891,10 @@
       }
       var target = state.buckets.find(function(b) { return b.key === bucketKey; });
       if (!target) return;
-      if (target.builtIn) {
-        showToast('기본 버킷은 삭제할 수 없습니다');
-        return;
-      }
+
       var hasHoldings = state.holdings.some(function(h) { return h.bucket === bucketKey; });
       var msg = hasHoldings
-        ? '"' + bucketKey + '" 버킷에 연결된 종목들이 첫 번째 버킷으로 이동합니다. 삭제할까요?'
+        ? '"' + bucketKey + '" 버킷에 연결된 종목들이 남아 있는 첫 번째 버킷으로 이동합니다. 삭제할까요?'
         : '"' + bucketKey + '" 버킷을 삭제할까요?';
       if (!confirm(msg)) return;
 
@@ -965,7 +962,9 @@
 
         if (data.indicators) {
           Object.keys(data.indicators).forEach(function(bucket) {
-            state.indicators[bucket] = data.indicators[bucket];
+            if (state.indicators.hasOwnProperty(bucket)) {
+              state.indicators[bucket] = data.indicators[bucket];
+            }
           });
         }
 
@@ -1094,7 +1093,7 @@
         if (!item.eligible || budgetKRW <= 0 || totalWeight <= 0) {
           item.allocKRW = 0;
         } else {
-          var w = Math.max(5, item.gapPct + (55 - item.rsi) * 0.3);
+          var w = Math.max(5, item.gapPct + (55 - i.rsi) * 0.3);
           item.allocKRW = Math.round((budgetKRW * (w / totalWeight)) / 1000) * 1000;
         }
       });
@@ -1111,22 +1110,32 @@
 
     function applyPreset(type) {
       ensureBucketsAndIndicators();
-      if (type === 'normal') {
-        state.indicators['금 현물/헤지'] = { rsi: 48, bb: 'mid' };
-        state.indicators['배당성장'] = { rsi: 46, bb: 'mid_low' };
-        state.indicators['커버드콜 인컴'] = { rsi: 51, bb: 'mid' };
-        state.indicators['나스닥 성장'] = { rsi: 54, bb: 'mid_high' };
-      } else if (type === 'nasdaq_dip') {
-        state.indicators['금 현물/헤지'] = { rsi: 55, bb: 'mid_high' };
-        state.indicators['배당성장'] = { rsi: 42, bb: 'mid_low' };
-        state.indicators['커버드콜 인컴'] = { rsi: 29, bb: 'lower' };
-        state.indicators['나스닥 성장'] = { rsi: 27, bb: 'lower' };
-      } else if (type === 'gold_div_dip') {
-        state.indicators['금 현물/헤지'] = { rsi: 33, bb: 'lower' };
-        state.indicators['배당성장'] = { rsi: 34, bb: 'lower' };
-        state.indicators['커버드콜 인컴'] = { rsi: 52, bb: 'mid' };
-        state.indicators['나스닥 성장'] = { rsi: 58, bb: 'mid_high' };
-      }
+      var presets = {
+        normal: {
+          '금 현물/헤지': { rsi: 48, bb: 'mid' },
+          '배당성장': { rsi: 46, bb: 'mid_low' },
+          '커버드콜 인컴': { rsi: 51, bb: 'mid' },
+          '나스닥 성장': { rsi: 54, bb: 'mid_high' }
+        },
+        nasdaq_dip: {
+          '금 현물/헤지': { rsi: 55, bb: 'mid_high' },
+          '배당성장': { rsi: 42, bb: 'mid_low' },
+          '커버드콜 인컴': { rsi: 29, bb: 'lower' },
+          '나스닥 성장': { rsi: 27, bb: 'lower' }
+        },
+        gold_div_dip: {
+          '금 현물/헤지': { rsi: 33, bb: 'lower' },
+          '배당성장': { rsi: 34, bb: 'lower' },
+          '커버드콜 인컴': { rsi: 52, bb: 'mid' },
+          '나스닥 성장': { rsi: 58, bb: 'mid_high' }
+        }
+      };
+      var chosen = presets[type] || {};
+      state.buckets.forEach(function(b) {
+        if (chosen[b.key]) {
+          state.indicators[b.key] = chosen[b.key];
+        }
+      });
       saveState();
       renderAll();
       showToast('시뮬레이션 프리셋이 적용되었습니다');
@@ -1701,7 +1710,7 @@
               '<span>' + b.key + '</span>' +
               '<div style="display:flex; align-items:center; gap:6px;">' +
                 '<span>' + pct.toFixed(2) + '% / 목표 ' + targetPct.toFixed(1) + '%</span>' +
-                (!b.builtIn ? '<button type="button" class="bucket-del-btn" data-delbucket="' + b.key + '">삭제</button>' : '') +
+                (state.buckets.length > 1 ? '<button type="button" class="bucket-del-btn" data-delbucket="' + b.key + '">삭제</button>' : '') +
               '</div>' +
             '</div>' +
             '<div class="bar-bg">' +
