@@ -225,6 +225,31 @@
       flex-wrap: wrap;
       color: var(--text);
     }
+    .rebal-alert-box {
+      border-radius: 11px;
+      padding: 10px 12px;
+      margin-bottom: 12px;
+      font-size: 0.77rem;
+      line-height: 1.45;
+      border: 1px solid #cbd5e1;
+      background: #f8fafc;
+      color: #334155;
+    }
+    .rebal-alert-box.alert-warn {
+      background: #fef2f2;
+      border-color: #fecaca;
+      color: #991b1b;
+    }
+    .rebal-alert-box.alert-dip {
+      background: #ecfdf5;
+      border-color: #a7f3d0;
+      color: #065f46;
+    }
+    .rebal-alert-box.alert-both {
+      background: #fffbeb;
+      border-color: #fde68a;
+      color: #92400e;
+    }
     .preset-row {
       display: flex;
       gap: 6px;
@@ -278,7 +303,8 @@
     }
     .rank-card.rank-1 { border-left: 4px solid var(--green); }
     .rank-card.rank-2 { border-left: 4px solid var(--primary); }
-    .rank-card.rank-hold { border-left: 4px solid #94a3b8; opacity: 0.9; }
+    .rank-card.rank-hold { border-left: 4px solid #94a3b8; opacity: 0.92; }
+    .rank-card.rank-trim { border-left: 4px solid var(--red); background: #fef2f2; }
     .rank-top {
       display: flex;
       justify-content: space-between;
@@ -295,6 +321,7 @@
     .badge-1 { background: #d1fae5; color: #065f46; }
     .badge-2 { background: #dbeafe; color: #1e40af; }
     .badge-hold { background: #e2e8f0; color: #475569; }
+    .badge-trim { background: #fee2e2; color: #991b1c; }
     .rank-name { font-size: 0.92rem; font-weight: 800; margin-left: 6px; color: var(--text); }
     .rank-score { font-size: 0.76rem; font-weight: 700; color: var(--amber); white-space: nowrap; }
     .rank-meta {
@@ -342,6 +369,10 @@
       padding: 8px 10px;
       border-radius: 8px;
       line-height: 1.4;
+    }
+    .rank-card.rank-trim .rank-action {
+      background: #fee2e2;
+      color: #991b1c;
     }
 
     .form-group { margin-bottom: 11px; }
@@ -401,6 +432,21 @@
     .div-stat-lbl { font-size: 0.71rem; color: var(--muted); font-weight: 600; }
     .div-stat-val { font-size: 0.95rem; font-weight: 800; color: var(--text); margin-top: 2px; }
     .div-stat-sub { font-size: 0.7rem; color: var(--muted); margin-top: 2px; }
+    .acct-pills-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+    .acct-summary-pill {
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      color: #1e40af;
+      font-size: 0.71rem;
+      font-weight: 700;
+      padding: 4px 8px;
+      border-radius: 7px;
+    }
     .div-item-row {
       display: flex;
       justify-content: space-between;
@@ -434,6 +480,20 @@
       border-radius: 5px;
       margin-left: 5px;
     }
+
+    .acct-badge {
+      display: inline-block;
+      font-size: 0.65rem;
+      font-weight: 800;
+      padding: 2px 6px;
+      border-radius: 5px;
+      margin-left: 5px;
+      vertical-align: middle;
+    }
+    .acct-isa { background: #e0e7ff; color: #3730a3; }
+    .acct-pension { background: #fef3c7; color: #92400e; }
+    .acct-general { background: #e2e8f0; color: #334155; }
+    .acct-etc { background: #f3e8ff; color: #6b21a8; }
 
     .bucket-item {
       background: var(--card-light);
@@ -612,7 +672,7 @@
       color: #065f46;
       padding: 2px 6px;
       border-radius: 5px;
-      margin-left: 6px;
+      margin-left: 5px;
       vertical-align: middle;
     }
     .remove-hold-btn {
@@ -727,7 +787,7 @@
     <div class="header-top">
       <div>
         <h1>Portfolio</h1>
-        <div class="sub">커스텀 비중 · 자동 시세·배당·RSI 리밸런서</div>
+        <div class="sub">커스텀 비중 · 자동 시세·배당·계좌 리밸런서</div>
       </div>
     </div>
     <div class="ticker-strip">
@@ -769,8 +829,8 @@
       <div class="div-main" id="bannerDivNet">세후 0원 · 세전 0원</div>
       <div class="div-sub" id="bannerDivSub">연간 예상 세후 0원 (세전 0원)</div>
     </div>
-    <div class="div-tax-box">
-      <span>세율</span>
+    <div class="div-tax-box" title="일반계좌 적용 배당소득세율 (ISA·연금저축은 0% 자동반영)">
+      <span>일반세율</span>
       <input type="number" id="divTaxRate" value="15.4" min="0" max="50" step="0.1" />
       <span>%</span>
     </div>
@@ -792,7 +852,10 @@
   <div id="tab-priority" class="panel">
     <div class="card">
       <div class="card-title">
-        <span>⚡ 시장 국면 시뮬레이션 (수동 테스트용)</span>
+        <span>🛡️ 비대칭 리밸런싱 &amp; 시장 국면 판단</span>
+      </div>
+      <div id="rebalAlertBox" class="rebal-alert-box">
+        비중 30% 초과 과열 자산을 점검하고, 폭락장(RSI≤30) 역발상 매수 전환 여부를 확인합니다.
       </div>
       <div class="preset-row">
         <button type="button" class="preset-btn" data-preset="normal">☀️ 일반 장세</button>
@@ -893,33 +956,42 @@
           <select id="newTickerBucket" class="form-control"></select>
         </div>
         <div class="form-group">
-          <label>보유 수량</label>
-          <input type="number" id="newTickerQty" class="form-control" placeholder="예: 5" step="any" min="0" />
+          <label>보유 계좌 구분</label>
+          <select id="newTickerAccount" class="form-control">
+            <option value="중개형 ISA">중개형 ISA (비과세·과세이연)</option>
+            <option value="연금저축">연금저축 (과세이연)</option>
+            <option value="일반계좌" selected>일반계좌 (15.4% 과세)</option>
+            <option value="기타">기타 계좌</option>
+          </select>
         </div>
       </div>
       <div class="form-row-2">
         <div class="form-group">
-          <label>예상 연 배당률 % (비우면 자동추정)</label>
-          <input type="number" id="newTickerDivYield" class="form-control" placeholder="예: 9.8" step="0.1" min="0" max="100" />
+          <label>보유 수량</label>
+          <input type="number" id="newTickerQty" class="form-control" placeholder="예: 5" step="any" min="0" />
         </div>
         <div class="form-group">
-          <label>배당 주기</label>
-          <select id="newTickerDivFreq" class="form-control">
-            <option value="auto">자동 감지 (종목별 기본)</option>
-            <option value="monthly">월배당 (매월 지급)</option>
-            <option value="quarterly">분기배당 (3·6·9·12월)</option>
-            <option value="semiannual">반기배당 (6·12월)</option>
-            <option value="annual">연배당 (12월 지급)</option>
-            <option value="none">무배당 (0%)</option>
-          </select>
+          <label>예상 연 배당률 % (비우면 자동)</label>
+          <input type="number" id="newTickerDivYield" class="form-control" placeholder="예: 9.8" step="0.1" min="0" max="100" />
         </div>
+      </div>
+      <div class="form-group">
+        <label>배당 주기</label>
+        <select id="newTickerDivFreq" class="form-control">
+          <option value="auto">자동 감지 (종목별 기본)</option>
+          <option value="monthly">월배당 (매월 지급)</option>
+          <option value="quarterly">분기배당 (3·6·9·12월)</option>
+          <option value="semiannual">반기배당 (6·12월)</option>
+          <option value="annual">연배당 (12월 지급)</option>
+          <option value="none">무배당 (0%)</option>
+        </select>
       </div>
       <button type="button" class="btn-primary" id="btnAddCustomStock">종목 등록 및 실시간 시세 연동</button>
     </div>
 
     <div class="card">
       <div class="card-title">
-        <span>💼 보유 종목 상세 (현재가 · 배당률 직접 수정 가능)</span>
+        <span>💼 보유 종목 상세 (현재가 · 계좌 · 배당 직접 수정 가능)</span>
       </div>
       <div id="holdingsList"></div>
     </div>
@@ -956,7 +1028,8 @@
       }).catch(function() {});
     }
 
-    var STORAGE_KEY = 'quant_rebalancer_1111_v17';
+    var STORAGE_KEY = 'quant_rebalancer_1111_v18';
+    var OVERWEIGHT_TRIM_PCT = 30.0;
 
     var KNOWN_DIVIDEND_META = {
       'GPIQ': { yieldPct: 9.8, freq: 'monthly' },
@@ -1006,6 +1079,20 @@
         return { divYield: 0.2, divFreq: 'quarterly' };
       }
       return { divYield: 1.5, divFreq: 'quarterly' };
+    }
+
+    function getAccountTaxRate(accountType, generalTaxRate) {
+      if (accountType === '중개형 ISA' || accountType === '연금저축') {
+        return 0;
+      }
+      return generalTaxRate;
+    }
+
+    function getAccountBadgeClass(accountType) {
+      if (accountType === '중개형 ISA') return 'acct-isa';
+      if (accountType === '연금저축') return 'acct-pension';
+      if (accountType === '기타') return 'acct-etc';
+      return 'acct-general';
     }
 
     var DEFAULT_BUCKETS = [
@@ -1074,6 +1161,9 @@
         if (!h) return;
         var exists = s.buckets.some(function(b) { return b && b.key === h.bucket; });
         if (!exists) h.bucket = fallbackKey;
+        if (!h.account) {
+          h.account = h.currency === 'USD' ? '일반계좌' : '중개형 ISA';
+        }
         var guessed = guessDividendInfo(h.symbol || h.id, h.name, h.bucket);
         if (typeof h.divYield !== 'number' || isNaN(h.divYield) || h.divYield < 0) {
           h.divYield = guessed.divYield;
@@ -1086,6 +1176,7 @@
 
     function loadState() {
       var candidateKeys = [
+        'quant_rebalancer_1111_v18',
         'quant_rebalancer_1111_v17',
         'quant_rebalancer_1111_v16',
         'quant_rebalancer_1111_v15',
@@ -1404,22 +1495,32 @@
     function computeDividends(grandTotal, fx) {
       ensureBucketsAndIndicators(state);
       var taxEl = document.getElementById('divTaxRate');
-      var taxRate = taxEl ? parseFloat(taxEl.value) : state.divTaxRate;
-      if (isNaN(taxRate) || taxRate < 0) taxRate = 15.4;
-      state.divTaxRate = taxRate;
-      var taxFactor = Math.max(0, 1 - taxRate / 100);
+      var generalTaxRate = taxEl ? parseFloat(taxEl.value) : state.divTaxRate;
+      if (isNaN(generalTaxRate) || generalTaxRate < 0) generalTaxRate = 15.4;
+      state.divTaxRate = generalTaxRate;
 
       var curMonth = new Date().getMonth() + 1;
       var annualGrossKRW = 0;
+      var annualNetKRW = 0;
       var thisMonthGrossKRW = 0;
+      var thisMonthNetKRW = 0;
+      var accountTotals = {};
       var items = [];
 
       state.holdings.forEach(function(h) {
+        var acct = h.account || '일반계좌';
         var valKRW = h.currency === 'USD' ? h.qty * h.price * fx : h.qty * h.price;
+        accountTotals[acct] = (accountTotals[acct] || 0) + valKRW;
+
+        var appliedTaxRate = getAccountTaxRate(acct, generalTaxRate);
+        var taxFactor = Math.max(0, 1 - appliedTaxRate / 100);
+
         var yPct = Math.max(0, Number(h.divYield) || 0);
         var freq = h.divFreq || 'quarterly';
         var annualGross = valKRW * (yPct / 100);
+        var annualNet = annualGross * taxFactor;
         annualGrossKRW += annualGross;
+        annualNetKRW += annualNet;
 
         var paysThisMonth = false;
         var payoutCount = 0;
@@ -1446,39 +1547,41 @@
         var monthGross = (paysThisMonth && payoutCount > 0) ? (annualGross / payoutCount) : 0;
         var monthNet = monthGross * taxFactor;
         thisMonthGrossKRW += monthGross;
+        thisMonthNetKRW += monthNet;
 
         items.push({
           id: h.id,
           name: h.name,
+          account: acct,
+          appliedTaxRate: appliedTaxRate,
           symbol: h.symbol || h.id,
           currency: h.currency,
           divYield: yPct,
           freqLabel: freqLabel,
           paysThisMonth: paysThisMonth,
           annualGrossKRW: annualGross,
-          annualNetKRW: annualGross * taxFactor,
+          annualNetKRW: annualNet,
           monthGrossKRW: monthGross,
           monthNetKRW: monthNet
         });
       });
 
-      var annualNetKRW = annualGrossKRW * taxFactor;
-      var thisMonthNetKRW = thisMonthGrossKRW * taxFactor;
       var portfolioYieldPct = grandTotal > 0 ? (annualGrossKRW / grandTotal) * 100 : 0;
 
       return {
         curMonth: curMonth,
-        taxRate: taxRate,
+        generalTaxRate: generalTaxRate,
         annualGrossKRW: annualGrossKRW,
         annualNetKRW: annualNetKRW,
         thisMonthGrossKRW: thisMonthGrossKRW,
         thisMonthNetKRW: thisMonthNetKRW,
         portfolioYieldPct: portfolioYieldPct,
+        accountTotals: accountTotals,
         items: items
       };
     }
 
-    function renderDividendSection(divInfo) {
+    function renderDividendSection(divInfo, grandTotal) {
       var m = divInfo.curMonth;
       var bannerTitle = document.getElementById('bannerDivTitle');
       var bannerMain = document.getElementById('bannerDivNet');
@@ -1490,7 +1593,7 @@
       if (bannerTitle) bannerTitle.textContent = '💰 ' + m + '월 예상 배당금 (세후 / 세전)';
       if (bannerMain) bannerMain.textContent = '세후 ' + formatKRW(divInfo.thisMonthNetKRW) + ' · 세전 ' + formatKRW(divInfo.thisMonthGrossKRW);
       if (bannerSub) bannerSub.textContent = '연간 예상 세후 ' + formatKRW(divInfo.annualNetKRW) + ' (세전 ' + formatKRW(divInfo.annualGrossKRW) + ')';
-      if (cardTitle) cardTitle.textContent = '💰 ' + m + '월 예상 배당금 상세 (세전 · 세후)';
+      if (cardTitle) cardTitle.textContent = '💰 ' + m + '월 예상 배당금 상세 (계좌별 세율 적용)';
       if (yieldBadge) yieldBadge.textContent = '포트폴리오 연배당률 ' + divInfo.portfolioYieldPct.toFixed(2) + '%';
 
       if (!detailBox) return;
@@ -1499,28 +1602,39 @@
         return;
       }
 
+      var acctKeys = Object.keys(divInfo.accountTotals);
+      var acctHtml = acctKeys.length
+        ? '<div class="acct-pills-row">' + acctKeys.map(function(ak) {
+            var v = divInfo.accountTotals[ak] || 0;
+            var pct = grandTotal > 0 ? ((v / grandTotal) * 100).toFixed(1) : '0.0';
+            var taxNote = (ak === '중개형 ISA' || ak === '연금저축') ? '0%' : divInfo.generalTaxRate + '%';
+            return '<span class="acct-summary-pill">' + ak + ' · ' + pct + '% (' + formatKRW(v) + ' · 세율 ' + taxNote + ')</span>';
+          }).join('') + '</div>'
+        : '';
+
       var summaryHtml =
         '<div class="div-summary-grid">' +
           '<div class="div-stat-box">' +
             '<div class="div-stat-lbl">' + m + '월 예상 (세전 → 세후)</div>' +
             '<div class="div-stat-val" style="color:#059669;">' + formatKRW(divInfo.thisMonthNetKRW) + '</div>' +
-            '<div class="div-stat-sub">세전 ' + formatKRW(divInfo.thisMonthGrossKRW) + ' (세율 ' + divInfo.taxRate + '%)</div>' +
+            '<div class="div-stat-sub">세전 ' + formatKRW(divInfo.thisMonthGrossKRW) + '</div>' +
           '</div>' +
           '<div class="div-stat-box">' +
             '<div class="div-stat-lbl">연간 예상 (세전 → 세후)</div>' +
             '<div class="div-stat-val">' + formatKRW(divInfo.annualNetKRW) + '</div>' +
             '<div class="div-stat-sub">세전 ' + formatKRW(divInfo.annualGrossKRW) + '</div>' +
           '</div>' +
-        '</div>';
+        '</div>' + acctHtml;
 
       var rowsHtml = divInfo.items.map(function(it) {
         var pill = it.paysThisMonth
           ? '<span class="div-pill-pay">' + m + '월 지급예정</span>'
           : '<span class="div-pill-skip">' + m + '월 미지급</span>';
+        var acctPill = '<span class="acct-badge ' + getAccountBadgeClass(it.account) + '">' + it.account + '</span>';
         var rightHtml = it.paysThisMonth
           ? '<div style="text-align:right; flex-shrink:0;">' +
               '<div style="font-weight:800; color:#059669;">세후 ' + formatKRW(it.monthNetKRW) + '</div>' +
-              '<div style="font-size:0.7rem; color:#64748b;">세전 ' + formatKRW(it.monthGrossKRW) + '</div>' +
+              '<div style="font-size:0.7rem; color:#64748b;">세전 ' + formatKRW(it.monthGrossKRW) + ' (' + it.appliedTaxRate + '%)</div>' +
             '</div>'
           : '<div style="text-align:right; flex-shrink:0;">' +
               '<div style="font-weight:700; color:#94a3b8;">0원</div>' +
@@ -1530,7 +1644,7 @@
         return (
           '<div class="div-item-row">' +
             '<div>' +
-              '<div style="font-weight:800; color:#0f172a;">' + it.name + pill + '</div>' +
+              '<div style="font-weight:800; color:#0f172a;">' + it.name + acctPill + pill + '</div>' +
               '<div style="font-size:0.71rem; color:#64748b; margin-top:2px;">연 ' + it.divYield.toFixed(1) + '% · ' + it.freqLabel + '</div>' +
             '</div>' +
             rightHtml +
@@ -1556,7 +1670,8 @@
         var rsi = Number(ind.rsi) || 50;
         var bbScore = bbBonusMap[ind.bb] || 0;
 
-        var isOverweight = grandTotal > 0 && pct >= targetPct;
+        var isOver30 = grandTotal > 0 && pct > OVERWEIGHT_TRIM_PCT;
+        var isOverweight = grandTotal > 0 && (pct >= targetPct || isOver30);
         var extremeOversold = rsi <= 30;
         var eligible = !isOverweight || extremeOversold;
 
@@ -1573,6 +1688,7 @@
           gapPct: gapPct,
           rsi: rsi,
           bb: ind.bb,
+          isOver30: isOver30,
           isOverweight: isOverweight,
           extremeOversold: extremeOversold,
           eligible: eligible,
@@ -1598,6 +1714,32 @@
       });
 
       return items;
+    }
+
+    function renderRebalanceAlert(priorities, grandTotal) {
+      var box = document.getElementById('rebalAlertBox');
+      if (!box) return;
+      var over30List = priorities.filter(function(p) { return p.isOver30; });
+      var dipList = priorities.filter(function(p) { return p.extremeOversold; });
+
+      box.className = 'rebal-alert-box';
+      if (grandTotal <= 0) {
+        box.innerHTML = '<b>비대칭 하이브리드 리밸런싱 기준:</b> 평소엔 저평가·목표 미달 버킷을 적립 매수하고, 단일 버킷 비중이 <b>30% 초과</b> 시 비중 축소 경고, <b>RSI ≤ 30 폭락장</b> 시 역발상 매수 전환 신호를 띄웁니다.';
+        return;
+      }
+
+      if (over30List.length && dipList.length) {
+        box.classList.add('alert-both');
+        box.innerHTML = '⚠️ <b>비중 30% 초과(' + over30List.map(function(x) { return x.key + ' ' + x.pct.toFixed(1) + '%'; }).join(', ') + ')</b> 차익 실현·리밸런싱 검토 &amp; 🔥 <b>폭락장 저점(' + dipList.map(function(x) { return x.key + ' RSI ' + x.rsi; }).join(', ') + ')</b> 역발상 매수 전환 발동!';
+      } else if (over30List.length) {
+        box.classList.add('alert-warn');
+        box.innerHTML = '🚨 <b>비중 30% 초과 과열 경고:</b> ' + over30List.map(function(x) { return '<b>' + x.key + '</b>(' + x.pct.toFixed(1) + '%)'; }).join(', ') + ' 비중이 30%를 넘었습니다. 신규 매수를 중단하고 초과분 일부 익절·저평가 버킷 이전을 검토하세요.';
+      } else if (dipList.length) {
+        box.classList.add('alert-dip');
+        box.innerHTML = '🔥 <b>폭락장 역발상 매수 전환 신호:</b> ' + dipList.map(function(x) { return '<b>' + x.key + '</b>(RSI ' + x.rsi + ')'; }).join(', ') + ' 구간이 극단적 과매도(RSI≤30)에 진입했습니다. 우선 배분 자금 투입을 검토하세요.';
+      } else {
+        box.innerHTML = '✅ <b>안정 구간:</b> 모든 버킷이 30% 상한 이내이며, 극단적 폭락(RSI≤30) 없이 목표 비중 격차 기준으로 적립 매수를 진행 중입니다.';
+      }
     }
 
     function updateIndicator(bucketKey, field, value) {
@@ -1650,7 +1792,7 @@
       }
       var currentVal = sel.value;
       sel.innerHTML = state.holdings.map(function(h) {
-        return '<option value="' + h.id + '">' + h.name + ' (' + h.bucket + ')</option>';
+        return '<option value="' + h.id + '">' + h.name + ' [' + (h.account || '일반계좌') + '] (' + h.bucket + ')</option>';
       }).join('');
       if (currentVal && state.holdings.some(function(h) { return h.id === currentVal; })) {
         sel.value = currentVal;
@@ -1674,6 +1816,7 @@
       var rawCode = (document.getElementById('newTickerCode').value || '').trim().toUpperCase();
       var rawName = (document.getElementById('newTickerName').value || '').trim();
       var bucket = document.getElementById('newTickerBucket').value;
+      var account = document.getElementById('newTickerAccount').value || '일반계좌';
       var qty = parseFloat(document.getElementById('newTickerQty').value);
       var rawYield = parseFloat(document.getElementById('newTickerDivYield').value);
       var rawFreq = document.getElementById('newTickerDivFreq').value;
@@ -1695,7 +1838,7 @@
       var finalFreq = (rawFreq && rawFreq !== 'auto') ? rawFreq : guessed.divFreq;
       if (finalFreq === 'none') finalYield = 0;
 
-      var existing = state.holdings.find(function(h) { return (h.symbol || h.id) === rawCode; });
+      var existing = state.holdings.find(function(h) { return (h.symbol || h.id) === rawCode && (h.account || '일반계좌') === account; });
       if (existing) {
         existing.qty = Number((existing.qty + qty).toFixed(4));
         if (rawName) existing.name = rawName;
@@ -1708,6 +1851,7 @@
           symbol: rawCode,
           name: rawName || rawCode,
           bucket: bucket,
+          account: account,
           currency: isKorean ? 'KRW' : 'USD',
           qty: qty,
           price: isKorean ? 10000 : 100,
@@ -1727,7 +1871,7 @@
       populateTradeSelect();
       renderAll();
       syncMarketData(false);
-      showToast((rawName || rawCode) + ' 종목이 추가되었습니다!');
+      showToast((rawName || rawCode) + ' (' + account + ') 종목이 추가되었습니다!');
     }
 
     function removeHolding(id) {
@@ -1769,6 +1913,7 @@
         date: dateStr,
         tickerId: h.id,
         name: h.name,
+        account: h.account || '일반계좌',
         currency: h.currency,
         qty: qty,
         price: price
@@ -1800,12 +1945,15 @@
       if (field === 'divFreq') {
         h.divFreq = val;
         if (val === 'none') h.divYield = 0;
+      } else if (field === 'account') {
+        h.account = val;
       } else {
         var num = parseFloat(val);
         if (isNaN(num) || num < 0) return;
         h[field] = num;
       }
       saveState();
+      populateTradeSelect();
       renderAll();
     }
 
@@ -2154,9 +2302,11 @@
       var grandTotal = res.grandTotal;
       var fx = res.fx;
       var divInfo = computeDividends(grandTotal, fx);
-      renderDividendSection(divInfo);
+      renderDividendSection(divInfo, grandTotal);
 
       var priorities = computePriorities(totals, grandTotal);
+      renderRebalanceAlert(priorities, grandTotal);
+
       var bucketCount = Math.max(1, state.buckets.length);
       var targetSum = getTargetSum();
 
@@ -2195,14 +2345,26 @@
 
       document.getElementById('priorityList').innerHTML = priorities.map(function(p, idx) {
         var rankNum = idx + 1;
-        var cardClass = !p.eligible ? 'rank-hold' : (rankNum === 1 ? 'rank-1' : 'rank-2');
-        var badgeClass = !p.eligible ? 'badge-hold' : (rankNum === 1 ? 'badge-1' : 'badge-2');
-        var badgeText = !p.eligible ? '매수 보류' : rankNum + '순위 추천';
-        var actionMsg = !p.eligible
-          ? '목표 ' + p.targetPct.toFixed(1) + '% 초과(' + p.pct.toFixed(1) + '%) — RSI 30 이하 급락 전까지 매수 중단'
-          : (p.extremeOversold && p.isOverweight
-              ? '🔥 RSI ' + p.rsi + ' 극단적 과매도 발동! 권장 매수: ' + formatKRW(p.allocKRW)
-              : '권장 배분액: ' + formatKRW(p.allocKRW) + ' (' + p.mainTicker + ')');
+        var cardClass = p.isOver30 && !p.extremeOversold
+          ? 'rank-trim'
+          : (!p.eligible ? 'rank-hold' : (rankNum === 1 ? 'rank-1' : 'rank-2'));
+        var badgeClass = p.isOver30 && !p.extremeOversold
+          ? 'badge-trim'
+          : (!p.eligible ? 'badge-hold' : (rankNum === 1 ? 'badge-1' : 'badge-2'));
+        var badgeText = p.isOver30 && !p.extremeOversold
+          ? '🚨 30% 초과 경계'
+          : (!p.eligible ? '매수 보류' : rankNum + '순위 추천');
+
+        var actionMsg = '';
+        if (p.isOver30 && !p.extremeOversold) {
+          actionMsg = '비중 30% 초과(' + p.pct.toFixed(1) + '%) — 신규 매수 중단 및 초과분 일부 차익실현·리밸런싱 검토';
+        } else if (!p.eligible) {
+          actionMsg = '목표 ' + p.targetPct.toFixed(1) + '% 초과(' + p.pct.toFixed(1) + '%) — RSI 30 이하 폭락장 전환 전까지 매수 중단';
+        } else if (p.extremeOversold) {
+          actionMsg = '🔥 폭락장(RSI ' + p.rsi + ') 역발상 매수 발동! 권장 투입: ' + formatKRW(p.allocKRW);
+        } else {
+          actionMsg = '권장 배분액: ' + formatKRW(p.allocKRW) + ' (' + p.mainTicker + ')';
+        }
 
         return (
           '<div class="rank-card ' + cardClass + '">' +
@@ -2245,10 +2407,13 @@
         var targetVal = grandTotal * (tPct / 100);
         var gapVal = Math.max(0, targetVal - val);
         var markerLeft = Math.min(98, Math.max(2, tPct)).toFixed(1);
+        var over30Tag = (grandTotal > 0 && pct > OVERWEIGHT_TRIM_PCT)
+          ? '<span style="margin-left:5px; font-size:0.66rem; background:#fee2e2; color:#991b1c; padding:1px 5px; border-radius:4px;">30% 초과</span>'
+          : '';
         return (
           '<div class="bucket-item">' +
             '<div class="bucket-header">' +
-              '<span>' + b.key + '</span>' +
+              '<span>' + b.key + over30Tag + '</span>' +
               '<div class="bucket-actions">' +
                 '<span class="target-pct-wrap">' +
                   '목표 <input type="number" class="target-pct-input" data-bucket="' + b.key + '" value="' + tPct + '" min="0" max="100" step="0.5" />%' +
@@ -2278,11 +2443,15 @@
           var sym = h.symbol || h.id;
           var src = state.priceSources && (state.priceSources[h.id] || state.priceSources[sym]);
           var freq = h.divFreq || 'quarterly';
+          var acct = h.account || '일반계좌';
           return (
             '<div class="holding-row">' +
               '<div class="holding-top">' +
                 '<div>' +
-                  '<div class="holding-name">' + h.name + (src ? '<span class="live-badge">' + src + '</span>' : '') + '</div>' +
+                  '<div class="holding-name">' + h.name +
+                    '<span class="acct-badge ' + getAccountBadgeClass(acct) + '">' + acct + '</span>' +
+                    (src ? '<span class="live-badge">' + src + '</span>' : '') +
+                  '</div>' +
                   '<div class="holding-sub">' + h.bucket + ' · 코드 ' + sym + ' · 비중 ' + pct.toFixed(2) + '%</div>' +
                 '</div>' +
                 '<div class="holding-val">' +
@@ -2292,9 +2461,15 @@
               '</div>' +
               '<div class="holding-bottom">' +
                 '<div class="holding-inputs">' +
-                  '<span>수량 <input type="number" class="hold-input mini-ctrl-inp" data-id="' + h.id + '" data-field="qty" value="' + h.qty + '" step="any" style="width:56px;" /></span>' +
-                  '<span>현재가 <input type="number" class="hold-input mini-ctrl-inp" data-id="' + h.id + '" data-field="price" value="' + h.price + '" step="any" style="width:72px;" /></span>' +
-                  '<span>배당% <input type="number" class="hold-input mini-ctrl-inp" data-id="' + h.id + '" data-field="divYield" value="' + (h.divYield || 0) + '" step="0.1" min="0" max="100" style="width:50px;" /></span>' +
+                  '<select class="hold-input mini-ctrl-inp" data-id="' + h.id + '" data-field="account">' +
+                    '<option value="중개형 ISA"' + (acct === '중개형 ISA' ? ' selected' : '') + '>중개형 ISA</option>' +
+                    '<option value="연금저축"' + (acct === '연금저축' ? ' selected' : '') + '>연금저축</option>' +
+                    '<option value="일반계좌"' + (acct === '일반계좌' ? ' selected' : '') + '>일반계좌</option>' +
+                    '<option value="기타"' + (acct === '기타' ? ' selected' : '') + '>기타</option>' +
+                  '</select>' +
+                  '<span>수량 <input type="number" class="hold-input mini-ctrl-inp" data-id="' + h.id + '" data-field="qty" value="' + h.qty + '" step="any" style="width:54px;" /></span>' +
+                  '<span>현재가 <input type="number" class="hold-input mini-ctrl-inp" data-id="' + h.id + '" data-field="price" value="' + h.price + '" step="any" style="width:70px;" /></span>' +
+                  '<span>배당% <input type="number" class="hold-input mini-ctrl-inp" data-id="' + h.id + '" data-field="divYield" value="' + (h.divYield || 0) + '" step="0.1" min="0" max="100" style="width:48px;" /></span>' +
                   '<select class="hold-input mini-ctrl-inp" data-id="' + h.id + '" data-field="divFreq">' +
                     '<option value="monthly"' + (freq === 'monthly' ? ' selected' : '') + '>월배당</option>' +
                     '<option value="quarterly"' + (freq === 'quarterly' ? ' selected' : '') + '>분기</option>' +
@@ -2318,7 +2493,7 @@
           return (
             '<div class="log-item">' +
               '<div>' +
-                '<b style="color:#0f172a;">' + l.name + '</b> +' + l.qty + '주 (' + (l.currency === 'USD' ? '$' + l.price : l.price.toLocaleString() + '원') + ')' +
+                '<b style="color:#0f172a;">' + l.name + '</b> [' + (l.account || '일반계좌') + '] +' + l.qty + '주 (' + (l.currency === 'USD' ? '$' + l.price : l.price.toLocaleString() + '원') + ')' +
                 '<div style="font-size:0.7rem; color:#64748b; margin-top:2px;">' + l.date + '</div>' +
               '</div>' +
               '<button type="button" class="del-btn" data-logid="' + l.logId + '">취소</button>' +
@@ -2344,12 +2519,16 @@
         var v = totals[b.key] || 0;
         var p = grandTotal > 0 ? ((v / grandTotal) * 100).toFixed(2) : '0.00';
         var tPct = typeof b.targetPct === 'number' ? b.targetPct.toFixed(1) : getEqualTargetPct(state.buckets.length).toFixed(1);
-        lines.push('- ' + b.key + ': ' + p + '% / 목표 ' + tPct + '% (' + formatKRW(v) + ')');
+        var warn = (grandTotal > 0 && (v / grandTotal) * 100 > OVERWEIGHT_TRIM_PCT) ? ' [30%초과]' : '';
+        lines.push('- ' + b.key + ': ' + p + '% / 목표 ' + tPct + '% (' + formatKRW(v) + ')' + warn);
       });
       lines.push('');
       lines.push('[오늘의 매수 우선순위]');
       priorities.forEach(function(p, i) {
-        lines.push((i + 1) + '순위. ' + p.key + ' (' + (p.eligible ? '매수 가능 · ' + formatKRW(p.allocKRW) : '목표 초과 보류') + ')');
+        var status = p.isOver30 && !p.extremeOversold
+          ? '30% 초과 리밸런싱 경계'
+          : (p.eligible ? '매수 가능 · ' + formatKRW(p.allocKRW) : '목표 초과 보류');
+        lines.push((i + 1) + '순위. ' + p.key + ' (' + status + ')');
       });
       var text = lines.join('\n');
       var box = document.getElementById('copyBox');
