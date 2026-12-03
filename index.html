@@ -122,7 +122,6 @@
     .kpi .val { font-size: 1.05rem; font-weight: 800; }
     .kpi .hint { font-size: 0.7rem; color: var(--green); margin-top: 2px; }
 
-    /* Pure CSS 4-Tab Navigation */
     .tab-radio { display: none; }
     .tabs {
       display: grid;
@@ -639,6 +638,15 @@
       <button type="button" class="btn-primary" id="btnCopyReport">결과 복사하기 (카톡·채팅 공유용)</button>
       <textarea id="copyBox" class="export-box" readonly></textarea>
     </div>
+
+    <div class="card">
+      <div class="card-title"><span>💾 기기 간 데이터 백업·복원</span></div>
+      <div style="display:flex; gap:8px; margin-bottom:8px;">
+        <button type="button" class="btn-secondary" style="flex:1;" id="btnExportJson">백업 코드 복사</button>
+        <button type="button" class="btn-primary" style="flex:1; margin-top:0;" id="btnImportJson">붙여넣은 코드 복원</button>
+      </div>
+      <textarea id="backupJsonBox" class="export-box" style="display:block; height:90px;" placeholder="여기에 백업 코드를 붙여넣거나 '백업 코드 복사'를 누르세요"></textarea>
+    </div>
   </div>
 
   <!-- TAB 4: DAILY CHARTS -->
@@ -657,7 +665,7 @@
       }).catch(function() {});
     }
 
-    var STORAGE_KEY = 'quant_rebalancer_1111_v14';
+    var STORAGE_KEY = 'quant_rebalancer_1111_v15';
 
     var DEFAULT_STATE = {
       fxRate: 1327.73,
@@ -695,6 +703,7 @@
 
     function loadState() {
       var candidateKeys = [
+        'quant_rebalancer_1111_v15',
         'quant_rebalancer_1111_v14',
         'quant_rebalancer_1111_v13',
         'quant_rebalancer_1111_v12',
@@ -1622,6 +1631,46 @@
       showToast('클립보드에 복사되었습니다!');
     }
 
+    function exportBackupJson() {
+      var box = document.getElementById('backupJsonBox');
+      if (!box) return;
+      var raw = JSON.stringify(state);
+      box.value = raw;
+      box.focus();
+      box.select();
+      try { document.execCommand('copy'); } catch (e) {}
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(raw).catch(function() {});
+      }
+      showToast('백업 코드가 복사되었습니다!');
+    }
+
+    function importBackupJson() {
+      var box = document.getElementById('backupJsonBox');
+      if (!box || !box.value.trim()) {
+        showToast('복원할 백업 코드를 먼저 붙여넣어 주세요');
+        return;
+      }
+      try {
+        var parsed = JSON.parse(box.value.trim());
+        if (!parsed || !Array.isArray(parsed.holdings)) {
+          showToast('올바른 백업 데이터가 아닙니다');
+          return;
+        }
+        state = parsed;
+        if (!state.priceSources) state.priceSources = {};
+        if (!state.charts) state.charts = {};
+        if (!Array.isArray(state.dailyHistory)) state.dailyHistory = [];
+        if (!Array.isArray(state.logs)) state.logs = [];
+        saveState();
+        populateTradeSelect();
+        renderAll();
+        showToast('데이터 복원이 완료되었습니다!');
+      } catch (e) {
+        showToast('백업 코드 형식을 확인해 주세요');
+      }
+    }
+
     document.addEventListener('DOMContentLoaded', function() {
       document.querySelectorAll('.preset-btn').forEach(function(btn) {
         btn.addEventListener('click', function() { applyPreset(btn.getAttribute('data-preset')); });
@@ -1635,6 +1684,8 @@
       document.getElementById('btnAddCustomStock').addEventListener('click', addCustomStock);
       document.getElementById('btnResetAll').addEventListener('click', resetAllData);
       document.getElementById('btnCopyReport').addEventListener('click', copyReport);
+      document.getElementById('btnExportJson').addEventListener('click', exportBackupJson);
+      document.getElementById('btnImportJson').addEventListener('click', importBackupJson);
 
       document.getElementById('priorityList').addEventListener('change', function(e) {
         var el = e.target.closest('.ind-input');
