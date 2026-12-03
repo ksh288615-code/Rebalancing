@@ -32,7 +32,7 @@
       font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Malgun Gothic", sans-serif;
       background: var(--bg);
       color: var(--text);
-      line-height: 1.5;
+      line-height: 1.55;
       padding: 16px 14px 96px;
       max-width: 540px;
       margin: 0 auto;
@@ -49,8 +49,8 @@
       align-items: center;
       margin-bottom: 10px;
     }
-    header h1 { font-size: 1.32rem; font-weight: 800; letter-spacing: -0.02em; color: var(--text); }
-    header .sub { font-size: 0.75rem; color: var(--muted); margin-top: 2px; }
+    header h1 { font-size: 1.34rem; font-weight: 800; letter-spacing: -0.02em; color: var(--text); }
+    header .sub { font-size: 0.76rem; color: var(--muted); margin-top: 2px; }
     .ticker-strip {
       display: grid;
       grid-template-columns: 1fr 1fr;
@@ -215,9 +215,9 @@
       box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
     }
     .card-title {
-      font-size: 0.95rem;
+      font-size: 0.96rem;
       font-weight: 800;
-      margin-bottom: 12px;
+      margin-bottom: 8px;
       display: flex;
       justify-content: space-between;
       align-items: center;
@@ -225,12 +225,42 @@
       flex-wrap: wrap;
       color: var(--text);
     }
-    .rebal-alert-box {
-      border-radius: 11px;
-      padding: 10px 12px;
+    .card-desc {
+      font-size: 0.75rem;
+      color: var(--muted);
+      margin-bottom: 12px;
+      line-height: 1.45;
+    }
+
+    .guide-card {
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      border-radius: 12px;
+      padding: 12px 13px;
       margin-bottom: 12px;
       font-size: 0.77rem;
-      line-height: 1.45;
+      color: #1e3a8a;
+    }
+    .guide-title {
+      font-weight: 800;
+      font-size: 0.82rem;
+      margin-bottom: 6px;
+      color: #1e40af;
+    }
+    .guide-steps {
+      list-style: none;
+      display: grid;
+      gap: 4px;
+      font-size: 0.75rem;
+      color: #1e3a8a;
+    }
+
+    .rebal-alert-box {
+      border-radius: 11px;
+      padding: 11px 12px;
+      margin-bottom: 12px;
+      font-size: 0.77rem;
+      line-height: 1.48;
       border: 1px solid #cbd5e1;
       background: #f8fafc;
       color: #334155;
@@ -250,26 +280,6 @@
       border-color: #fde68a;
       color: #92400e;
     }
-    .preset-row {
-      display: flex;
-      gap: 6px;
-      margin-bottom: 12px;
-      overflow-x: auto;
-    }
-    .preset-btn {
-      flex: 1;
-      background: var(--card-light);
-      border: 1px solid var(--border);
-      color: var(--text);
-      padding: 9px 7px;
-      border-radius: 9px;
-      font-size: 0.74rem;
-      font-weight: 600;
-      cursor: pointer;
-      white-space: nowrap;
-      touch-action: manipulation;
-    }
-    .preset-btn:active { transform: scale(0.98); background: #e2e8f0; }
 
     .invest-input-row {
       display: flex;
@@ -281,7 +291,7 @@
       border: 1px solid var(--border);
       margin-bottom: 13px;
     }
-    .invest-input-row label { font-size: 0.8rem; font-weight: 700; color: #334155; }
+    .invest-input-row label { font-size: 0.81rem; font-weight: 700; color: #334155; }
     .invest-input-row input {
       width: 112px;
       background: var(--card);
@@ -758,10 +768,11 @@
       font-size: 0.8rem;
       color: var(--muted);
       text-align: center;
-      padding: 18px 8px;
+      padding: 18px 10px;
       background: var(--card-light);
       border: 1px dashed #cbd5e1;
       border-radius: 10px;
+      line-height: 1.5;
     }
     .toast {
       position: fixed;
@@ -787,7 +798,7 @@
     <div class="header-top">
       <div>
         <h1>Portfolio</h1>
-        <div class="sub">커스텀 비중 · 자동 시세·배당·계좌 리밸런서</div>
+        <div class="sub">목표 비중 · 자동 시세·배당·계좌 리밸런서</div>
       </div>
     </div>
     <div class="ticker-strip">
@@ -818,8 +829,8 @@
     </div>
     <div class="kpi">
       <div class="label">오늘의 1순위 매수 타겟</div>
-      <div class="val" id="kpiTopPick" style="color:#059669;">금 현물/헤지</div>
-      <div class="hint" id="kpiTopGap">목표 대비 격차</div>
+      <div class="val" id="kpiTopPick" style="color:#059669;">준비 중</div>
+      <div class="hint" id="kpiTopGap">종목 추가 후 자동 계산</div>
     </div>
   </div>
 
@@ -852,16 +863,23 @@
   <div id="tab-priority" class="panel">
     <div class="card">
       <div class="card-title">
-        <span>🛡️ 비대칭 리밸런싱 &amp; 시장 국면 판단</span>
+        <span>🎯 오늘의 매수 우선순위</span>
       </div>
+      <div class="card-desc">목표 비중보다 덜 찬 버킷과 과매도(RSI·볼린저밴드) 신호를 함께 보고 오늘 살 우선순위를 계산합니다.</div>
+
+      <div id="starterGuideBox" class="guide-card">
+        <div class="guide-title">👋 처음 오셨나요? 3단계로 바로 시작하세요</div>
+        <ul class="guide-steps">
+          <li><b>1.</b> <b>📊 비중·배당</b> 탭에서 버킷별 목표 비중(%)을 정합니다.</li>
+          <li><b>2.</b> <b>새 ETF · 개별종목 추가하기</b>에서 티커(예: GPIQ, SCHD)나 한국 6자리 코드(예: 005930)와 수량을 넣습니다.</li>
+          <li><b>3.</b> 이후 추가 매수가 생기면 <b>➕ 매수기록</b> 탭에 수량만 입력하면 됩니다.</li>
+        </ul>
+      </div>
+
       <div id="rebalAlertBox" class="rebal-alert-box">
         비중 30% 초과 과열 자산을 점검하고, 폭락장(RSI≤30) 역발상 매수 전환 여부를 확인합니다.
       </div>
-      <div class="preset-row">
-        <button type="button" class="preset-btn" data-preset="normal">☀️ 일반 장세</button>
-        <button type="button" class="preset-btn" data-preset="nasdaq_dip">📉 나스닥 급락 (RSI&lt;30)</button>
-        <button type="button" class="preset-btn" data-preset="gold_div_dip">🪙 금·배당 조정장</button>
-      </div>
+
       <div class="invest-input-row">
         <label for="todayBudget">오늘 신규 투자금 (만 원)</label>
         <input type="number" id="todayBudget" value="50" min="0" step="5" />
@@ -874,6 +892,7 @@
   <div id="tab-trade" class="panel">
     <div class="card">
       <div class="card-title"><span>➕ 기존 종목 추가 매수 반영</span></div>
+      <div class="card-desc">등록된 종목을 추가로 매수했을 때 수량과 체결 단가를 넣으면 보유 수량과 비중이 바로 갱신됩니다.</div>
       <div class="form-group">
         <label>종목 선택</label>
         <select id="tradeTicker" class="form-control"></select>
@@ -907,6 +926,7 @@
         <span id="divCardTitle">💰 이번 달 예상 배당금 상세 (세전 · 세후)</span>
         <span id="divYieldBadge" style="font-size:0.74rem; font-weight:700; color:#059669;">포트폴리오 연배당률 0.00%</span>
       </div>
+      <div class="card-desc">종목별 예상 연 배당률·배당 주기와 계좌 구분(중개형 ISA·연금저축 0%, 일반계좌 15.4%)을 반영한 추정치입니다.</div>
       <div id="dividendDetailBox"></div>
     </div>
 
@@ -930,6 +950,7 @@
           <button type="button" class="normalize-btn" id="btnNormalizeTargets">100% 맞춤</button>
         </div>
       </div>
+      <div class="card-desc">원하는 비율로 목표 비중(%)을 직접 입력하세요. 합계가 100%가 아닐 때는 <b>100% 맞춤</b>을 누르면 비율대로 맞춰집니다.</div>
       <div id="bucketBars"></div>
       <div class="add-bucket-row">
         <input type="text" id="newBucketName" placeholder="새 소속 버킷 이름 (예: 채권/현금)" maxlength="24" />
@@ -940,6 +961,7 @@
 
     <div class="card">
       <div class="card-title"><span>🆕 새 ETF · 개별종목 추가하기</span></div>
+      <div class="card-desc">미국 티커(예: GPIQ, SCHD, NVDA) 또는 한국 6자리 코드(예: 005930)를 입력하면 실시간 시세를 불러옵니다.</div>
       <div class="form-row-2">
         <div class="form-group">
           <label>티커 / 종목코드 (필수)</label>
@@ -991,19 +1013,22 @@
 
     <div class="card">
       <div class="card-title">
-        <span>💼 보유 종목 상세 (현재가 · 계좌 · 배당 직접 수정 가능)</span>
+        <span>💼 보유 종목 상세</span>
       </div>
+      <div class="card-desc">각 종목의 계좌, 수량, 현재가, 연 배당률·주기를 언제든 직접 고칠 수 있습니다.</div>
       <div id="holdingsList"></div>
     </div>
 
     <div class="card">
       <div class="card-title"><span>📋 현재 포트폴리오 &amp; 예상 배당금 복사</span></div>
+      <div class="card-desc">카톡이나 메모장에 붙여넣기 쉬운 요약 텍스트를 만듭니다.</div>
       <button type="button" class="btn-primary" id="btnCopyReport">결과 복사하기 (카톡·채팅 공유용)</button>
       <textarea id="copyBox" class="export-box" readonly></textarea>
     </div>
 
     <div class="card">
       <div class="card-title"><span>💾 기기 간 데이터 백업·복원</span></div>
+      <div class="card-desc">다른 폰이나 브라우저로 내 포트폴리오를 옮길 때 백업 코드를 복사해 붙여넣으세요.</div>
       <div style="display:flex; gap:8px; margin-bottom:8px;">
         <button type="button" class="btn-secondary" style="flex:1;" id="btnExportJson">백업 코드 복사</button>
         <button type="button" class="btn-primary" style="flex:1; margin-top:0;" id="btnImportJson">붙여넣은 코드 복원</button>
@@ -1028,7 +1053,7 @@
       }).catch(function() {});
     }
 
-    var STORAGE_KEY = 'quant_rebalancer_1111_v18';
+    var STORAGE_KEY = 'quant_rebalancer_1111_v19';
     var OVERWEIGHT_TRIM_PCT = 30.0;
 
     var KNOWN_DIVIDEND_META = {
@@ -1070,13 +1095,13 @@
         return { divYield: 0, freq: 'none' };
       }
       if (text.indexOf('커버드콜') !== -1 || text.indexOf('COVERED') !== -1 || text.indexOf('월배당') !== -1) {
-        return { divYield: 10.0, divFreq: 'monthly' };
+        return { divYield: 10.0, freq: 'monthly' };
       }
       if (text.indexOf('배당') !== -1 || text.indexOf('DIV') !== -1 || text.indexOf('SCHD') !== -1) {
-        return { divYield: 3.5, divFreq: 'quarterly' };
+        return { divYield: 3.5, freq: 'quarterly' };
       }
       if (text.indexOf('QLD') !== -1 || text.indexOf('TQQQ') !== -1) {
-        return { divYield: 0.2, divFreq: 'quarterly' };
+        return { divYield: 0.2, freq: 'quarterly' };
       }
       return { divYield: 1.5, divFreq: 'quarterly' };
     }
@@ -1176,6 +1201,7 @@
 
     function loadState() {
       var candidateKeys = [
+        'quant_rebalancer_1111_v19',
         'quant_rebalancer_1111_v18',
         'quant_rebalancer_1111_v17',
         'quant_rebalancer_1111_v16',
@@ -1724,21 +1750,21 @@
 
       box.className = 'rebal-alert-box';
       if (grandTotal <= 0) {
-        box.innerHTML = '<b>비대칭 하이브리드 리밸런싱 기준:</b> 평소엔 저평가·목표 미달 버킷을 적립 매수하고, 단일 버킷 비중이 <b>30% 초과</b> 시 비중 축소 경고, <b>RSI ≤ 30 폭락장</b> 시 역발상 매수 전환 신호를 띄웁니다.';
+        box.innerHTML = '<b>알림 기준 안내:</b> 비중이 <b>30%를 초과</b>하면 비중 축소·익절 검토 알림이 뜨고, <b>RSI ≤ 30</b> 구간에서는 폭락장 매수 전환 신호가 표시됩니다.';
         return;
       }
 
       if (over30List.length && dipList.length) {
         box.classList.add('alert-both');
-        box.innerHTML = '⚠️ <b>비중 30% 초과(' + over30List.map(function(x) { return x.key + ' ' + x.pct.toFixed(1) + '%'; }).join(', ') + ')</b> 차익 실현·리밸런싱 검토 &amp; 🔥 <b>폭락장 저점(' + dipList.map(function(x) { return x.key + ' RSI ' + x.rsi; }).join(', ') + ')</b> 역발상 매수 전환 발동!';
+        box.innerHTML = '⚠️ <b>비중 30% 초과(' + over30List.map(function(x) { return x.key + ' ' + x.pct.toFixed(1) + '%'; }).join(', ') + ')</b> 차익 실현 검토 &amp; 🔥 <b>폭락장 저점(' + dipList.map(function(x) { return x.key + ' RSI ' + x.rsi; }).join(', ') + ')</b> 매수 전환 발동!';
       } else if (over30List.length) {
         box.classList.add('alert-warn');
-        box.innerHTML = '🚨 <b>비중 30% 초과 과열 경고:</b> ' + over30List.map(function(x) { return '<b>' + x.key + '</b>(' + x.pct.toFixed(1) + '%)'; }).join(', ') + ' 비중이 30%를 넘었습니다. 신규 매수를 중단하고 초과분 일부 익절·저평가 버킷 이전을 검토하세요.';
+        box.innerHTML = '🚨 <b>비중 30% 초과 경계:</b> ' + over30List.map(function(x) { return '<b>' + x.key + '</b>(' + x.pct.toFixed(1) + '%)'; }).join(', ') + ' 비중이 30%를 넘었습니다. 신규 매수 보류 및 초과분 일부 비중 조절을 검토하세요.';
       } else if (dipList.length) {
         box.classList.add('alert-dip');
-        box.innerHTML = '🔥 <b>폭락장 역발상 매수 전환 신호:</b> ' + dipList.map(function(x) { return '<b>' + x.key + '</b>(RSI ' + x.rsi + ')'; }).join(', ') + ' 구간이 극단적 과매도(RSI≤30)에 진입했습니다. 우선 배분 자금 투입을 검토하세요.';
+        box.innerHTML = '🔥 <b>폭락장 매수 전환 신호:</b> ' + dipList.map(function(x) { return '<b>' + x.key + '</b>(RSI ' + x.rsi + ')'; }).join(', ') + ' 구간이 RSI 30 이하 과매도에 진입했습니다.';
       } else {
-        box.innerHTML = '✅ <b>안정 구간:</b> 모든 버킷이 30% 상한 이내이며, 극단적 폭락(RSI≤30) 없이 목표 비중 격차 기준으로 적립 매수를 진행 중입니다.';
+        box.innerHTML = '✅ <b>정상 범위:</b> 모든 버킷이 30% 상한 이내이며, 극단적 과매도(RSI≤30) 없이 목표 비중 격차 기준으로 매수 우선순위를 계산 중입니다.';
       }
     }
 
@@ -1747,39 +1773,6 @@
       state.indicators[bucketKey][field] = field === 'rsi' ? Number(value) : value;
       saveState();
       renderAll();
-    }
-
-    function applyPreset(type) {
-      ensureBucketsAndIndicators(state);
-      var presets = {
-        normal: {
-          '금 현물/헤지': { rsi: 48, bb: 'mid' },
-          '배당성장': { rsi: 46, bb: 'mid_low' },
-          '커버드콜 인컴': { rsi: 51, bb: 'mid' },
-          '나스닥 성장': { rsi: 54, bb: 'mid_high' }
-        },
-        nasdaq_dip: {
-          '금 현물/헤지': { rsi: 55, bb: 'mid_high' },
-          '배당성장': { rsi: 42, bb: 'mid_low' },
-          '커버드콜 인컴': { rsi: 29, bb: 'lower' },
-          '나스닥 성장': { rsi: 27, bb: 'lower' }
-        },
-        gold_div_dip: {
-          '금 현물/헤지': { rsi: 33, bb: 'lower' },
-          '배당성장': { rsi: 34, bb: 'lower' },
-          '커버드콜 인컴': { rsi: 52, bb: 'mid' },
-          '나스닥 성장': { rsi: 58, bb: 'mid_high' }
-        }
-      };
-      var chosen = presets[type] || {};
-      state.buckets.forEach(function(b) {
-        if (chosen[b.key]) {
-          state.indicators[b.key] = chosen[b.key];
-        }
-      });
-      saveState();
-      renderAll();
-      showToast('시뮬레이션 프리셋이 적용되었습니다');
     }
 
     function populateTradeSelect() {
@@ -2301,6 +2294,12 @@
       var totals = res.totals;
       var grandTotal = res.grandTotal;
       var fx = res.fx;
+
+      var guideBox = document.getElementById('starterGuideBox');
+      if (guideBox) {
+        guideBox.style.display = (state.holdings.length === 0 && state.logs.length === 0) ? 'block' : 'none';
+      }
+
       var divInfo = computeDividends(grandTotal, fx);
       renderDividendSection(divInfo, grandTotal);
 
@@ -2331,7 +2330,7 @@
         deltaEl.textContent = '시세 반영 변동: ' + sign + formatKRW(Math.abs(diff));
       } else if (grandTotal <= 0) {
         deltaEl.style.color = '#64748b';
-        deltaEl.textContent = '새 종목을 추가하거나 보유 수량을 입력하세요';
+        deltaEl.textContent = '종목을 추가하거나 보유 수량을 입력하세요';
       } else {
         deltaEl.style.color = '#059669';
         deltaEl.textContent = '균형까지 약 ' + Math.round(neededForParity / 10000).toLocaleString() + '만 원 필요';
@@ -2339,8 +2338,10 @@
 
       var top = priorities[0];
       if (top) {
-        document.getElementById('kpiTopPick').textContent = top.key;
-        document.getElementById('kpiTopGap').textContent = '현재 ' + top.pct.toFixed(1) + '% (목표 ' + top.targetPct.toFixed(1) + '% 대비 ' + (top.gapPct >= 0 ? '-' : '+') + Math.abs(top.gapPct).toFixed(1) + '%)';
+        document.getElementById('kpiTopPick').textContent = grandTotal > 0 ? top.key : '종목 추가 대기';
+        document.getElementById('kpiTopGap').textContent = grandTotal > 0
+          ? '현재 ' + top.pct.toFixed(1) + '% (목표 ' + top.targetPct.toFixed(1) + '% 대비 ' + (top.gapPct >= 0 ? '-' : '+') + Math.abs(top.gapPct).toFixed(1) + '%)'
+          : '비중·배당 탭에서 종목을 추가하세요';
       }
 
       document.getElementById('priorityList').innerHTML = priorities.map(function(p, idx) {
@@ -2435,7 +2436,7 @@
 
       var holdingsEl = document.getElementById('holdingsList');
       if (!state.holdings.length) {
-        holdingsEl.innerHTML = '<div class="empty-box">등록된 보유 종목이 없습니다. 위에서 새 ETF · 개별종목을 추가해 보세요.</div>';
+        holdingsEl.innerHTML = '<div class="empty-box">아직 등록된 종목이 없습니다. 위 <b>새 ETF · 개별종목 추가하기</b>에서 종목을 등록해 보세요.</div>';
       } else {
         holdingsEl.innerHTML = state.holdings.map(function(h) {
           var valKRW = h.currency === 'USD' ? h.qty * h.price * fx : h.qty * h.price;
@@ -2487,7 +2488,7 @@
 
       var logEl = document.getElementById('tradeLogList');
       if (!state.logs.length) {
-        logEl.innerHTML = '<div class="empty-box">아직 기록된 추가 매수 내역이 없습니다. 위에서 매수 수량을 입력해 보세요.</div>';
+        logEl.innerHTML = '<div class="empty-box">아직 기록된 추가 매수 내역이 없습니다. 위에서 수량과 단가를 입력해 보세요.</div>';
       } else {
         logEl.innerHTML = state.logs.map(function(l) {
           return (
@@ -2586,10 +2587,6 @@
     }
 
     document.addEventListener('DOMContentLoaded', function() {
-      document.querySelectorAll('.preset-btn').forEach(function(btn) {
-        btn.addEventListener('click', function() { applyPreset(btn.getAttribute('data-preset')); });
-      });
-
       document.getElementById('btnSyncMarket').addEventListener('click', function() { syncMarketData(true); });
       document.getElementById('fxRate').addEventListener('change', function() { saveState(); renderAll(); });
       document.getElementById('divTaxRate').addEventListener('change', function() { saveState(); renderAll(); });
