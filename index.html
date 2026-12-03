@@ -1049,7 +1049,7 @@
       }).catch(function() {});
     }
 
-    var STORAGE_KEY = 'quant_rebalancer_1111_v21';
+    var STORAGE_KEY = 'quant_rebalancer_1111_v22';
     var OVERWEIGHT_TRIM_PCT = 30.0;
 
     var BB_LABEL_MAP = {
@@ -1198,6 +1198,7 @@
 
     function loadState() {
       var candidateKeys = [
+        'quant_rebalancer_1111_v22',
         'quant_rebalancer_1111_v21',
         'quant_rebalancer_1111_v20',
         'quant_rebalancer_1111_v19',
@@ -1330,6 +1331,9 @@
       if (!state.charts) state.charts = {};
       var extraMap = [
         { key: 'SP500', yahoo: '^GSPC' },
+        { key: 'NQ', yahoo: 'NQ=F' },
+        { key: 'NQ_NIGHT', yahoo: 'MNQ=F' },
+        { key: 'SOX', yahoo: '^SOX' },
         { key: 'BTC', yahoo: 'BTC-USD' },
         { key: 'ETH', yahoo: 'ETH-USD' }
       ];
@@ -1482,7 +1486,7 @@
       var timeoutId = setTimeout(function() { controller.abort(); }, 15000);
 
       try {
-        var res = await fetch('/api/market?tickers=' + queryStr + '&extra=SP500,BTC,ETH&t=' + Date.now(), {
+        var res = await fetch('/api/market?tickers=' + queryStr + '&extra=SP500,NQ,NQ_NIGHT,SOX,BTC,ETH&t=' + Date.now(), {
           cache: 'no-store',
           signal: controller.signal
         });
@@ -2195,6 +2199,9 @@
       var specs = [
         { key: 'SP500', title: 'S&P 500 지수 (^GSPC)', unit: '', liveOverride: null },
         { key: 'NASDAQ', title: '나스닥 종합 (IXIC)', unit: '', liveOverride: null },
+        { key: 'NQ', title: '나스닥 100 선물 (NQ=F)', unit: '', liveOverride: null },
+        { key: 'NQ_NIGHT', title: '나스닥 야간선물 · Globex (MNQ=F)', unit: '', liveOverride: null },
+        { key: 'SOX', title: '필라델피아 반도체지수 (^SOX)', unit: '', liveOverride: null },
         { key: 'KOSPI', title: '코스피 지수 (KOSPI)', unit: '', liveOverride: null },
         { key: 'BTC', title: '비트코인 (BTC-USD)', unit: '$', liveOverride: null },
         { key: 'ETH', title: '이더리움 (ETH-USD)', unit: '$', liveOverride: null },
