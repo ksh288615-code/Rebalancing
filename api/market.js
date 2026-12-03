@@ -96,7 +96,7 @@ module.exports = async function handler(req, res) {
     return null;
   }
 
-  async function fetchDailyCloses(symbol) {
+  async function fetchDailySeries(symbol) {
     const hosts = ['query1.finance.yahoo.com', 'query2.finance.yahoo.com'];
     for (const host of hosts) {
       try {
@@ -105,9 +105,31 @@ module.exports = async function handler(req, res) {
         if (!r.ok) continue;
         const data = await r.json();
         const result = data && data.chart && data.chart.result && data.chart.result[0];
-        const quote = result && result.indicators && result.indicators.quote && result.indicators.quote[0];
-        const closes = ((quote && quote.close) || []).filter((v) => typeof v === 'number' && !isNaN(v));
-        if (closes.length >= 15) return closes;
+        if (!result) continue;
+        const timestamps = result.timestamp || [];
+        const quote = (result.indicators && result.indicators.quote && result.indicators.quote[0]) || {};
+        const rawCloses = quote.close || [];
+        const rawOpens = quote.open || [];
+        const rawHighs = quote.high || [];
+        const rawLows = quote.low || [];
+
+        const bars = [];
+        for (let i = 0; i < rawCloses.length; i++) {
+          const c = rawCloses[i];
+          if (typeof c === 'number' && !isNaN(c) && c > 0) {
+            const ts = timestamps[i] ? timestamps[i] * 1000 : Date.now();
+            const d = new Date(ts);
+            const dateStr = (d.getMonth() + 1) + '/' + d.getDate();
+            bars.push({
+              date: dateStr,
+              o: typeof rawOpens[i] === 'number' && !isNaN(rawOpens[i]) ? Math.round(rawOpens[i] * 100) / 100 : Math.round(c * 100) / 100,
+              h: typeof rawHighs[i] === 'number' && !isNaN(rawHighs[i]) ? Math.round(rawHighs[i] * 100) / 100 : Math.round(c * 100) / 100,
+              l: typeof rawLows[i] === 'number' && !isNaN(rawLows[i]) ? Math.round(rawLows[i] * 100) / 100 : Math.round(c * 100) / 100,
+              c: Math.round(c * 100) / 100
+            });
+          }
+        }
+        if (bars.length >= 15) return bars;
       } catch (e) {}
     }
     return [];
@@ -169,6 +191,16 @@ module.exports = async function handler(req, res) {
     return Math.round((100 - 100 / (1 + rs)) * 10) / 10;
   }
 
+  function calcRSISeries(closes, period = 14) {
+    const out = [];
+    if (!closes || closes.length < period + 2) return out;
+    for (let endIdx = period + 1; endIdx < closes.length; endIdx++) {
+      const slice = closes.slice(0, endIdx + 1);
+      out.push(Math.round(calcRSI(slice, period) * 10) / 10);
+    }
+    return out;
+  }
+
   function calcBollingerPos(closes, period = 20) {
     if (!closes || closes.length < period) return 'mid';
     const slice = closes.slice(-period);
@@ -191,16 +223,32 @@ module.exports = async function handler(req, res) {
     const usArray = Array.from(usSet);
     const krArray = Array.from(krSet);
 
-    const [usResults, krResults, fx, goldOz, krxGold1g, cGold, cSchd, cGpiq, cQld] = await Promise.all([
+    const [
+      usResults,
+      krResults,
+      fx,
+      goldOz,
+      krxGold1g,
+      sGold,
+      sSchd,
+      sGpiq,
+      sQld,
+      sFx,
+      sNdx,
+      sKospi
+    ] = await Promise.all([
       Promise.all(usArray.map(async (sym) => [sym, await fetchLiveQuote(sym)])),
       Promise.all(krArray.map(async (code) => [code, await fetchNaverPrice(code)])),
       fetchLiveQuote('KRW=X'),
       fetchLiveQuote('GC=F'),
       fetchKrxGoldSpot(),
-      fetchDailyCloses('GLD'),
-      fetchDailyCloses('SCHD'),
-      fetchDailyCloses('GPIQ'),
-      fetchDailyCloses('QLD')
+      fetchDailySeries('GLD'),
+      fetchDailySeries('SCHD'),
+      fetchDailySeries('GPIQ'),
+      fetchDailySeries('QLD'),
+      fetchDailySeries('KRW=X'),
+      fetchDailySeries('^IXIC'),
+      fetchDailySeries('^KS11')
     ]);
 
     const quotes = {};
@@ -239,11 +287,36 @@ module.exports = async function handler(req, res) {
     if (quotes['452360']) { prices.SOL_SCHD = quotes['452360']; priceSources.SOL_SCHD = quoteSources['452360']; }
     if (quotes['441680']) { prices.TIGER_CC = quotes['441680']; priceSources.TIGER_CC = quoteSources['441680']; }
 
+    const cGold = sGold.map((b) => b.c);
+    const cSchd = sSchd.map((b) => b.c);
+    const cGpiq = sGpiq.map((b) => b.c);
+    const cQld = sQld.map((b) => b.c);
+
     const indicators = {
       '금 현물/헤지': { rsi: Math.round(calcRSI(cGold)), bb: calcBollingerPos(cGold) },
       '배당성장': { rsi: Math.round(calcRSI(cSchd)), bb: calcBollingerPos(cSchd) },
       '커버드콜 인컴': { rsi: Math.round(calcRSI(cGpiq)), bb: calcBollingerPos(cGpiq) },
       '나스닥 성장': { rsi: Math.round(calcRSI(cQld)), bb: calcBollingerPos(cQld) }
+    };
+
+    function attachRsi(bars) {
+      const sliced = bars.slice(-45);
+      const allCloses = bars.map((b) => b.c);
+      const rsiAll = calcRSISeries(allCloses, 14);
+      const offset = allCloses.length - sliced.length;
+      return sliced.map((b, idx) => {
+        const fullIdx = offset + idx;
+        const rsiIdx = fullIdx - (allCloses.length - rsiAll.length);
+        const rsiVal = (rsiIdx >= 0 && rsiIdx < rsiAll.length) ? rsiAll[rsiIdx] : null;
+        return { ...b, rsi: rsiVal };
+      });
+    }
+
+    const charts = {
+      GOLD: attachRsi(sGold),
+      FX: attachRsi(sFx),
+      NASDAQ: attachRsi(sNdx),
+      KOSPI: attachRsi(sKospi)
     };
 
     const mode = qldState === 'REGULAR' ? 'REGULAR_LIVE' : ((qldState === 'PRE' || qldState === 'POST') ? 'EXTENDED_LIVE' : 'CLOSE_SYNC');
@@ -257,7 +330,8 @@ module.exports = async function handler(req, res) {
       goldUsdOz: goldOzVal,
       prices,
       priceSources,
-      indicators
+      indicators,
+      charts
     });
   } catch (err) {
     return res.status(500).json({ ok: false, error: err.message });
