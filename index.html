@@ -353,7 +353,7 @@
         <div class="ob-title">처음 사용하는 분을 위한 3단계 안내</div>
         <ol>
           <li><b>비중·배당</b> 탭에서 자산군(버킷)을 추가·삭제하거나 목표 비중(%)을 맞춥니다.</li>
-          <li><b>새 종목 추가</b>에 종목이름 또는 티커(예: 삼성전자, 알테오젠, GPIQ, SCHD)와 수량·매수단가를 입력합니다.</li>
+          <li><b>새 종목 추가</b>에 종목이름 또는 티커(예: 삼성전자, 샌디스크, 알테오젠, GPIQ)와 수량·매수단가를 입력합니다.</li>
           <li>실제 주문 체결 후 <b>매수·매도</b> 탭에서 수량과 단가를 기록하거나 <b>평일 매일 자동 적립</b>을 설정합니다.</li>
         </ol>
         <button type="button" class="btn-main" id="btnGoPortfolioTab" style="margin-top:10px; padding:9px 12px; font-size:0.8rem;">비중·배당 탭에서 버킷·종목 설정하러 가기</button>
@@ -601,11 +601,11 @@
       <div class="panel-header">
         <h2 class="panel-title">새 종목 추가</h2>
       </div>
-      <p class="panel-desc">코스피·코스닥 한글 종목명(예: 삼성전자, 알테오젠), 티커, 금현물 <b>GOLD</b>(g)를 입력하세요. 자동 인식·시세 조회가 안 되면 등록이 차단됩니다.</p>
+      <p class="panel-desc">코스피·코스닥 한글 종목명, 미국·나스닥 종목명/티커(예: 샌디스크, SNDK, 삼성전자, 알테오젠), 금현물 <b>GOLD</b>(g)를 입력하세요. 자동 인식·시세 조회가 안 되면 등록이 차단됩니다.</p>
       <div class="field-grid-2">
         <div class="field-group">
           <label>종목이름 / 티커 / GOLD(g)</label>
-          <input type="text" id="newTickerCode" class="field-input" placeholder="삼성전자, 알테오젠, GPIQ" />
+          <input type="text" id="newTickerCode" class="field-input" placeholder="샌디스크, 삼성전자, GPIQ" />
         </div>
         <div class="field-group">
           <label>표시명 (선택 · 자동입력)</label>
@@ -704,7 +704,7 @@
         <button type="button" class="filter-chip" data-cgroup="CUSTOM">추가·보유종목</button>
       </div>
       <div style="display:flex; gap:8px; align-items:center; margin-bottom:8px;">
-        <input type="text" id="customChartInput" class="field-input" style="padding:8px 10px; font-size:0.8rem;" placeholder="한글 종목명 또는 티커 (예: 알테오젠, QLD)" />
+        <input type="text" id="customChartInput" class="field-input" style="padding:8px 10px; font-size:0.8rem;" placeholder="종목명 또는 티커 (예: 샌디스크, 알테오젠, QLD)" />
         <button type="button" class="btn-sync" id="btnAddCustomChart" style="padding:8px 12px;">차트 추가</button>
       </div>
       <div id="holdingsChartQuickBar" class="filter-strip" style="margin-bottom:0;"></div>
@@ -721,7 +721,7 @@
       }).catch(function() {});
     }
 
-    var STORAGE_KEY = 'quant_rebalancer_1111_v48';
+    var STORAGE_KEY = 'quant_rebalancer_1111_v49';
     var OVERWEIGHT_TRIM_PCT = 30.0;
     var CGT_BASIC_DEDUCTION_KRW = 2500000;
     var CGT_TAX_RATE = 0.22;
@@ -772,6 +772,14 @@
       '알파벳': { symbol: 'GOOGL', name: '알파벳 A' },
       '아마존': { symbol: 'AMZN', name: '아마존' },
       '메타': { symbol: 'META', name: '메타 플랫폼스' },
+      '샌디스크': { symbol: 'SNDK', name: '샌디스크' },
+      'SANDISK': { symbol: 'SNDK', name: '샌디스크' },
+      '브로드컴': { symbol: 'AVGO', name: '브로드컴' },
+      '인텔': { symbol: 'INTC', name: '인텔' },
+      '마벨': { symbol: 'MRVL', name: '마벨 테크놀로지' },
+      '소파이': { symbol: 'SOFI', name: '소파이 테크놀로지스' },
+      '팔란티어': { symbol: 'PLTR', name: '팔란티어' },
+      'AMD': { symbol: 'AMD', name: 'AMD' },
       '비트코인': { symbol: 'BTC-USD', name: '비트코인' },
       '이더리움': { symbol: 'ETH-USD', name: '이더리움' }
     };
@@ -785,6 +793,9 @@
       'SPY': 'SPDR S&P500', 'VOO': '뱅가드 S&P500', 'NVDA': '엔비디아',
       'AAPL': '애플', 'TSLA': '테슬라', 'MSFT': '마이크로소프트',
       'GOOGL': '알파벳 A', 'AMZN': '아마존', 'META': '메타 플랫폼스',
+      'SNDK': '샌디스크', 'AVGO': '브로드컴', 'INTC': '인텔',
+      'MRVL': '마벨 테크놀로지', 'SOFI': '소파이 테크놀로지스',
+      'PLTR': '팔란티어', 'AMD': 'AMD',
       '005930': '삼성전자', '000660': 'SK하이닉스', '009150': '삼성전기',
       '411060': 'ACE KRX금현물', '452360': 'SOL 미국배당다우존스',
       '441680': 'TIGER 미국나스닥100커버드콜(합성)', 'BTC-USD': '비트코인', 'ETH-USD': '이더리움'
@@ -859,18 +870,18 @@
       return { symbol: upperSym, name: KNOWN_NAME_MAP[upperSym] || trimmed, matchedKnown: isKnownSym };
     }
 
-    async function lookupKoreanStockCode(queryText) {
+    async function lookupTickerFromSearch(queryText) {
       var q = String(queryText || '').trim();
-      if (!q || !/[가-힣]/.test(q)) return null;
+      if (!q) return null;
       try {
         var res = await fetch('/api/market?action=search&q=' + encodeURIComponent(q) + '&t=' + Date.now(), { cache: 'no-store' });
         if (!res.ok) return null;
         var data = await res.json();
         var items = (data && Array.isArray(data.items)) ? data.items : [];
         if (!items.length) return null;
-        var exact = items.find(function(it) { return it.name === q; }) || items[0];
-        if (exact && /^\d{6}$/.test(exact.code)) {
-          return { symbol: exact.code, name: exact.name, matchedKnown: true };
+        var exact = items.find(function(it) { return it.name && it.name.toLowerCase() === q.toLowerCase(); }) || items[0];
+        if (exact && exact.code) {
+          return { symbol: String(exact.code).toUpperCase(), name: exact.name || q, matchedKnown: true };
         }
       } catch (e) {}
       return null;
@@ -992,7 +1003,7 @@
     }
 
     function loadState() {
-      var candidateKeys = ['quant_rebalancer_1111_v48', 'quant_rebalancer_1111_v47', 'quant_rebalancer_1111_v46', 'quant_rebalancer_1111_v45', 'quant_rebalancer_1111_v44'];
+      var candidateKeys = ['quant_rebalancer_1111_v49', 'quant_rebalancer_1111_v48', 'quant_rebalancer_1111_v47', 'quant_rebalancer_1111_v46', 'quant_rebalancer_1111_v45'];
       try {
         for (var k = 0; k < localStorage.length; k++) {
           var keyName = localStorage.key(k);
@@ -1458,9 +1469,9 @@
     async function addCustomChartTicker(rawInput) {
       var trimmed = String(rawInput || '').trim();
       var resolved = resolveTickerInput(trimmed);
-      if (!resolved.matchedKnown && /[가-힣]/.test(trimmed)) {
-        var krMatch = await lookupKoreanStockCode(trimmed);
-        if (krMatch) resolved = krMatch;
+      if (!resolved.matchedKnown && trimmed) {
+        var searchMatch = await lookupTickerFromSearch(trimmed);
+        if (searchMatch) resolved = searchMatch;
       }
       var code = resolved.symbol;
       if (!code) { showToast('종목이름 또는 티커를 입력하세요'); return; }
@@ -2335,10 +2346,10 @@
       var rawFreq = document.getElementById('newTickerDivFreq').value;
 
       var resolved = resolveTickerInput(rawCodeInput);
-      if (!resolved.matchedKnown && /[가-힣]/.test(rawCodeInput)) {
-        if (addBtn) { addBtn.disabled = true; addBtn.textContent = '종목명 검색 중...'; }
-        var krMatch = await lookupKoreanStockCode(rawCodeInput);
-        if (krMatch) resolved = krMatch;
+      if (!resolved.matchedKnown && rawCodeInput) {
+        if (addBtn) { addBtn.disabled = true; addBtn.textContent = '종목 검색 중...'; }
+        var searchMatch = await lookupTickerFromSearch(rawCodeInput);
+        if (searchMatch) resolved = searchMatch;
       }
 
       var rawCode = resolved.symbol;
