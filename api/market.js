@@ -201,18 +201,30 @@ export default async function handler(req, res) {
     }
 
     async function fetchFearGreedIndex() {
+      const headers = {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+        'Accept': 'application/json, text/plain, */*',
+        'Referer': 'https://edition.cnn.com/markets/fear-and-greed',
+        'Origin': 'https://edition.cnn.com'
+      };
+
       try {
         const fgRes = await fetch('https://production.dataviz.cnn.io/index/fearandgreed/graphdata', {
-          headers: {
-            'User-Agent': 'Mozilla/5.0',
-            Referer: 'https://edition.cnn.com/'
-          }
+          headers,
+          cache: 'no-store'
         });
-        if (!fgRes.ok) return 50;
-        const fgJson = await fgRes.json();
-        const score = Number(fgJson?.fear_and_greed?.score);
-        if (!isNaN(score)) return Math.min(100, Math.max(0, Math.round(score)));
+        if (fgRes.ok) {
+          const fgJson = await fgRes.json();
+          const histArr = fgJson?.fear_and_greed_historical?.data;
+          const lastHist = Array.isArray(histArr) && histArr.length ? histArr[histArr.length - 1]?.y : null;
+          const rawScore = fgJson?.fear_and_greed?.score ?? lastHist;
+          const num = Number(rawScore);
+          if (!isNaN(num) && num >= 0 && num <= 100) {
+            return Math.round(num);
+          }
+        }
       } catch (e) {}
+
       return 50;
     }
 
