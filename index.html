@@ -54,10 +54,8 @@
     .market-chip .chip-val { font-weight: 700; font-size: 0.82rem; color: var(--text); }
     .gold-chip .chip-val { color: var(--warning); }
 
-    .sync-bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px; margin-bottom: 12px; font-size: 0.76rem; flex-wrap: wrap; }
+    .sync-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px; margin-bottom: 12px; font-size: 0.76rem; }
     .sync-text { color: var(--subtext); font-weight: 500; }
-    .sync-right { display: flex; align-items: center; gap: 6px; }
-    .ext-toggle { display: inline-flex; align-items: center; gap: 4px; background: var(--surface); border: 1px solid var(--border); border-radius: 7px; padding: 5px 8px; font-size: 0.71rem; font-weight: 700; color: var(--subtext); cursor: pointer; }
     .btn-sync { background: var(--surface); color: var(--text); border: 1px solid var(--border-strong); border-radius: 7px; padding: 6px 11px; font-size: 0.74rem; font-weight: 700; cursor: pointer; white-space: nowrap; }
     .btn-sync:hover { background: #e2e8f0; }
     .btn-sync:disabled { opacity: 0.55; cursor: default; }
@@ -292,13 +290,7 @@
 
   <div class="sync-bar">
     <span class="sync-text" id="syncStatus">시세·환율·일봉 차트 동기화 대기</span>
-    <div class="sync-right">
-      <label class="ext-toggle" title="프리·애프터마켓 가격 반영 여부 (일별 스냅샷은 기준가 유지)">
-        <input type="checkbox" id="includeExtendedCheckbox" />
-        <span>프리·애프터</span>
-      </label>
-      <button type="button" class="btn-sync" id="btnSyncMarket">업데이트</button>
-    </div>
+    <button type="button" class="btn-sync" id="btnSyncMarket">업데이트</button>
   </div>
 
   <div class="metrics-grid">
@@ -684,7 +676,7 @@
       }).catch(function() {});
     }
 
-    var STORAGE_KEY = 'quant_rebalancer_1111_v44';
+    var STORAGE_KEY = 'quant_rebalancer_1111_v45';
     var OVERWEIGHT_TRIM_PCT = 30.0;
     var CGT_BASIC_DEDUCTION_KRW = 2500000;
     var CGT_TAX_RATE = 0.22;
@@ -847,7 +839,7 @@
 
     var DEFAULT_STATE = {
       fxRate: 1327.73, divTaxRate: 15.4, fearGreed: 50, sellReturnThreshold: 25,
-      includeExtended: false, extPrices: {}, regularPrices: {},
+      extPrices: {}, regularPrices: {},
       projYears: 5, projReturnPct: 8.0, projMonthlyAddMan: 50,
       projStep2AfterYear: 2, projStep2MonthlyMan: 150,
       goldKrw1g: null, goldSource: 'KRX 금(1g)', lastSync: null,
@@ -883,7 +875,6 @@
       if (typeof s.fearGreed !== 'number' || isNaN(s.fearGreed)) s.fearGreed = 50;
       s.fearGreed = Math.min(100, Math.max(0, Math.round(s.fearGreed)));
       if (typeof s.sellReturnThreshold !== 'number' || isNaN(s.sellReturnThreshold) || s.sellReturnThreshold <= 0) s.sellReturnThreshold = 25;
-      if (typeof s.includeExtended !== 'boolean') s.includeExtended = false;
       if (!s.extPrices || typeof s.extPrices !== 'object') s.extPrices = {};
       if (!s.regularPrices || typeof s.regularPrices !== 'object') s.regularPrices = {};
       if (typeof s.projYears !== 'number' || isNaN(s.projYears) || s.projYears < 1) s.projYears = 5;
@@ -930,7 +921,7 @@
     }
 
     function loadState() {
-      var candidateKeys = ['quant_rebalancer_1111_v44', 'quant_rebalancer_1111_v43', 'quant_rebalancer_1111_v42', 'quant_rebalancer_1111_v41', 'quant_rebalancer_1111_v40'];
+      var candidateKeys = ['quant_rebalancer_1111_v45', 'quant_rebalancer_1111_v44', 'quant_rebalancer_1111_v43', 'quant_rebalancer_1111_v42', 'quant_rebalancer_1111_v41'];
       try {
         for (var k = 0; k < localStorage.length; k++) {
           var keyName = localStorage.key(k);
@@ -981,37 +972,24 @@
       window._toastTimer = setTimeout(function() { t.style.display = 'none'; }, 2200);
     }
 
-    function getEffectiveHoldingPrice(h) {
-      var sym = h.symbol || h.id;
+    function getAutoConnectedPrice(h) {
+      var sym = String(h.symbol || h.id || '').toUpperCase().trim();
       if (isPhysicalGoldSymbol(sym)) {
         return getLiveGoldKrw1g() || Number(h.price) || 0;
       }
-      var reg = (state.regularPrices && (state.regularPrices[sym] || state.regularPrices[h.id])) || Number(h.price) || 0;
       var ext = state.extPrices && (state.extPrices[sym] || state.extPrices[h.id]);
-      if (state.includeExtended && typeof ext === 'number' && ext > 0) {
+      if (typeof ext === 'number' && ext > 0) {
         return ext;
       }
+      var reg = (state.regularPrices && (state.regularPrices[sym] || state.regularPrices[h.id])) || Number(h.price) || 0;
       return reg > 0 ? reg : (Number(h.price) || 0);
     }
 
-    function isExtendedPriceActiveForHolding(h) {
-      var sym = h.symbol || h.id;
-      if (isPhysicalGoldSymbol(sym) || !state.includeExtended) return false;
+    function isExtendedConnectedForHolding(h) {
+      var sym = String(h.symbol || h.id || '').toUpperCase().trim();
+      if (isPhysicalGoldSymbol(sym)) return false;
       var ext = state.extPrices && (state.extPrices[sym] || state.extPrices[h.id]);
       return typeof ext === 'number' && ext > 0;
-    }
-
-    function toggleExtendedPrices() {
-      var chk = document.getElementById('includeExtendedCheckbox');
-      state.includeExtended = !!(chk && chk.checked);
-      state.holdings.forEach(function(h) {
-        var eff = getEffectiveHoldingPrice(h);
-        if (eff > 0) h.price = eff;
-      });
-      saveState();
-      prefillTradePrice();
-      renderAll();
-      showToast(state.includeExtended ? '프리·애프터마켓 가격 반영 켜짐' : '정규장 기준 가격으로 전환됨');
     }
 
     function addCustomBucket() {
@@ -1156,8 +1134,11 @@
             var extCandidate = (typeof meta.postMarketPrice === 'number' && meta.postMarketPrice > 0)
               ? meta.postMarketPrice
               : ((typeof meta.preMarketPrice === 'number' && meta.preMarketPrice > 0) ? meta.preMarketPrice : null);
-            if (extCandidate && !isPhysicalGoldSymbol(symKey)) {
+            if (extCandidate && !isPhysicalGoldSymbol(symKey) && !/^\d{6}$/.test(symKey)) {
               state.extPrices[symKey] = extCandidate;
+              state.priceSources[symKey] = '장외';
+            } else if (!state.priceSources[symKey] && !isPhysicalGoldSymbol(symKey)) {
+              state.priceSources[symKey] = '본장';
             }
           }
         } catch (e) {}
@@ -1171,10 +1152,10 @@
       }
 
       state.holdings.forEach(function(h) {
-        var eff = getEffectiveHoldingPrice(h);
-        if (eff > 0) {
-          h.price = eff;
-          if (!h.avgBuyPrice || h.avgBuyPrice <= 0) h.avgBuyPrice = eff;
+        var autoP = getAutoConnectedPrice(h);
+        if (autoP > 0) {
+          h.price = autoP;
+          if (!h.avgBuyPrice || h.avgBuyPrice <= 0) h.avgBuyPrice = autoP;
           updated = true;
         }
       });
@@ -1271,7 +1252,7 @@
       var timeoutId = setTimeout(function() { controller.abort(); }, 15000);
 
       try {
-        var res = await fetch('/api/market?tickers=' + encodeURIComponent(symbols.join(',')) + '&extra=' + encodeURIComponent(Array.from(new Set(extraAll)).join(',')) + '&extended=' + (state.includeExtended ? '1' : '0') + '&t=' + Date.now(), { cache: 'no-store', signal: controller.signal });
+        var res = await fetch('/api/market?tickers=' + encodeURIComponent(symbols.join(',')) + '&extra=' + encodeURIComponent(Array.from(new Set(extraAll)).join(',')) + '&extended=1&t=' + Date.now(), { cache: 'no-store', signal: controller.signal });
         clearTimeout(timeoutId);
         if (!res.ok) throw new Error('API 오류');
         var data = await res.json();
@@ -1281,7 +1262,7 @@
         if (typeof data.goldKrw1g === 'number' && data.goldKrw1g > 0) state.goldKrw1g = data.goldKrw1g;
         if (typeof data.fearGreed === 'number' && !isNaN(data.fearGreed)) state.fearGreed = Math.min(100, Math.max(0, Math.round(data.fearGreed)));
         if (data.priceSources) {
-          state.priceSources = data.priceSources;
+          state.priceSources = Object.assign({}, state.priceSources || {}, data.priceSources);
           if (data.priceSources.GOLD) state.goldSource = data.priceSources.GOLD;
         }
         if (data.charts) {
@@ -1298,6 +1279,9 @@
           state.priceSources.GOLD = 'GLD환산(1g)';
         }
 
+        if (data.regularPrices && typeof data.regularPrices === 'object') {
+          state.regularPrices = Object.assign({}, state.regularPrices || {}, data.regularPrices);
+        }
         var incomingExt = data.prePostPrices || data.extendedPrices || null;
         if (incomingExt && typeof incomingExt === 'object') {
           state.extPrices = Object.assign({}, state.extPrices || {}, incomingExt);
@@ -1305,15 +1289,17 @@
 
         if (data.prices) {
           state.holdings.forEach(function(h) {
-            var sym = h.symbol || h.id;
+            var sym = String(h.symbol || h.id || '').toUpperCase().trim();
             if (isPhysicalGoldSymbol(sym)) {
               if (derivedGold && derivedGold > 0) h.price = derivedGold;
               return;
             }
             var liveP = data.prices[sym] || data.prices[h.id];
             if (typeof liveP === 'number' && liveP > 0) {
-              state.regularPrices[sym] = liveP;
-              h.price = getEffectiveHoldingPrice(h);
+              h.price = liveP;
+            } else {
+              var autoP = getAutoConnectedPrice(h);
+              if (autoP > 0) h.price = autoP;
             }
           });
         }
@@ -1328,8 +1314,8 @@
         var label = (now.getMonth() + 1) + '/' + now.getDate() + ' ' + String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
         state.lastSync = label;
         saveState(); prefillTradePrice(); renderAll(); hydrateMissingIndexCharts();
-        if (statusEl) statusEl.textContent = '시세·환율·차트 반영 완료 (' + label + ')';
-        if (manual) showToast('최신 데이터가 반영되었습니다');
+        if (statusEl) statusEl.textContent = '본장·장외 시세 동기화 완료 (' + label + ')';
+        if (manual) showToast('최신 시세가 반영되었습니다');
       } catch (err) {
         clearTimeout(timeoutId);
         hydrateMissingIndexCharts();
@@ -1379,7 +1365,7 @@
       var grandTotal = 0, totalPrincipalKRW = 0, fallbackKey = state.buckets[0].key;
 
       state.holdings.forEach(function(h) {
-        var sym = h.symbol || h.id;
+        var sym = String(h.symbol || h.id || '').toUpperCase().trim();
         var p = Number(h.price) || 0;
         if (useSnapshotBasePrice && !isPhysicalGoldSymbol(sym)) {
           var reg = state.regularPrices && (state.regularPrices[sym] || state.regularPrices[h.id]);
@@ -1466,7 +1452,7 @@
       var netColor = cgt.taxableNetGainKRW > 0 ? '#b91c1c' : (cgt.taxableNetGainKRW < 0 ? '#1d4ed8' : '#0f172a');
       var taxColor = cgt.estimatedTaxKRW > 0 ? '#b91c1c' : '#047857';
       var simGuidance = cgt.taxBaseKRW > 0
-        ? '<b>연말 절세 시뮬레이션:</b> 과세표준 ' + formatKRW(cgt.taxBaseKRW) + ' 발생 중 · 보유 평가손실(' + formatKRW(cgt.unrealizedLossKRW) + ') 중 ' + formatKRW(Math.min(cgt.taxBaseKRW, cgt.unrealizedLossKRW)) + ' 손실 확정 시 약 <b>' + formatKRW(Math.round(Math.min(cgt.taxBaseKRW, cgt.unrealizedLossKR) * CGT_TAX_RATE)) + '</b> 절세 가능'
+        ? '<b>연말 절세 시뮬레이션:</b> 과세표준 ' + formatKRW(cgt.taxBaseKRW) + ' 발생 중 · 보유 평가손실(' + formatKRW(cgt.unrealizedLossKRW) + ') 중 ' + formatKRW(Math.min(cgt.taxBaseKRW, cgt.unrealizedLossKR)) + ' 손실 확정 시 약 <b>' + formatKRW(Math.round(Math.min(cgt.taxBaseKRW, cgt.unrealizedLossKR) * CGT_TAX_RATE)) + '</b> 절세 가능'
         : '<b>연말 비과세 한도:</b> 잔여 기본공제 <b>' + formatKRW(cgt.remainingDeductionKRW) + '</b> 남음 · 보유 평가이익(' + formatKRW(cgt.unrealizedGainKRW) + ') 중 최대 ' + formatKRW(Math.min(cgt.remainingDeductionKRW, cgt.unrealizedGainKR)) + '까지 세금 0원 익절 가능';
 
       box.innerHTML =
@@ -2391,8 +2377,6 @@
     function renderAll() {
       ensureBucketsAndIndicators(state);
       renderFearGreedVisual();
-      var extChk = document.getElementById('includeExtendedCheckbox');
-      if (extChk) extChk.checked = !!state.includeExtended;
 
       document.getElementById('fxRateDisplay').textContent = Number(state.fxRate || 1327.73).toLocaleString('ko-KR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '원';
       document.getElementById('divTaxRate').value = state.divTaxRate;
@@ -2478,14 +2462,15 @@
           var mult = h.currency === 'USD' ? fx : 1, valKRW = h.qty * h.price * mult, pKRW = getHoldingPrincipalKRW(h, fx);
           var itemPnlKRW = valKRW - pKRW, itemRetPct = pKRW > 0 ? (itemPnlKRW / pKRW) * 100 : 0;
           var pnlClass = itemPnlKRW > 0 ? 'pnl-up' : (itemPnlKRW < 0 ? 'pnl-dn' : 'pnl-flat'), pnlSign = itemPnlKRW > 0 ? '+' : '';
-          var sym = h.symbol || h.id, isGold1g = isPhysicalGoldSymbol(sym), unitLabel = isGold1g ? 'g' : '주';
-          var extActive = isExtendedPriceActiveForHolding(h);
-          var sessionTag = isGold1g ? '' : (extActive ? '<span class="ext-tag">장외</span>' : '<span class="src-tag">정규</span>');
+          var sym = String(h.symbol || h.id || '').toUpperCase().trim(), isGold1g = isPhysicalGoldSymbol(sym), unitLabel = isGold1g ? 'g' : '주';
+          var extActive = isExtendedConnectedForHolding(h);
+          var sessionTag = isGold1g ? '' : (extActive ? '<span class="ext-tag">장외</span>' : '<span class="src-tag">본장</span>');
           var src = isGold1g ? 'GLD환산(1g)' : (state.priceSources && (state.priceSources[h.id] || state.priceSources[sym]));
+          var srcBadge = (src && src !== '장외' && src !== '본장') ? '<span class="src-tag">' + src + '</span>' : '';
           var freq = h.divFreq || 'quarterly', acct = h.account || '일반계좌';
           var priceTxt = h.currency === 'USD' ? '$' + Number(h.price).toFixed(2) : Math.round(h.price).toLocaleString('ko-KR') + '원';
           var bucketOpts = state.buckets.map(function(b) { return '<option value="' + b.key + '"' + (h.bucket === b.key ? ' selected' : '') + '>' + b.key + '</option>'; }).join('');
-          return '<div class="holding-card"><div class="h-top"><div><div class="h-title">' + h.name + '<span class="acct-tag">' + acct + '</span>' + sessionTag + (src ? '<span class="src-tag">' + src + '</span>' : '') + '</div><div class="h-sub">' + h.bucket + ' · ' + sym + ' (' + h.qty + unitLabel + ') · 비중 ' + (grandTotal > 0 ? (valKRW / grandTotal) * 100 : 0).toFixed(2) + '%</div></div><div class="h-amount"><div>' + formatKRW(valKRW) + '</div><div class="h-pnl ' + pnlClass + '">' + pnlSign + formatKRW(itemPnlKRW) + ' (' + pnlSign + itemRetPct.toFixed(2) + '%)</div>' + (h.currency === 'USD' ? '<div class="h-sub">$' + (h.qty * h.price).toFixed(2) + '</div>' : '') + '</div></div><div class="h-bottom"><div class="h-controls"><span class="locked-tag">현재가 ' + priceTxt + '</span><span class="locked-tag is-unlockable" data-editprincipal="' + h.id + '" title="눌러서 투입 원금 보정">원금 ' + Math.round(pKRW / 10000).toLocaleString('ko-KR') + '만</span><select class="hold-input inline-inp" data-id="' + h.id + '" data-field="bucket">' + bucketOpts + '</select><select class="hold-input inline-inp" data-id="' + h.id + '" data-field="account"><option value="중개형 ISA"' + (acct === '중개형 ISA' ? ' selected' : '') + '>중개형 ISA</option><option value="연금저축"' + (acct === '연금저축' ? ' selected' : '') + '>연금저축</option><option value="일반계좌"' + (acct === '일반계좌' ? ' selected' : '') + '>일반계좌</option><option value="기타"' + (acct === '기타' ? ' selected' : '') + '>기타</option></select><span>수량(' + unitLabel + ') <input type="number" class="hold-input inline-inp" data-id="' + h.id + '" data-field="qty" value="' + h.qty + '" step="any" style="width:52px;" /></span><span>배당% <input type="number" class="hold-input inline-inp" data-id="' + h.id + '" data-field="divYield" value="' + (h.divYield || 0) + '" step="0.1" min="0" max="100" style="width:44px;" /></span><select class="hold-input inline-inp" data-id="' + h.id + '" data-field="divFreq"><option value="monthly"' + (freq === 'monthly' ? ' selected' : '') + '>월배당</option><option value="quarterly"' + (freq === 'quarterly' ? ' selected' : '') + '>분기</option><option value="semiannual"' + (freq === 'semiannual' ? ' selected' : '') + '>반기</option><option value="annual"' + (freq === 'annual' ? ' selected' : '') + '>연배당</option><option value="none"' + (freq === 'none' ? ' selected' : '') + '>무배당</option></select></div><button type="button" class="btn-del-sm" data-removeid="' + h.id + '">삭제</button></div></div>';
+          return '<div class="holding-card"><div class="h-top"><div><div class="h-title">' + h.name + '<span class="acct-tag">' + acct + '</span>' + sessionTag + srcBadge + '</div><div class="h-sub">' + h.bucket + ' · ' + sym + ' (' + h.qty + unitLabel + ') · 비중 ' + (grandTotal > 0 ? (valKRW / grandTotal) * 100 : 0).toFixed(2) + '%</div></div><div class="h-amount"><div>' + formatKRW(valKRW) + '</div><div class="h-pnl ' + pnlClass + '">' + pnlSign + formatKRW(itemPnlKRW) + ' (' + pnlSign + itemRetPct.toFixed(2) + '%)</div>' + (h.currency === 'USD' ? '<div class="h-sub">$' + (h.qty * h.price).toFixed(2) + '</div>' : '') + '</div></div><div class="h-bottom"><div class="h-controls"><span class="locked-tag">현재가 ' + priceTxt + '</span><span class="locked-tag is-unlockable" data-editprincipal="' + h.id + '" title="눌러서 투입 원금 보정">원금 ' + Math.round(pKRW / 10000).toLocaleString('ko-KR') + '만</span><select class="hold-input inline-inp" data-id="' + h.id + '" data-field="bucket">' + bucketOpts + '</select><select class="hold-input inline-inp" data-id="' + h.id + '" data-field="account"><option value="중개형 ISA"' + (acct === '중개형 ISA' ? ' selected' : '') + '>중개형 ISA</option><option value="연금저축"' + (acct === '연금저축' ? ' selected' : '') + '>연금저축</option><option value="일반계좌"' + (acct === '일반계좌' ? ' selected' : '') + '>일반계좌</option><option value="기타"' + (acct === '기타' ? ' selected' : '') + '>기타</option></select><span>수량(' + unitLabel + ') <input type="number" class="hold-input inline-inp" data-id="' + h.id + '" data-field="qty" value="' + h.qty + '" step="any" style="width:52px;" /></span><span>배당% <input type="number" class="hold-input inline-inp" data-id="' + h.id + '" data-field="divYield" value="' + (h.divYield || 0) + '" step="0.1" min="0" max="100" style="width:44px;" /></span><select class="hold-input inline-inp" data-id="' + h.id + '" data-field="divFreq"><option value="monthly"' + (freq === 'monthly' ? ' selected' : '') + '>월배당</option><option value="quarterly"' + (freq === 'quarterly' ? ' selected' : '') + '>분기</option><option value="semiannual"' + (freq === 'semiannual' ? ' selected' : '') + '>반기</option><option value="annual"' + (freq === 'annual' ? ' selected' : '') + '>연배당</option><option value="none"' + (freq === 'none' ? ' selected' : '') + '>무배당</option></select></div><button type="button" class="btn-del-sm" data-removeid="' + h.id + '">삭제</button></div></div>';
         }).join('');
       }
 
@@ -2512,7 +2497,7 @@
       var proj = computeProjectionSeries(latestPortfolioSnapshot);
       var lastP = proj.points[proj.points.length - 1];
 
-      var lines = ['[Portfolio 현황 · 평가 ' + formatKRW(res.grandTotal) + ' / 원금 ' + formatKRW(res.totalPrincipalKRW) + ' (' + pnlSign + res.totalReturnPct.toFixed(2) + '%)' + (state.includeExtended ? ' · 프리·애프터 반영' : '') + ']'];
+      var lines = ['[Portfolio 현황 · 평가 ' + formatKRW(res.grandTotal) + ' / 원금 ' + formatKRW(res.totalPrincipalKRW) + ' (' + pnlSign + res.totalReturnPct.toFixed(2) + '%)]'];
       lines.push('[미국증시 공포·탐욕지수] ' + getFearGreedLabel(state.fearGreed));
       lines.push('[' + divInfo.curMonth + '월 예상 배당금] 세후 ' + formatKRW(divInfo.thisMonthNetKRW) + ' · 세전 ' + formatKRW(divInfo.thisMonthGrossKRW));
       lines.push('[' + cgtInfo.year + '년 예상 양도세(일반계좌 해외)] ' + formatKRW(cgtInfo.estimatedTaxKRW));
@@ -2571,7 +2556,6 @@
 
     document.addEventListener('DOMContentLoaded', function() {
       document.getElementById('btnSyncMarket').addEventListener('click', function() { syncMarketData(true); });
-      document.getElementById('includeExtendedCheckbox').addEventListener('change', toggleExtendedPrices);
       document.getElementById('divTaxRate').addEventListener('change', function() { saveState(); renderAll(); });
       document.getElementById('todayBudget').addEventListener('input', renderAll);
       document.getElementById('btnNormalizeTargets').addEventListener('click', normalizeBucketTargetsTo100);
