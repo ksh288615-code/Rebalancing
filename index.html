@@ -118,6 +118,7 @@
     .fng-bar-wrap { position: relative; height: 10px; border-radius: 99px; background: linear-gradient(90deg, #047857 0%, #64748b 50%, #b91c1c 100%); margin: 6px 0 6px; }
     .fng-marker { position: absolute; top: 50%; width: 14px; height: 14px; border-radius: 50%; background: #ffffff; border: 3px solid #0f172a; transform: translate(-50%, -50%); box-shadow: 0 1px 4px rgba(15, 23, 42, 0.35); transition: left 0.25s ease; }
     .fng-scale { display: flex; justify-content: space-between; font-size: 0.67rem; color: var(--muted); font-weight: 700; margin-bottom: 8px; }
+    .fng-crypto-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 7px 10px; margin-bottom: 8px; border-radius: 8px; background: var(--card); border: 1px solid var(--border); font-size: 0.73rem; }
     .fng-footer { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 0.71rem; color: var(--subtext); }
 
     .onboarding-box { background: var(--accent-soft); border: 1px solid #bfdbfe; border-radius: 10px; padding: 12px 13px; margin-bottom: 12px; }
@@ -346,13 +347,13 @@
       <div class="panel-header">
         <h2 class="panel-title">매수 우선순위 &amp; 매도 신호</h2>
       </div>
-      <p class="panel-desc">목표 비중 격차, RSI(14)·볼린저밴드, 미국증시 공포·탐욕지수를 함께 반영해 매수 우선순위와 원금 수익률·비중 기준 매도 추천을 계산합니다.</p>
+      <p class="panel-desc">목표 비중 격차, RSI(14)·볼린저밴드, 미국증시·코인 공포·탐욕지수를 함께 반영해 매수 우선순위와 원금 수익률·비중 기준 매도 추천을 계산합니다.</p>
 
       <div id="starterGuideBox" class="onboarding-box">
         <div class="ob-title">처음 사용하는 분을 위한 3단계 안내</div>
         <ol>
           <li><b>비중·배당</b> 탭에서 자산군(버킷)을 추가·삭제하거나 목표 비중(%)을 맞춥니다.</li>
-          <li><b>새 종목 추가</b>에 종목이름 또는 티커(예: 삼성전자, GPIQ, SCHD)와 수량·매수단가를 입력합니다.</li>
+          <li><b>새 종목 추가</b>에 종목이름 또는 티커(예: 삼성전자, 알테오젠, GPIQ, SCHD)와 수량·매수단가를 입력합니다.</li>
           <li>실제 주문 체결 후 <b>매수·매도</b> 탭에서 수량과 단가를 기록하거나 <b>평일 매일 자동 적립</b>을 설정합니다.</li>
         </ol>
         <button type="button" class="btn-main" id="btnGoPortfolioTab" style="margin-top:10px; padding:9px 12px; font-size:0.8rem;">비중·배당 탭에서 버킷·종목 설정하러 가기</button>
@@ -373,6 +374,10 @@
           <span>0 극단 공포</span>
           <span>50 중립</span>
           <span>100 극단 탐욕</span>
+        </div>
+        <div class="fng-crypto-row">
+          <span style="font-weight:700; color:#475569;">코인 공포·탐욕 (Crypto F&amp;G)</span>
+          <strong id="cryptoFngText" style="color:#0f172a;">중립 · 50점</strong>
         </div>
         <div class="fng-footer">
           <span id="fngGuideText">자동 동기화 지표</span>
@@ -596,11 +601,11 @@
       <div class="panel-header">
         <h2 class="panel-title">새 종목 추가</h2>
       </div>
-      <p class="panel-desc">종목이름(예: 삼성전자, 슈왑배당, 나스닥100), 티커, 금현물 계좌용 <b>GOLD</b>(g 단위)와 매수단가를 입력하세요. 자동 인식·시세 조회가 안 되면 등록이 차단됩니다.</p>
+      <p class="panel-desc">코스피·코스닥 한글 종목명(예: 삼성전자, 알테오젠), 티커, 금현물 <b>GOLD</b>(g)를 입력하세요. 자동 인식·시세 조회가 안 되면 등록이 차단됩니다.</p>
       <div class="field-grid-2">
         <div class="field-group">
           <label>종목이름 / 티커 / GOLD(g)</label>
-          <input type="text" id="newTickerCode" class="field-input" placeholder="GOLD, 삼성전자, GPIQ" />
+          <input type="text" id="newTickerCode" class="field-input" placeholder="삼성전자, 알테오젠, GPIQ" />
         </div>
         <div class="field-group">
           <label>표시명 (선택 · 자동입력)</label>
@@ -699,7 +704,7 @@
         <button type="button" class="filter-chip" data-cgroup="CUSTOM">추가·보유종목</button>
       </div>
       <div style="display:flex; gap:8px; align-items:center; margin-bottom:8px;">
-        <input type="text" id="customChartInput" class="field-input" style="padding:8px 10px; font-size:0.8rem;" placeholder="종목이름 또는 티커 (예: 삼성전자, QLD)" />
+        <input type="text" id="customChartInput" class="field-input" style="padding:8px 10px; font-size:0.8rem;" placeholder="한글 종목명 또는 티커 (예: 알테오젠, QLD)" />
         <button type="button" class="btn-sync" id="btnAddCustomChart" style="padding:8px 12px;">차트 추가</button>
       </div>
       <div id="holdingsChartQuickBar" class="filter-strip" style="margin-bottom:0;"></div>
@@ -716,7 +721,7 @@
       }).catch(function() {});
     }
 
-    var STORAGE_KEY = 'quant_rebalancer_1111_v47';
+    var STORAGE_KEY = 'quant_rebalancer_1111_v48';
     var OVERWEIGHT_TRIM_PCT = 30.0;
     var CGT_BASIC_DEDUCTION_KRW = 2500000;
     var CGT_TAX_RATE = 0.22;
@@ -850,8 +855,25 @@
         }
       }
       var upperSym = trimmed.toUpperCase();
-      var isKnownSym = !!KNOWN_NAME_MAP[upperSym];
+      var isKnownSym = !!KNOWN_NAME_MAP[upperSym] || /^\d{6}$/.test(upperSym);
       return { symbol: upperSym, name: KNOWN_NAME_MAP[upperSym] || trimmed, matchedKnown: isKnownSym };
+    }
+
+    async function lookupKoreanStockCode(queryText) {
+      var q = String(queryText || '').trim();
+      if (!q || !/[가-힣]/.test(q)) return null;
+      try {
+        var res = await fetch('/api/market?action=search&q=' + encodeURIComponent(q) + '&t=' + Date.now(), { cache: 'no-store' });
+        if (!res.ok) return null;
+        var data = await res.json();
+        var items = (data && Array.isArray(data.items)) ? data.items : [];
+        if (!items.length) return null;
+        var exact = items.find(function(it) { return it.name === q; }) || items[0];
+        if (exact && /^\d{6}$/.test(exact.code)) {
+          return { symbol: exact.code, name: exact.name, matchedKnown: true };
+        }
+      } catch (e) {}
+      return null;
     }
 
     function guessDividendInfo(symbol, name, bucket) {
@@ -883,7 +905,7 @@
     ];
 
     var DEFAULT_STATE = {
-      fxRate: 1327.73, divTaxRate: 15.4, fearGreed: 50, sellReturnThreshold: 25,
+      fxRate: 1327.73, divTaxRate: 15.4, fearGreed: 50, cryptoFearGreed: 50, sellReturnThreshold: 25,
       extPrices: {}, regularPrices: {},
       projYears: 5, projReturnPct: 8.0, projMonthlyAddMan: 50,
       projStep2AfterYear: 2, projStep2MonthlyMan: 150,
@@ -920,6 +942,8 @@
       if (typeof s.divTaxRate !== 'number' || isNaN(s.divTaxRate) || s.divTaxRate < 0) s.divTaxRate = 15.4;
       if (typeof s.fearGreed !== 'number' || isNaN(s.fearGreed)) s.fearGreed = 50;
       s.fearGreed = Math.min(100, Math.max(0, Math.round(s.fearGreed)));
+      if (typeof s.cryptoFearGreed !== 'number' || isNaN(s.cryptoFearGreed)) s.cryptoFearGreed = 50;
+      s.cryptoFearGreed = Math.min(100, Math.max(0, Math.round(s.cryptoFearGreed)));
       if (typeof s.sellReturnThreshold !== 'number' || isNaN(s.sellReturnThreshold) || s.sellReturnThreshold <= 0) s.sellReturnThreshold = 25;
       if (!s.extPrices || typeof s.extPrices !== 'object') s.extPrices = {};
       if (!s.regularPrices || typeof s.regularPrices !== 'object') s.regularPrices = {};
@@ -968,7 +992,7 @@
     }
 
     function loadState() {
-      var candidateKeys = ['quant_rebalancer_1111_v47', 'quant_rebalancer_1111_v46', 'quant_rebalancer_1111_v45', 'quant_rebalancer_1111_v44', 'quant_rebalancer_1111_v43'];
+      var candidateKeys = ['quant_rebalancer_1111_v48', 'quant_rebalancer_1111_v47', 'quant_rebalancer_1111_v46', 'quant_rebalancer_1111_v45', 'quant_rebalancer_1111_v44'];
       try {
         for (var k = 0; k < localStorage.length; k++) {
           var keyName = localStorage.key(k);
@@ -1432,7 +1456,13 @@
     }
 
     async function addCustomChartTicker(rawInput) {
-      var resolved = resolveTickerInput(rawInput), code = resolved.symbol;
+      var trimmed = String(rawInput || '').trim();
+      var resolved = resolveTickerInput(trimmed);
+      if (!resolved.matchedKnown && /[가-힣]/.test(trimmed)) {
+        var krMatch = await lookupKoreanStockCode(trimmed);
+        if (krMatch) resolved = krMatch;
+      }
+      var code = resolved.symbol;
       if (!code) { showToast('종목이름 또는 티커를 입력하세요'); return; }
       if (!Array.isArray(state.customChartSymbols)) state.customChartSymbols = [];
       if (!state.customChartNames) state.customChartNames = {};
@@ -1529,6 +1559,7 @@
         if (typeof data.fxRate === 'number' && data.fxRate > 0) state.fxRate = data.fxRate;
         if (typeof data.goldKrw1g === 'number' && data.goldKrw1g > 0) state.goldKrw1g = data.goldKrw1g;
         if (typeof data.fearGreed === 'number' && !isNaN(data.fearGreed)) state.fearGreed = Math.min(100, Math.max(0, Math.round(data.fearGreed)));
+        if (typeof data.cryptoFearGreed === 'number' && !isNaN(data.cryptoFearGreed)) state.cryptoFearGreed = Math.min(100, Math.max(0, Math.round(data.cryptoFearGreed)));
         if (data.priceSources) {
           state.priceSources = Object.assign({}, state.priceSources || {}, data.priceSources);
           if (data.priceSources.GOLD) state.goldSource = data.priceSources.GOLD;
@@ -2174,10 +2205,15 @@
 
     function renderFearGreedVisual() {
       var fng = Math.min(100, Math.max(0, Math.round(Number(state.fearGreed) || 50)));
-      var scoreEl = document.getElementById('fngBigScore'), pillEl = document.getElementById('fngStatePill'), markerEl = document.getElementById('fngMarker'), guideEl = document.getElementById('fngGuideText'), sellInp = document.getElementById('sellReturnThreshold');
+      var cfng = Math.min(100, Math.max(0, Math.round(Number(state.cryptoFearGreed) || 50)));
+      var scoreEl = document.getElementById('fngBigScore'), pillEl = document.getElementById('fngStatePill'), markerEl = document.getElementById('fngMarker'), guideEl = document.getElementById('fngGuideText'), sellInp = document.getElementById('sellReturnThreshold'), cryptoEl = document.getElementById('cryptoFngText');
       if (scoreEl) { scoreEl.textContent = fng + '점'; scoreEl.style.color = fng <= 35 ? '#047857' : (fng >= 65 ? '#b91c1c' : '#0f172a'); }
       if (pillEl) { pillEl.className = 'fng-state-pill' + (fng <= 35 ? ' is-fear' : (fng >= 65 ? ' is-greed' : '')); pillEl.textContent = getFearGreedStateLabel(fng); }
       if (markerEl) markerEl.style.left = fng + '%';
+      if (cryptoEl) {
+        cryptoEl.textContent = getFearGreedLabel(cfng);
+        cryptoEl.style.color = cfng <= 35 ? '#047857' : (cfng >= 65 ? '#b91c1c' : '#0f172a');
+      }
       if (guideEl) guideEl.textContent = fng <= 30 ? '공포 구간 · 역발상 매수 가산점 적용' : (fng >= 70 ? '탐욕 구간 · 과열 경계 및 차익실현 주의' : '중립 구간 · 비중·지표 기준 적용');
       if (sellInp && document.activeElement !== sellInp) sellInp.value = state.sellReturnThreshold || 25;
     }
@@ -2299,6 +2335,12 @@
       var rawFreq = document.getElementById('newTickerDivFreq').value;
 
       var resolved = resolveTickerInput(rawCodeInput);
+      if (!resolved.matchedKnown && /[가-힣]/.test(rawCodeInput)) {
+        if (addBtn) { addBtn.disabled = true; addBtn.textContent = '종목명 검색 중...'; }
+        var krMatch = await lookupKoreanStockCode(rawCodeInput);
+        if (krMatch) resolved = krMatch;
+      }
+
       var rawCode = resolved.symbol;
 
       if (addBtn) { addBtn.disabled = true; addBtn.textContent = '종목 인식 확인 중...'; }
@@ -2872,7 +2914,7 @@
       var lastP = proj.points[proj.points.length - 1];
 
       var lines = ['[Portfolio 현황 · 평가 ' + formatKRW(res.grandTotal) + ' / 원금 ' + formatKRW(res.totalPrincipalKRW) + ' (' + pnlSign + res.totalReturnPct.toFixed(2) + '%)]'];
-      lines.push('[미국증시 공포·탐욕지수] ' + getFearGreedLabel(state.fearGreed));
+      lines.push('[미국증시 공포·탐욕] ' + getFearGreedLabel(state.fearGreed) + ' · [코인 공탐] ' + getFearGreedLabel(state.cryptoFearGreed));
       lines.push('[' + divInfo.curMonth + '월 예상 배당금] 세후 ' + formatKRW(divInfo.thisMonthNetKRW) + ' · 세전 ' + formatKRW(divInfo.thisMonthGrossKRW));
       lines.push('[' + cgtInfo.year + '년 예상 양도세(일반계좌 해외)] ' + formatKRW(cgtInfo.estimatedTaxKRW));
       lines.push('');
