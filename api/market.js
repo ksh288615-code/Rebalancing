@@ -18,8 +18,6 @@ export default async function handler(req, res) {
       .map((s) => s.trim().toUpperCase())
       .filter(Boolean);
 
-    const includeExtended = req.query.extended === '1';
-
     const EXTRA_ALIAS_MAP = {
       SP500: '^GSPC',
       NASDAQ: '^IXIC',
@@ -139,7 +137,6 @@ export default async function handler(req, res) {
           ? rawBars[rawBars.length - 1].c
           : null;
 
-      // 프리마켓·애프터마켓 가격 추출 (장외 세션 우선)
       let extPrice = null;
       if (typeof meta.postMarketPrice === 'number' && meta.postMarketPrice > 0) {
         extPrice = meta.postMarketPrice;
@@ -217,6 +214,7 @@ export default async function handler(req, res) {
       gldUsd && fxRate ? Math.round((gldUsd * fxRate) / 31.1034768) : null;
 
     const prices = {};
+    const regularPrices = {};
     const prePostPrices = {};
     const priceSources = {};
     const charts = {};
@@ -228,14 +226,27 @@ export default async function handler(req, res) {
       if (sym === 'GOLD' || sym === 'KRX_GOLD') {
         if (goldKrw1g) {
           prices[sym] = goldKrw1g;
+          regularPrices[sym] = goldKrw1g;
           priceSources[sym] = 'GLD환산(1g)';
         }
       } else if (item.regularPrice) {
-        prices[sym] = item.regularPrice;
-        priceSources[sym] = item.extPrice && includeExtended ? '장외반영' : '실시간';
+        regularPrices[sym] = item.regularPrice;
+        const hasExt =
+          typeof item.extPrice === 'number' &&
+          item.extPrice > 0 &&
+          !/^\d{6}$/.test(sym);
+
+        prices[sym] = hasExt ? item.extPrice : item.regularPrice;
+        priceSources[sym] = hasExt ? '장외' : '본장';
       }
 
-      if (item.extPrice && sym !== 'GOLD' && sym !== 'KRX_GOLD' && !/^\d{6}$/.test(sym)) {
+      if (
+        typeof item.extPrice === 'number' &&
+        item.extPrice > 0 &&
+        sym !== 'GOLD' &&
+        sym !== 'KRX_GOLD' &&
+        !/^\d{6}$/.test(sym)
+      ) {
         prePostPrices[sym] = item.extPrice;
       }
 
@@ -265,6 +276,7 @@ export default async function handler(req, res) {
       goldKrw1g,
       fearGreed,
       prices,
+      regularPrices,
       prePostPrices,
       priceSources,
       indicators,
