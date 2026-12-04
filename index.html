@@ -1277,11 +1277,11 @@
       <div class="panel-header">
         <h2 class="panel-title">새 종목 추가</h2>
       </div>
-      <p class="panel-desc">종목이름(예: 삼성전자, 슈왑배당, 나스닥100, 엔비디아) 또는 티커·6자리 코드를 입력하면 자동으로 조회합니다.</p>
+      <p class="panel-desc">종목이름(예: 삼성전자, 슈왑배당, 나스닥100), 티커, 금현물 계좌용 <b>GOLD</b>(g 단위)를 입력하면 자동으로 조회합니다.</p>
       <div class="field-grid-2">
         <div class="field-group">
-          <label>종목이름 또는 티커/코드</label>
-          <input type="text" id="newTickerCode" class="field-input" placeholder="삼성전자, GPIQ, SCHD" />
+          <label>종목이름 / 티커 / GOLD(g)</label>
+          <input type="text" id="newTickerCode" class="field-input" placeholder="GOLD, 삼성전자, GPIQ" />
         </div>
         <div class="field-group">
           <label>표시명 (선택 · 자동입력)</label>
@@ -1305,7 +1305,7 @@
       </div>
       <div class="field-grid-2">
         <div class="field-group">
-          <label>보유 수량</label>
+          <label>보유 수량 (주 / g)</label>
           <input type="number" id="newTickerQty" class="field-input" placeholder="0" step="any" min="0" />
         </div>
         <div class="field-group">
@@ -1399,7 +1399,7 @@
       }).catch(function() {});
     }
 
-    var STORAGE_KEY = 'quant_rebalancer_1111_v35';
+    var STORAGE_KEY = 'quant_rebalancer_1111_v36';
     var OVERWEIGHT_TRIM_PCT = 30.0;
     var CGT_BASIC_DEDUCTION_KRW = 2500000;
     var CGT_TAX_RATE = 0.22;
@@ -1424,8 +1424,9 @@
       'SK하이닉스': { symbol: '000660', name: 'SK하이닉스' },
       '하이닉스': { symbol: '000660', name: 'SK하이닉스' },
       '삼성전기': { symbol: '009150', name: '삼성전기' },
-      '금현물': { symbol: '411060', name: 'ACE KRX금현물' },
-      'KRX금현물': { symbol: '411060', name: 'ACE KRX금현물' },
+      '금현물': { symbol: 'GOLD', name: 'KRX 금현물 (1g)' },
+      'KRX금현물': { symbol: 'GOLD', name: 'KRX 금현물 (1g)' },
+      '금ETF': { symbol: '411060', name: 'ACE KRX금현물' },
       '슈왑배당': { symbol: 'SCHD', name: '슈왑 미국배당다우존스' },
       '슈왑': { symbol: 'SCHD', name: '슈왑 미국배당다우존스' },
       'SOL배당': { symbol: '452360', name: 'SOL 미국배당다우존스' },
@@ -1450,6 +1451,8 @@
     };
 
     var KNOWN_NAME_MAP = {
+      'GOLD': 'KRX 금현물 (1g)',
+      'KRX_GOLD': 'KRX 금현물 (1g)',
       'GPIQ': '골드만삭스 나스닥100 커버드콜',
       'GPIX': '골드만삭스 S&P500 커버드콜',
       'JEPI': 'JPMorgan 에퀴티 프리미엄 인컴',
@@ -1497,11 +1500,35 @@
       'VOO': { yieldPct: 1.3, freq: 'quarterly' },
       '411060': { yieldPct: 0.0, freq: 'none' },
       'GOLD': { yieldPct: 0.0, freq: 'none' },
+      'KRX_GOLD': { yieldPct: 0.0, freq: 'none' },
       'GLD': { yieldPct: 0.0, freq: 'none' },
       'IAU': { yieldPct: 0.0, freq: 'none' },
       '005930': { yieldPct: 2.1, freq: 'quarterly' },
       '000660': { yieldPct: 0.8, freq: 'quarterly' }
     };
+
+    function isPhysicalGoldSymbol(sym) {
+      var u = String(sym || '').toUpperCase().trim();
+      return u === 'GOLD' || u === 'KRX_GOLD';
+    }
+
+    function computeKrwGoldPerGram(gldUsd, fxRate) {
+      if (!gldUsd || gldUsd <= 0 || !fxRate || fxRate <= 0) return null;
+      return Math.round((gldUsd * fxRate) / 31.1034768);
+    }
+
+    function getLiveGoldKrw1g() {
+      if (typeof state.goldKrw1g === 'number' && state.goldKrw1g > 0) {
+        return Math.round(state.goldKrw1g);
+      }
+      var gldBars = state.charts && state.charts.GOLD;
+      if (Array.isArray(gldBars) && gldBars.length) {
+        var lastGld = gldBars[gldBars.length - 1].c;
+        var calc = computeKrwGoldPerGram(lastGld, Number(state.fxRate) || 1327.73);
+        if (calc) return calc;
+      }
+      return null;
+    }
 
     function resolveTickerInput(rawInput) {
       var trimmed = String(rawInput || '').trim();
@@ -1644,6 +1671,9 @@
         if (!h) return;
         var exists = s.buckets.some(function(b) { return b && b.key === h.bucket; });
         if (!exists) h.bucket = fallbackKey;
+        if (isPhysicalGoldSymbol(h.symbol || h.id)) {
+          h.currency = 'KRW';
+        }
         if (!h.account) {
           h.account = h.currency === 'USD' ? '일반계좌' : '중개형 ISA';
         }
@@ -1666,6 +1696,7 @@
 
     function loadState() {
       var candidateKeys = [
+        'quant_rebalancer_1111_v36',
         'quant_rebalancer_1111_v35',
         'quant_rebalancer_1111_v34',
         'quant_rebalancer_1111_v33',
@@ -1720,7 +1751,7 @@
           if (!Array.isArray(bestParsed.dailyHistory)) bestParsed.dailyHistory = [];
           bestParsed.holdings.forEach(function(h) {
             if (!h.symbol) {
-              if (h.id === 'GOLD') h.symbol = '411060';
+              if (h.id === 'GOLD') h.symbol = 'GOLD';
               else if (h.id === 'SOL_SCHD') h.symbol = '452360';
               else if (h.id === 'TIGER_CC') h.symbol = '441680';
               else h.symbol = h.id;
@@ -1814,6 +1845,9 @@
       var resolved = resolveTickerInput(rawCode);
       var code = resolved.symbol;
       if (!code) return null;
+      if (isPhysicalGoldSymbol(code)) {
+        return await fetchSingleYahooBars('GLD');
+      }
       if (/^\d{6}$/.test(code)) {
         var ksBars = await fetchSingleYahooBars(code + '.KS');
         if (ksBars && ksBars.length >= 2) return ksBars;
@@ -1830,15 +1864,16 @@
         { key: 'SOX', query: '^SOX' },
         { key: 'KOSPI_NIGHT', query: 'EWY' },
         { key: 'BTC', query: 'BTC-USD' },
-        { key: 'ETH', query: 'ETH-USD' }
+        { key: 'ETH', query: 'ETH-USD' },
+        { key: 'GOLD', query: 'GLD' }
       ];
 
       (state.customChartSymbols || []).forEach(function(sym) {
-        extraMap.push({ key: 'CUSTOM_' + sym, query: sym });
+        extraMap.push({ key: 'CUSTOM_' + sym, query: isPhysicalGoldSymbol(sym) ? 'GLD' : sym });
       });
       (state.holdings || []).forEach(function(h) {
         var sym = String(h.symbol || h.id || '').trim().toUpperCase();
-        if (sym && sym !== 'GOLD') {
+        if (sym && !isPhysicalGoldSymbol(sym)) {
           extraMap.push({ key: 'CUSTOM_' + sym, query: sym });
         }
       });
@@ -1855,9 +1890,23 @@
           }
         } catch (e) {}
       }
+
+      var derivedGold = getLiveGoldKrw1g();
+      if (derivedGold) {
+        state.goldKrw1g = derivedGold;
+        state.goldSource = 'GLD환산(1g)';
+        state.holdings.forEach(function(h) {
+          if (isPhysicalGoldSymbol(h.symbol || h.id)) {
+            h.price = derivedGold;
+            if (!h.avgBuyPrice || h.avgBuyPrice <= 0) h.avgBuyPrice = derivedGold;
+          }
+        });
+        updated = true;
+      }
+
       if (updated) {
         saveState();
-        renderCharts();
+        renderAll();
       }
     }
 
@@ -2039,7 +2088,7 @@
       if (statusEl) statusEl.textContent = '시세·환율·일봉 차트 동기화 중...';
 
       var symbols = state.holdings.map(function(h) { return h.symbol || h.id; }).filter(Boolean);
-      var extraAll = ['SP500', 'NQ', 'SOX', 'KOSPI_NIGHT', 'BTC', 'ETH'].concat(state.customChartSymbols || []);
+      var extraAll = ['SP500', 'NQ', 'SOX', 'KOSPI_NIGHT', 'BTC', 'ETH', 'GOLD'].concat(state.customChartSymbols || []);
       var queryStr = encodeURIComponent(symbols.join(','));
       var extraStr = encodeURIComponent(Array.from(new Set(extraAll)).join(','));
 
@@ -2071,10 +2120,24 @@
           });
         }
 
+        var derivedGold = getLiveGoldKrw1g();
+        if (derivedGold) {
+          state.goldKrw1g = derivedGold;
+          state.goldSource = 'GLD환산(1g)';
+          state.priceSources.GOLD = 'GLD환산(1g)';
+        }
+
         if (data.prices) {
           state.holdings.forEach(function(h) {
             var sym = h.symbol || h.id;
-            var liveP = (h.id === 'GOLD' && data.prices.GOLD) ? data.prices.GOLD : (data.prices[sym] || data.prices[h.id]);
+            if (isPhysicalGoldSymbol(sym)) {
+              if (derivedGold && derivedGold > 0) {
+                h.price = derivedGold;
+                if (!h.avgBuyPrice || h.avgBuyPrice <= 0) h.avgBuyPrice = derivedGold;
+              }
+              return;
+            }
+            var liveP = data.prices[sym] || data.prices[h.id];
             if (typeof liveP === 'number' && liveP > 0) {
               h.price = liveP;
               if (!h.avgBuyPrice || h.avgBuyPrice <= 0) h.avgBuyPrice = liveP;
@@ -2600,7 +2663,8 @@
         var unitKRW = h.currency === 'USD' ? Number(h.price) * fx : Number(h.price);
         if (!unitKRW || unitKRW <= 0) return '';
         var approxQty = allocKRW / unitKRW;
-        var fmtQty = approxQty >= 10 ? Math.floor(approxQty) + '주' : approxQty.toFixed(1) + '주';
+        var unitLabel = isPhysicalGoldSymbol(h.symbol || h.id) ? 'g' : '주';
+        var fmtQty = approxQty >= 10 ? Math.floor(approxQty) + unitLabel : approxQty.toFixed(1) + unitLabel;
         return h.name + ' 약 ' + fmtQty;
       }).filter(Boolean);
 
@@ -2713,7 +2777,8 @@
       }
       var currentVal = sel.value;
       sel.innerHTML = state.holdings.map(function(h) {
-        return '<option value="' + h.id + '">' + h.name + ' · ' + (h.account || '일반계좌') + ' (' + h.qty + '주)</option>';
+        var uLbl = isPhysicalGoldSymbol(h.symbol || h.id) ? 'g' : '주';
+        return '<option value="' + h.id + '">' + h.name + ' · ' + (h.account || '일반계좌') + ' (' + h.qty + uLbl + ')</option>';
       }).join('');
       if (currentVal && state.holdings.some(function(h) { return h.id === currentVal; })) {
         sel.value = currentVal;
@@ -2753,10 +2818,12 @@
 
       var resolved = resolveTickerInput(rawCodeInput);
       var rawCode = resolved.symbol;
-      var isKorean = /^\d{6}$/.test(rawCode);
+      var isGold1g = isPhysicalGoldSymbol(rawCode);
+      var isKorean = isGold1g || /^\d{6}$/.test(rawCode);
       var resolvedName = rawName || resolved.name || rawCode;
 
-      var defaultPrice = isKorean ? 10000 : 100;
+      var liveGoldPrice = getLiveGoldKrw1g();
+      var defaultPrice = isGold1g ? (liveGoldPrice || 155000) : (isKorean ? 10000 : 100);
       var initialAvgCost = (!isNaN(rawAvgCost) && rawAvgCost > 0) ? rawAvgCost : defaultPrice;
 
       var guessed = guessDividendInfo(rawCode, resolvedName, bucket);
@@ -2932,7 +2999,7 @@
     function promptAdjustAvgCost(id) {
       var h = state.holdings.find(function(x) { return x.id === id; });
       if (!h) return;
-      var unit = h.currency === 'USD' ? 'USD($)' : 'KRW(원)';
+      var unit = h.currency === 'USD' ? 'USD($)' : (isPhysicalGoldSymbol(h.symbol || h.id) ? 'KRW(1g당 원)' : 'KRW(원)');
       var cur = Number(h.avgBuyPrice) || Number(h.price) || 0;
       var input = prompt(h.name + ' 초기 평단가(' + unit + ')를 보정하시겠습니까?\n(현재 평단: ' + cur + ')', String(cur));
       if (input === null) return;
@@ -3387,7 +3454,7 @@
         var seenHeld = {};
         (state.holdings || []).forEach(function(h) {
           var sym = String(h.symbol || h.id || '').trim().toUpperCase();
-          if (sym && sym !== 'GOLD' && !seenHeld[sym]) {
+          if (sym && !isPhysicalGoldSymbol(sym) && !seenHeld[sym]) {
             seenHeld[sym] = true;
             heldSyms.push({ sym: sym, name: h.name || sym });
           }
@@ -3411,7 +3478,8 @@
       ];
 
       var customSpecs = (state.customChartSymbols || []).map(function(sym) {
-        var isKr = /^\d{6}$/.test(sym);
+        var isGold1g = isPhysicalGoldSymbol(sym);
+        var isKr = isGold1g || /^\d{6}$/.test(sym);
         var matchedHolding = (state.holdings || []).find(function(h) {
           return String(h.symbol || h.id || '').toUpperCase() === sym;
         });
@@ -3420,11 +3488,11 @@
         var labelName = baseTitle ? baseTitle + ' (' + sym + ')' : sym;
         return {
           key: 'CUSTOM_' + sym,
-          fallbackKey: sym,
+          fallbackKey: isGold1g ? 'GOLD' : sym,
           group: 'CUSTOM',
           title: labelName,
           unit: isKr ? '원' : '$',
-          liveOverride: null,
+          liveOverride: isGold1g ? getLiveGoldKrw1g() : null,
           removable: true,
           customCode: sym
         };
@@ -3472,8 +3540,7 @@
       var goldDisp = document.getElementById('goldRateDisplay');
       if (goldLbl) goldLbl.textContent = (state.goldSource || 'KRX 금(1g)');
       if (goldDisp) {
-        var goldH = state.holdings.find(function(x) { return x.id === 'GOLD'; });
-        var displayGold = state.goldKrw1g || (goldH && goldH.price > 0 ? goldH.price : null);
+        var displayGold = getLiveGoldKrw1g();
         goldDisp.textContent = displayGold ? Math.round(displayGold).toLocaleString('ko-KR') + '원' : '수동입력';
       }
 
@@ -3620,7 +3687,9 @@
           var valKRW = h.qty * h.price * mult;
           var pct = grandTotal > 0 ? (valKRW / grandTotal) * 100 : 0;
           var sym = h.symbol || h.id;
-          var src = state.priceSources && (state.priceSources[h.id] || state.priceSources[sym]);
+          var isGold1g = isPhysicalGoldSymbol(sym);
+          var unitLabel = isGold1g ? 'g' : '주';
+          var src = isGold1g ? 'GLD환산(1g)' : (state.priceSources && (state.priceSources[h.id] || state.priceSources[sym]));
           var freq = h.divFreq || 'quarterly';
           var acct = h.account || '일반계좌';
           var avgCost = Number(h.avgBuyPrice) > 0 ? Number(h.avgBuyPrice) : Number(h.price);
@@ -3640,7 +3709,7 @@
               '<div class="h-top">' +
                 '<div>' +
                   '<div class="h-title">' + h.name + '<span class="acct-tag">' + acct + '</span>' + (src ? '<span class="src-tag">' + src + '</span>' : '') + '</div>' +
-                  '<div class="h-sub">' + h.bucket + ' · ' + sym + ' · 비중 ' + pct.toFixed(2) + '%</div>' +
+                  '<div class="h-sub">' + h.bucket + ' · ' + sym + ' (' + h.qty + unitLabel + ') · 비중 ' + pct.toFixed(2) + '%</div>' +
                 '</div>' +
                 '<div class="h-amount">' +
                   '<div>' + formatKRW(valKRW) + '</div>' +
@@ -3659,7 +3728,7 @@
                     '<option value="일반계좌"' + (acct === '일반계좌' ? ' selected' : '') + '>일반계좌</option>' +
                     '<option value="기타"' + (acct === '기타' ? ' selected' : '') + '>기타</option>' +
                   '</select>' +
-                  '<span>수량 <input type="number" class="hold-input inline-inp" data-id="' + h.id + '" data-field="qty" value="' + h.qty + '" step="any" style="width:52px;" /></span>' +
+                  '<span>수량(' + unitLabel + ') <input type="number" class="hold-input inline-inp" data-id="' + h.id + '" data-field="qty" value="' + h.qty + '" step="any" style="width:52px;" /></span>' +
                   '<span>배당% <input type="number" class="hold-input inline-inp" data-id="' + h.id + '" data-field="divYield" value="' + (h.divYield || 0) + '" step="0.1" min="0" max="100" style="width:44px;" /></span>' +
                   '<select class="hold-input inline-inp" data-id="' + h.id + '" data-field="divFreq">' +
                     '<option value="monthly"' + (freq === 'monthly' ? ' selected' : '') + '>월배당</option>' +
