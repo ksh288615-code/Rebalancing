@@ -476,7 +476,7 @@
       gap: 8px;
       margin-bottom: 8px;
     }
-    .ind-readonly {
+    .ctrl-box {
       display: flex;
       justify-content: space-between;
       align-items: center;
@@ -487,7 +487,7 @@
       color: var(--muted);
       gap: 4px;
     }
-    .ind-readonly strong {
+    .ctrl-box strong {
       font-size: 0.75rem;
       font-weight: 700;
       color: var(--text);
@@ -803,6 +803,16 @@
       font-weight: 700;
       color: var(--text);
     }
+    .locked-tag {
+      display: inline-block;
+      background: var(--surface);
+      color: var(--subtext);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 3px 7px;
+      font-size: 0.71rem;
+      font-weight: 700;
+    }
     .src-tag {
       display: inline-block;
       background: var(--positive-soft);
@@ -1045,7 +1055,7 @@
         <h2 class="panel-title" id="divCardTitle">이번 달 예상 배당금</h2>
         <span id="divYieldBadge" style="font-size:0.74rem; font-weight:700; color:#047857;">연배당률 0.00%</span>
       </div>
-      <p class="panel-desc">종목별 연 배당률·지급 주기와 계좌 세율(중개형 ISA·연금저축 0%, 일반계좌 설정세율) 기준 추정치입니다.</p>
+      <p class="panel-desc">합산 금액·연배당률은 자동 계산되며, 종목별 예상 배당률(%)과 배당주기는 아래 보유 종목 상세에서 조정할 수 있습니다.</p>
       <div id="dividendDetailBox"></div>
     </div>
 
@@ -1142,7 +1152,7 @@
       <div class="panel-header">
         <h2 class="panel-title">보유 종목 상세</h2>
       </div>
-      <p class="panel-desc">계좌별로 모아보거나 수량·단가·평단가(수익률·양도세 기준)·배당 정보를 직접 수정할 수 있습니다.</p>
+      <p class="panel-desc">평가금액·비중·수익률은 자동 계산되어 잠겨 있으며, 계좌·수량·평단가·예상 배당률·배당주기를 수정할 수 있습니다.</p>
       <div class="filter-strip" id="accountFilterStrip">
         <button type="button" class="filter-chip active" data-acct="ALL">전체</button>
         <button type="button" class="filter-chip" data-acct="중개형 ISA">중개형 ISA</button>
@@ -1182,10 +1192,10 @@
         <button type="button" class="filter-chip active" data-cgroup="ALL">전체</button>
         <button type="button" class="filter-chip" data-cgroup="INDEX">지수·선물</button>
         <button type="button" class="filter-chip" data-cgroup="MACRO">코인·원자재·환율</button>
-        <button type="button" class="filter-chip" data-cgroup="CUSTOM">관심·보유종목</button>
+        <button type="button" class="filter-chip" data-cgroup="CUSTOM">추가·보유종목</button>
       </div>
       <div style="display:flex; gap:8px; align-items:center; margin-bottom:8px;">
-        <input type="text" id="customChartInput" class="field-input" style="padding:8px 10px; font-size:0.8rem;" placeholder="원하는 티커 또는 6자리 코드 (예: QLD, 009150)" />
+        <input type="text" id="customChartInput" class="field-input" style="padding:8px 10px; font-size:0.8rem;" placeholder="추가할 티커 또는 6자리 코드 (예: QLD, 009150)" />
         <button type="button" class="btn-sync" id="btnAddCustomChart" style="padding:8px 12px;">차트 추가</button>
       </div>
       <div id="holdingsChartQuickBar" class="filter-strip" style="margin-bottom:0;"></div>
@@ -1204,7 +1214,7 @@
       }).catch(function() {});
     }
 
-    var STORAGE_KEY = 'quant_rebalancer_1111_v27';
+    var STORAGE_KEY = 'quant_rebalancer_1111_v28';
     var OVERWEIGHT_TRIM_PCT = 30.0;
     var CGT_BASIC_DEDUCTION_KRW = 2500000;
     var CGT_TAX_RATE = 0.22;
@@ -1378,6 +1388,7 @@
 
     function loadState() {
       var candidateKeys = [
+        'quant_rebalancer_1111_v28',
         'quant_rebalancer_1111_v27',
         'quant_rebalancer_1111_v26',
         'quant_rebalancer_1111_v25',
@@ -2484,7 +2495,7 @@
         if (val === 'none') h.divYield = 0;
       } else if (field === 'account') {
         h.account = val;
-      } else {
+      } else if (field === 'qty' || field === 'avgBuyPrice' || field === 'divYield') {
         var num = parseFloat(val);
         if (isNaN(num) || num < 0) return;
         h[field] = num;
@@ -2697,13 +2708,9 @@
             heldSyms.push({ sym: sym, name: h.name || sym });
           }
         });
-        if (heldSyms.length) {
-          quickBar.innerHTML = heldSyms.map(function(item) {
-            return '<button type="button" class="quick-pick-btn" data-quickchart="' + item.sym + '">+ 보유: ' + item.name + '</button>';
-          }).join('');
-        } else {
-          quickBar.innerHTML = '';
-        }
+        quickBar.innerHTML = heldSyms.map(function(item) {
+          return '<button type="button" class="quick-pick-btn" data-quickchart="' + item.sym + '">+ 보유: ' + item.name + '</button>';
+        }).join('');
       }
 
       var specs = [
@@ -2727,7 +2734,6 @@
         var labelName = matchedHolding && matchedHolding.name !== sym ? matchedHolding.name + ' (' + sym + ')' : sym;
         specs.push({
           key: 'CUSTOM_' + sym,
-          dataKey: 'CUSTOM_' + sym,
           fallbackKey: sym,
           group: 'CUSTOM',
           title: labelName,
@@ -2743,7 +2749,7 @@
       });
 
       if (!filteredSpecs.length) {
-        container.innerHTML = '<div class="empty-state">등록된 관심종목 차트가 없습니다. 위 입력창에 티커나 6자리 코드를 입력해 추가해 보세요.</div>';
+        container.innerHTML = '<div class="empty-state">등록된 추가·보유종목 차트가 없습니다. 위 입력창에 티커나 6자리 코드를 입력해 추가해 보세요.</div>';
         return;
       }
 
@@ -2891,8 +2897,8 @@
               '<span>목표 ' + p.targetPct.toFixed(1) + '% 대비 <b>' + (p.gapPct > 0 ? '-' + p.gapPct.toFixed(1) + '%' : '+' + Math.abs(p.gapPct).toFixed(1) + '%') + '</b></span>' +
             '</div>' +
             '<div class="p-indicators">' +
-              '<div class="ind-readonly"><span>RSI(14)</span><strong>' + p.rsi + '</strong></div>' +
-              '<div class="ind-readonly"><span>볼린저</span><strong>' + bbLabel + '</strong></div>' +
+              '<div class="ctrl-box"><span>RSI(14)</span><strong>' + p.rsi + '</strong></div>' +
+              '<div class="ctrl-box"><span>볼린저</span><strong>' + bbLabel + '</strong></div>' +
             '</div>' +
             '<div class="p-rec">' + recText + '</div>' +
           '</div>'
@@ -2965,6 +2971,7 @@
           var itemRetPct = costKRW > 0 ? (itemPnlKRW / costKRW) * 100 : 0;
           var pnlClass = itemPnlKRW > 0 ? 'pnl-up' : (itemPnlKRW < 0 ? 'pnl-dn' : 'pnl-flat');
           var pnlSign = itemPnlKRW > 0 ? '+' : '';
+          var priceTxt = h.currency === 'USD' ? '$' + Number(h.price).toFixed(2) : Math.round(h.price).toLocaleString('ko-KR') + '원';
 
           return (
             '<div class="holding-card">' +
@@ -2981,6 +2988,7 @@
               '</div>' +
               '<div class="h-bottom">' +
                 '<div class="h-controls">' +
+                  '<span class="locked-tag">현재가 ' + priceTxt + '</span>' +
                   '<select class="hold-input inline-inp" data-id="' + h.id + '" data-field="account">' +
                     '<option value="중개형 ISA"' + (acct === '중개형 ISA' ? ' selected' : '') + '>중개형 ISA</option>' +
                     '<option value="연금저축"' + (acct === '연금저축' ? ' selected' : '') + '>연금저축</option>' +
@@ -2988,7 +2996,6 @@
                     '<option value="기타"' + (acct === '기타' ? ' selected' : '') + '>기타</option>' +
                   '</select>' +
                   '<span>수량 <input type="number" class="hold-input inline-inp" data-id="' + h.id + '" data-field="qty" value="' + h.qty + '" step="any" style="width:52px;" /></span>' +
-                  '<span>현재가 <input type="number" class="hold-input inline-inp" data-id="' + h.id + '" data-field="price" value="' + h.price + '" step="any" style="width:66px;" /></span>' +
                   '<span>평단가 <input type="number" class="hold-input inline-inp" data-id="' + h.id + '" data-field="avgBuyPrice" value="' + avgCost + '" step="any" style="width:66px;" /></span>' +
                   '<span>배당% <input type="number" class="hold-input inline-inp" data-id="' + h.id + '" data-field="divYield" value="' + (h.divYield || 0) + '" step="0.1" min="0" max="100" style="width:44px;" /></span>' +
                   '<select class="hold-input inline-inp" data-id="' + h.id + '" data-field="divFreq">' +
