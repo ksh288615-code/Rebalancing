@@ -57,11 +57,12 @@ function normalizeToYahooSymbol(rawCode) {
   return code;
 }
 
-async function fetchChartSeries(yahooSymbol) {
+async function fetchChartSeries(yahooSymbol, rangeStr) {
   var controller = new AbortController();
   var timer = setTimeout(function () { controller.abort(); }, 6000);
   try {
-    var url = 'https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(yahooSymbol) + '?interval=1d&range=3mo';
+    var r = rangeStr || '3mo';
+    var url = 'https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(yahooSymbol) + '?interval=1d&range=' + encodeURIComponent(r);
     var res = await fetch(url, { cache: 'no-store', signal: controller.signal });
     clearTimeout(timer);
     if (!res.ok) return null;
@@ -92,14 +93,15 @@ async function fetchChartSeries(yahooSymbol) {
       b.rsi = rsis[idx];
     });
     var lastRsi = null;
-    for (var r = rsis.length - 1; r >= 0; r--) {
-      if (typeof rsis[r] === 'number' && !isNaN(rsis[r])) {
-        lastRsi = Math.round(rsis[r]);
+    for (var rIdx = rsis.length - 1; rIdx >= 0; rIdx--) {
+      if (typeof rsis[rIdx] === 'number' && !isNaN(rsis[rIdx])) {
+        lastRsi = Math.round(rsis[rIdx]);
         break;
       }
     }
     return {
       bars: bars.slice(-45),
+      allCloses: closes,
       lastClose: bars[bars.length - 1].c,
       rsi: lastRsi != null ? lastRsi : 50,
       bb: classifyBollinger(closes)
@@ -110,28 +112,60 @@ async function fetchChartSeries(yahooSymbol) {
   }
 }
 
-async function fetchFearGreedScore() {
+function estimateUsStockFearGreedFromCloses(closes) {
+  if (!Array.isArray(closes) || closes.length < 20) return null;
+  var n = closes.length;
+  var maSlice = closes.slice(-Math.min(n, 125));
+  var ma = maSlice.reduce(function (s, v) { return s + v; }, 0) / maSlice.length;
+  var last = closes[n - 1];
+  var diffPct = ma > 0 ? ((last - ma) / ma) * 100 : 0;
+  var rsis = calcWilderRsiSeries(closes, 14);
+  var lastRsi = 50;
+  for (var i = rsis.length - 1; i >= 0; i--) {
+    if (typeof rsis[i] === 'number' && !isNaN(rsis[i])) {
+      lastRsi = rsis[i];
+      break;
+    }
+  }
+  var score = Math.round(50 + diffPct * 3.0 + (lastRsi - 50) * 0.6);
+  return Math.min(100, Math.max(0, score));
+}
+
+async function fetchUsStockFearGreed(sp500Closes) {
   var controller = new AbortController();
-  var timer = setTimeout(function () { controller.abort(); }, 4000);
+  var timer = setTimeout(function () { controller.abort(); }, 4500);
   try {
-    var res = await fetch('https://api.alternative.me/fng/?limit=1', {
+    var res = await fetch('https://production.dataviz.cnn.io/index/fearandgreed/graphdata', {
       cache: 'no-store',
-      signal: controller.signal
+      signal: controller.signal,
+      headers: {
+        'User-Agent': 'Mozilla/5.0'
+      }
     });
     clearTimeout(timer);
-    if (!res.ok) return null;
-    var json = await res.json();
-    var first = json && Array.isArray(json.data) ? json.data[0] : null;
-    var val = first ? parseInt(first.value, 10) : NaN;
-    if (isNaN(val)) return null;
-    return {
-      score: Math.min(100, Math.max(0, val)),
-      source: '크립토 F&G'
-    };
+    if (res.ok) {
+      var json = await res.json();
+      var fg = json && json.fear_and_greed;
+      var score = fg && typeof fg.score === 'number' ? Math.round(fg.score) : NaN;
+      if (!isNaN(score)) {
+        return {
+          score: Math.min(100, Math.max(0, score)),
+          source: 'CNN 미국증시 F&G'
+        };
+      }
+    }
   } catch (e) {
     clearTimeout(timer);
-    return null;
   }
+
+  var est = estimateUsStockFearGreedFromCloses(sp500Closes);
+  if (typeof est === 'number') {
+    return {
+      score: est,
+      source: 'S&P500 모멘텀 추정'
+    };
+  }
+  return null;
 }
 
 export default async function handler(req, res) {
@@ -141,15 +175,16 @@ export default async function handler(req, res) {
     var rawTickers = (urlObj.searchParams.get('tickers') || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean);
     var rawExtra = (urlObj.searchParams.get('extra') || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean);
 
-    var fxData = await fetchChartSeries('USDKRW=X');
+    var fxData = await fetchChartSeries('USDKRW=X', '3mo');
     var fxRate = (fxData && fxData.lastClose > 0) ? fxData.lastClose : 1327.73;
 
-    var gldData = await fetchChartSeries('GLD');
+    var gldData = await fetchChartSeries('GLD', '3mo');
     var goldKrw1g = (gldData && gldData.lastClose > 0)
       ? Math.round((gldData.lastClose * fxRate) / 31.1034768)
       : null;
 
-    var fng = await fetchFearGreedScore();
+    var sp500Long = await fetchChartSeries('^GSPC', '6mo');
+    var fng = await fetchUsStockFearGreed(sp500Long && sp500Long.allCloses ? sp500Long.allCloses : null);
 
     var charts = {};
     var prices = {};
@@ -157,6 +192,7 @@ export default async function handler(req, res) {
 
     if (fxData && fxData.bars) charts.FX = fxData.bars;
     if (gldData && gldData.bars) charts.GOLD = gldData.bars;
+    if (sp500Long && sp500Long.bars) charts.SP500 = sp500Long.bars;
     if (goldKrw1g) {
       prices.GOLD = goldKrw1g;
       prices.KRX_GOLD = goldKrw1g;
@@ -168,9 +204,10 @@ export default async function handler(req, res) {
     var uniqueExtra = Array.from(new Set(extraKeys.map(function (k) { return k.toUpperCase(); })));
 
     await Promise.all(uniqueExtra.map(async function (key) {
+      if (key === 'SP500' && charts.SP500) return;
       var ySym = normalizeToYahooSymbol(key);
       if (!ySym) return;
-      var series = await fetchChartSeries(ySym);
+      var series = await fetchChartSeries(ySym, '3mo');
       if (series && series.bars) {
         charts[key] = series.bars;
       }
@@ -181,9 +218,9 @@ export default async function handler(req, res) {
       if (t === 'GOLD' || t === 'KRX_GOLD') return;
       var ySym = normalizeToYahooSymbol(t);
       if (!ySym) return;
-      var series = await fetchChartSeries(ySym);
+      var series = await fetchChartSeries(ySym, '3mo');
       if (!series && /^\d{6}$/.test(t)) {
-        series = await fetchChartSeries(t + '.KQ');
+        series = await fetchChartSeries(t + '.KQ', '3mo');
       }
       if (series && series.lastClose > 0) {
         prices[t] = series.lastClose;
