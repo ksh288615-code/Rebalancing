@@ -729,7 +729,7 @@
       }).catch(function() {});
     }
 
-    var STORAGE_KEY = 'quant_rebalancer_1111_v51';
+    var STORAGE_KEY = 'quant_rebalancer_1111_v52';
     var OVERWEIGHT_TRIM_PCT = 30.0;
     var CGT_BASIC_DEDUCTION_KRW = 2500000;
     var CGT_TAX_RATE = 0.22;
@@ -1012,37 +1012,40 @@
       });
     }
 
-    function loadState() {
-      var candidateKeys = ['quant_rebalancer_1111_v51', 'quant_rebalancer_1111_v50', 'quant_rebalancer_1111_v48', 'quant_rebalancer_1111_v47', 'quant_rebalancer_1111_v46'];
+    function purgeLegacyRebalancerKeys(keepKey) {
       try {
-        for (var k = 0; k < localStorage.length; k++) {
-          var keyName = localStorage.key(k);
-          if (keyName && keyName.indexOf('quant_rebalancer') === 0 && candidateKeys.indexOf(keyName) === -1) candidateKeys.push(keyName);
-        }
-        var bestParsed = null;
-        for (var i = 0; i < candidateKeys.length; i++) {
-          var raw = localStorage.getItem(candidateKeys[i]);
-          if (!raw) continue;
-          var parsed = JSON.parse(raw);
-          if (!parsed || !Array.isArray(parsed.holdings)) continue;
-          if (!bestParsed) bestParsed = parsed;
-          if ((parsed.logs && parsed.logs.length > 0) || parsed.holdings.length > 0 || (parsed.dailyHistory && parsed.dailyHistory.length > 0)) {
-            bestParsed = parsed;
-            break;
+        var toRemove = [];
+        for (var i = 0; i < localStorage.length; i++) {
+          var k = localStorage.key(i);
+          if (k && k.indexOf('quant_rebalancer') === 0 && k !== keepKey) {
+            toRemove.push(k);
           }
         }
-        if (bestParsed) {
-          if (!bestParsed.priceSources) bestParsed.priceSources = {};
-          if (!bestParsed.charts) bestParsed.charts = {};
-          if (!Array.isArray(bestParsed.customChartSymbols)) bestParsed.customChartSymbols = [];
-          if (!bestParsed.customChartNames) bestParsed.customChartNames = {};
-          if (!Array.isArray(bestParsed.dailyHistory)) bestParsed.dailyHistory = [];
-          if (!Array.isArray(bestParsed.dcaRules)) bestParsed.dcaRules = [];
-          bestParsed.holdings.forEach(function(h) {
-            if (!h.symbol) h.symbol = h.id === 'GOLD' ? 'GOLD' : (h.id === 'SOL_SCHD' ? '452360' : (h.id === 'TIGER_CC' ? '441680' : h.id));
-          });
-          ensureBucketsAndIndicators(bestParsed);
-          return bestParsed;
+        for (var j = 0; j < toRemove.length; j++) {
+          localStorage.removeItem(toRemove[j]);
+        }
+      } catch (e) {}
+    }
+
+    function loadState() {
+      purgeLegacyRebalancerKeys(STORAGE_KEY);
+      try {
+        var raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          var parsed = JSON.parse(raw);
+          if (parsed && Array.isArray(parsed.holdings)) {
+            if (!parsed.priceSources) parsed.priceSources = {};
+            if (!parsed.charts) parsed.charts = {};
+            if (!Array.isArray(parsed.customChartSymbols)) parsed.customChartSymbols = [];
+            if (!parsed.customChartNames) parsed.customChartNames = {};
+            if (!Array.isArray(parsed.dailyHistory)) parsed.dailyHistory = [];
+            if (!Array.isArray(parsed.dcaRules)) parsed.dcaRules = [];
+            parsed.holdings.forEach(function(h) {
+              if (!h.symbol) h.symbol = h.id === 'GOLD' ? 'GOLD' : (h.id === 'SOL_SCHD' ? '452360' : (h.id === 'TIGER_CC' ? '441680' : h.id));
+            });
+            ensureBucketsAndIndicators(parsed);
+            return parsed;
+          }
         }
       } catch (e) {}
       var fresh = JSON.parse(JSON.stringify(DEFAULT_STATE));
