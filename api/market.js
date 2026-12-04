@@ -89,6 +89,38 @@ export default async function handler(req, res) {
       return 'mid';
     }
 
+    async function fetchLatestPrePostPrice5m(yahooSym) {
+      try {
+        const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
+          yahooSym
+        )}?interval=5m&range=1d&includePrePost=true`;
+        const response = await fetch(url, {
+          headers: { 'User-Agent': 'Mozilla/5.0' }
+        });
+        if (!response.ok) return null;
+        const json = await response.json();
+        const result = json?.chart?.result?.[0];
+        if (!result) return null;
+
+        const meta = result.meta || {};
+        if (typeof meta.postMarketPrice === 'number' && meta.postMarketPrice > 0) {
+          return Number(meta.postMarketPrice);
+        }
+        if (typeof meta.preMarketPrice === 'number' && meta.preMarketPrice > 0) {
+          return Number(meta.preMarketPrice);
+        }
+
+        const q = result.indicators?.quote?.[0] || {};
+        const closes = q.close || [];
+        for (let i = closes.length - 1; i >= 0; i--) {
+          if (typeof closes[i] === 'number' && closes[i] > 0) {
+            return Number(closes[i]);
+          }
+        }
+      } catch (e) {}
+      return null;
+    }
+
     async function fetchYahooQuoteAndBars(yahooSym, withPrePost = true) {
       const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
         yahooSym
@@ -142,6 +174,10 @@ export default async function handler(req, res) {
         extPrice = meta.postMarketPrice;
       } else if (typeof meta.preMarketPrice === 'number' && meta.preMarketPrice > 0) {
         extPrice = meta.preMarketPrice;
+      }
+
+      if (withPrePost && !extPrice) {
+        extPrice = await fetchLatestPrePostPrice5m(yahooSym);
       }
 
       return {
