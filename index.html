@@ -262,6 +262,22 @@
       color: #ffffff;
       border-color: var(--accent);
     }
+    .quick-pick-btn {
+      background: var(--card);
+      color: var(--subtext);
+      border: 1px solid var(--border-strong);
+      border-radius: 7px;
+      padding: 4px 8px;
+      font-size: 0.7rem;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .quick-pick-btn:hover {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: #93c5fd;
+    }
     .filter-summary-line {
       font-size: 0.73rem;
       color: var(--subtext);
@@ -1162,11 +1178,17 @@
   <!-- TAB 4: DAILY CHARTS -->
   <section id="panel-charts" class="tab-panel">
     <div class="panel-card" style="padding:12px 14px; margin-bottom:12px;">
-      <div class="filter-strip" id="chartGroupStrip" style="margin-bottom:0;">
-        <button type="button" class="filter-chip active" data-cgroup="ALL">전체 (10)</button>
-        <button type="button" class="filter-chip" data-cgroup="INDEX">지수·선물 (6)</button>
-        <button type="button" class="filter-chip" data-cgroup="MACRO">코인·원자재·환율 (4)</button>
+      <div class="filter-strip" id="chartGroupStrip" style="margin-bottom:8px;">
+        <button type="button" class="filter-chip active" data-cgroup="ALL">전체</button>
+        <button type="button" class="filter-chip" data-cgroup="INDEX">지수·선물</button>
+        <button type="button" class="filter-chip" data-cgroup="MACRO">코인·원자재·환율</button>
+        <button type="button" class="filter-chip" data-cgroup="CUSTOM">관심·보유종목</button>
       </div>
+      <div style="display:flex; gap:8px; align-items:center; margin-bottom:8px;">
+        <input type="text" id="customChartInput" class="field-input" style="padding:8px 10px; font-size:0.8rem;" placeholder="원하는 티커 또는 6자리 코드 (예: QLD, 009150)" />
+        <button type="button" class="btn-sync" id="btnAddCustomChart" style="padding:8px 12px;">차트 추가</button>
+      </div>
+      <div id="holdingsChartQuickBar" class="filter-strip" style="margin-bottom:0;"></div>
     </div>
     <div id="chartsContainer"></div>
   </section>
@@ -1182,7 +1204,7 @@
       }).catch(function() {});
     }
 
-    var STORAGE_KEY = 'quant_rebalancer_1111_v26';
+    var STORAGE_KEY = 'quant_rebalancer_1111_v27';
     var OVERWEIGHT_TRIM_PCT = 30.0;
     var CGT_BASIC_DEDUCTION_KRW = 2500000;
     var CGT_TAX_RATE = 0.22;
@@ -1278,6 +1300,7 @@
       lastSync: null,
       priceSources: {},
       charts: {},
+      customChartSymbols: [],
       dailyHistory: [],
       buckets: JSON.parse(JSON.stringify(DEFAULT_BUCKETS)),
       holdings: JSON.parse(JSON.stringify(DEFAULT_HOLDINGS)),
@@ -1309,6 +1332,9 @@
       }
       if (!Array.isArray(s.logs)) {
         s.logs = [];
+      }
+      if (!Array.isArray(s.customChartSymbols)) {
+        s.customChartSymbols = [];
       }
       if (!s.indicators || typeof s.indicators !== 'object') {
         s.indicators = {};
@@ -1352,6 +1378,7 @@
 
     function loadState() {
       var candidateKeys = [
+        'quant_rebalancer_1111_v27',
         'quant_rebalancer_1111_v26',
         'quant_rebalancer_1111_v25',
         'quant_rebalancer_1111_v24',
@@ -1392,6 +1419,7 @@
         if (bestParsed) {
           if (!bestParsed.priceSources) bestParsed.priceSources = {};
           if (!bestParsed.charts) bestParsed.charts = {};
+          if (!Array.isArray(bestParsed.customChartSymbols)) bestParsed.customChartSymbols = [];
           if (!Array.isArray(bestParsed.dailyHistory)) bestParsed.dailyHistory = [];
           bestParsed.holdings.forEach(function(h) {
             if (!h.symbol) {
@@ -1454,7 +1482,7 @@
       return out;
     }
 
-    async function fetchFallbackYahooBars(yahooSymbol) {
+    async function fetchSingleYahooBars(yahooSymbol) {
       var url = 'https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(yahooSymbol) + '?interval=1d&range=3mo';
       var res = await fetch(url);
       if (!res.ok) return null;
@@ -1485,22 +1513,44 @@
       return rawBars.slice(-45);
     }
 
+    async function fetchFallbackYahooBars(rawCode) {
+      var code = String(rawCode || '').trim().toUpperCase();
+      if (!code) return null;
+      if (/^\d{6}$/.test(code)) {
+        var ksBars = await fetchSingleYahooBars(code + '.KS');
+        if (ksBars && ksBars.length >= 2) return ksBars;
+        return await fetchSingleYahooBars(code + '.KQ');
+      }
+      return await fetchSingleYahooBars(code);
+    }
+
     async function hydrateMissingIndexCharts() {
       if (!state.charts) state.charts = {};
       var extraMap = [
-        { key: 'SP500', yahoo: '^GSPC' },
-        { key: 'NQ', yahoo: 'NQ=F' },
-        { key: 'SOX', yahoo: '^SOX' },
-        { key: 'KOSPI_NIGHT', yahoo: 'EWY' },
-        { key: 'BTC', yahoo: 'BTC-USD' },
-        { key: 'ETH', yahoo: 'ETH-USD' }
+        { key: 'SP500', query: '^GSPC' },
+        { key: 'NQ', query: 'NQ=F' },
+        { key: 'SOX', query: '^SOX' },
+        { key: 'KOSPI_NIGHT', query: 'EWY' },
+        { key: 'BTC', query: 'BTC-USD' },
+        { key: 'ETH', query: 'ETH-USD' }
       ];
+
+      (state.customChartSymbols || []).forEach(function(sym) {
+        extraMap.push({ key: 'CUSTOM_' + sym, query: sym });
+      });
+      (state.holdings || []).forEach(function(h) {
+        var sym = String(h.symbol || h.id || '').trim().toUpperCase();
+        if (sym && sym !== 'GOLD') {
+          extraMap.push({ key: 'CUSTOM_' + sym, query: sym });
+        }
+      });
+
       var updated = false;
       for (var i = 0; i < extraMap.length; i++) {
         var item = extraMap[i];
         if (Array.isArray(state.charts[item.key]) && state.charts[item.key].length >= 2) continue;
         try {
-          var bars = await fetchFallbackYahooBars(item.yahoo);
+          var bars = await fetchFallbackYahooBars(item.query);
           if (bars && bars.length >= 2) {
             state.charts[item.key] = bars;
             updated = true;
@@ -1511,6 +1561,56 @@
         saveState();
         renderCharts();
       }
+    }
+
+    async function addCustomChartTicker(rawInput) {
+      var code = String(rawInput || '').trim().toUpperCase();
+      if (!code) {
+        showToast('티커 또는 6자리 종목코드를 입력하세요');
+        return;
+      }
+      var isKorean = /^\d{6}$/.test(code);
+      if (!isKorean && !/^[A-Z0-9.\-^=]+$/.test(code)) {
+        showToast('올바른 미국 티커 또는 한국 6자리 코드를 입력하세요');
+        return;
+      }
+
+      if (!Array.isArray(state.customChartSymbols)) state.customChartSymbols = [];
+      if (state.customChartSymbols.indexOf(code) === -1) {
+        state.customChartSymbols.push(code);
+      }
+      var inp = document.getElementById('customChartInput');
+      if (inp) inp.value = '';
+
+      saveState();
+      renderCharts();
+      showToast(code + ' 차트를 불러오는 중입니다');
+
+      try {
+        var bars = await fetchFallbackYahooBars(code);
+        if (bars && bars.length >= 2) {
+          if (!state.charts) state.charts = {};
+          state.charts['CUSTOM_' + code] = bars;
+          saveState();
+          renderCharts();
+          showToast(code + ' 차트가 추가되었습니다');
+        } else {
+          showToast(code + ' 일봉 데이터를 찾지 못했습니다');
+        }
+      } catch (e) {
+        showToast(code + ' 차트 조회 중 오류가 발생했습니다');
+      }
+    }
+
+    function removeCustomChartTicker(code) {
+      var target = String(code || '').toUpperCase();
+      state.customChartSymbols = (state.customChartSymbols || []).filter(function(s) { return s !== target; });
+      if (state.charts && state.charts['CUSTOM_' + target]) {
+        delete state.charts['CUSTOM_' + target];
+      }
+      saveState();
+      renderCharts();
+      showToast(target + ' 차트가 삭제되었습니다');
     }
 
     function getTargetSum() {
@@ -1638,13 +1738,15 @@
 
       var beforeTotal = getBucketTotals().grandTotal;
       var symbols = state.holdings.map(function(h) { return h.symbol || h.id; }).filter(Boolean);
+      var extraAll = ['SP500', 'NQ', 'SOX', 'KOSPI_NIGHT', 'BTC', 'ETH'].concat(state.customChartSymbols || []);
       var queryStr = encodeURIComponent(symbols.join(','));
+      var extraStr = encodeURIComponent(Array.from(new Set(extraAll)).join(','));
 
       var controller = new AbortController();
       var timeoutId = setTimeout(function() { controller.abort(); }, 15000);
 
       try {
-        var res = await fetch('/api/market?tickers=' + queryStr + '&extra=SP500,NQ,SOX,KOSPI_NIGHT,BTC,ETH&t=' + Date.now(), {
+        var res = await fetch('/api/market?tickers=' + queryStr + '&extra=' + extraStr + '&t=' + Date.now(), {
           cache: 'no-store',
           signal: controller.signal
         });
@@ -1659,7 +1761,14 @@
           state.priceSources = data.priceSources;
           if (data.priceSources.GOLD) state.goldSource = data.priceSources.GOLD;
         }
-        if (data.charts) state.charts = data.charts;
+        if (data.charts) {
+          state.charts = Object.assign({}, state.charts || {}, data.charts);
+          Object.keys(data.charts).forEach(function(k) {
+            if (Array.isArray(data.charts[k]) && data.charts[k].length >= 2) {
+              state.charts['CUSTOM_' + k] = data.charts[k];
+            }
+          });
+        }
 
         if (data.prices) {
           state.holdings.forEach(function(h) {
@@ -2577,25 +2686,69 @@
       if (!container) return;
       var cData = state.charts || {};
 
+      var quickBar = document.getElementById('holdingsChartQuickBar');
+      if (quickBar) {
+        var heldSyms = [];
+        var seenHeld = {};
+        (state.holdings || []).forEach(function(h) {
+          var sym = String(h.symbol || h.id || '').trim().toUpperCase();
+          if (sym && sym !== 'GOLD' && !seenHeld[sym]) {
+            seenHeld[sym] = true;
+            heldSyms.push({ sym: sym, name: h.name || sym });
+          }
+        });
+        if (heldSyms.length) {
+          quickBar.innerHTML = heldSyms.map(function(item) {
+            return '<button type="button" class="quick-pick-btn" data-quickchart="' + item.sym + '">+ 보유: ' + item.name + '</button>';
+          }).join('');
+        } else {
+          quickBar.innerHTML = '';
+        }
+      }
+
       var specs = [
-        { key: 'SP500', group: 'INDEX', title: 'S&P 500 지수 (^GSPC)', unit: '', liveOverride: null },
-        { key: 'NASDAQ', group: 'INDEX', title: '나스닥 종합 (IXIC)', unit: '', liveOverride: null },
-        { key: 'NQ', group: 'INDEX', title: '나스닥 100 선물 (NQ=F)', unit: '', liveOverride: null },
-        { key: 'SOX', group: 'INDEX', title: '필라델피아 반도체지수 (^SOX)', unit: '', liveOverride: null },
-        { key: 'KOSPI', group: 'INDEX', title: '코스피 지수 (KOSPI)', unit: '', liveOverride: null },
-        { key: 'KOSPI_NIGHT', group: 'INDEX', title: '코스피 야간선물 대리 · MSCI 한국 (EWY)', unit: '$', liveOverride: null },
-        { key: 'BTC', group: 'MACRO', title: '비트코인 (BTC-USD)', unit: '$', liveOverride: null },
-        { key: 'ETH', group: 'MACRO', title: '이더리움 (ETH-USD)', unit: '$', liveOverride: null },
-        { key: 'GOLD', group: 'MACRO', title: '국제 금 (GLD)', unit: '$', liveOverride: null },
-        { key: 'FX', group: 'MACRO', title: '원/달러 환율 (USD/KRW)', unit: '원', liveOverride: state.fxRate }
+        { key: 'SP500', group: 'INDEX', title: 'S&P 500 지수 (^GSPC)', unit: '', liveOverride: null, removable: false },
+        { key: 'NASDAQ', group: 'INDEX', title: '나스닥 종합 (IXIC)', unit: '', liveOverride: null, removable: false },
+        { key: 'NQ', group: 'INDEX', title: '나스닥 100 선물 (NQ=F)', unit: '', liveOverride: null, removable: false },
+        { key: 'SOX', group: 'INDEX', title: '필라델피아 반도체지수 (^SOX)', unit: '', liveOverride: null, removable: false },
+        { key: 'KOSPI', group: 'INDEX', title: '코스피 지수 (KOSPI)', unit: '', liveOverride: null, removable: false },
+        { key: 'KOSPI_NIGHT', group: 'INDEX', title: '코스피 야간선물 대리 · MSCI 한국 (EWY)', unit: '$', liveOverride: null, removable: false },
+        { key: 'BTC', group: 'MACRO', title: '비트코인 (BTC-USD)', unit: '$', liveOverride: null, removable: false },
+        { key: 'ETH', group: 'MACRO', title: '이더리움 (ETH-USD)', unit: '$', liveOverride: null, removable: false },
+        { key: 'GOLD', group: 'MACRO', title: '국제 금 (GLD)', unit: '$', liveOverride: null, removable: false },
+        { key: 'FX', group: 'MACRO', title: '원/달러 환율 (USD/KRW)', unit: '원', liveOverride: state.fxRate, removable: false }
       ];
+
+      (state.customChartSymbols || []).forEach(function(sym) {
+        var isKr = /^\d{6}$/.test(sym);
+        var matchedHolding = (state.holdings || []).find(function(h) {
+          return String(h.symbol || h.id || '').toUpperCase() === sym;
+        });
+        var labelName = matchedHolding && matchedHolding.name !== sym ? matchedHolding.name + ' (' + sym + ')' : sym;
+        specs.push({
+          key: 'CUSTOM_' + sym,
+          dataKey: 'CUSTOM_' + sym,
+          fallbackKey: sym,
+          group: 'CUSTOM',
+          title: labelName,
+          unit: isKr ? '원' : '$',
+          liveOverride: null,
+          removable: true,
+          customCode: sym
+        });
+      });
 
       var filteredSpecs = specs.filter(function(sp) {
         return activeChartGroup === 'ALL' || sp.group === activeChartGroup;
       });
 
+      if (!filteredSpecs.length) {
+        container.innerHTML = '<div class="empty-state">등록된 관심종목 차트가 없습니다. 위 입력창에 티커나 6자리 코드를 입력해 추가해 보세요.</div>';
+        return;
+      }
+
       container.innerHTML = filteredSpecs.map(function(sp) {
-        var bars = cData[sp.key] || [];
+        var bars = cData[sp.key] || (sp.fallbackKey ? cData[sp.fallbackKey] : null) || [];
         var lastBar = bars.length ? bars[bars.length - 1] : null;
         var prevBar = bars.length >= 2 ? bars[bars.length - 2] : lastBar;
 
@@ -2617,7 +2770,7 @@
           ? (sp.unit === '$'
               ? '$' + curVal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
               : (sp.unit === '원'
-                  ? curVal.toLocaleString('ko-KR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '원'
+                  ? Math.round(curVal).toLocaleString('ko-KR') + '원'
                   : curVal.toLocaleString('ko-KR', { maximumFractionDigits: 2 })))
           : '로딩중';
 
@@ -2625,11 +2778,15 @@
           ? '<span class="' + (diff >= 0 ? 'chg-up' : 'chg-dn') + '">' + (diff >= 0 ? '▲' : '▼') + Math.abs(pct).toFixed(2) + '%</span>'
           : '';
 
+        var delBtnHtml = sp.removable
+          ? '<button type="button" class="btn-del-sm" style="margin-left:6px;" data-delchart="' + sp.customCode + '">삭제</button>'
+          : '';
+
         return (
           '<div class="chart-panel">' +
             '<div class="chart-top">' +
               '<span class="chart-name">' + sp.title + '</span>' +
-              '<div><span class="chart-last">' + valStr + '</span>' + chgHtml + rsiBadge + '</div>' +
+              '<div><span class="chart-last">' + valStr + '</span>' + chgHtml + rsiBadge + delBtnHtml + '</div>' +
             '</div>' +
             buildCandlestickSVG(bars) +
             buildRsiSVG(bars) +
@@ -2937,6 +3094,7 @@
         state = parsed;
         if (!state.priceSources) state.priceSources = {};
         if (!state.charts) state.charts = {};
+        if (!Array.isArray(state.customChartSymbols)) state.customChartSymbols = [];
         if (!Array.isArray(state.dailyHistory)) state.dailyHistory = [];
         if (!Array.isArray(state.logs)) state.logs = [];
         ensureBucketsAndIndicators(state);
@@ -2970,6 +3128,29 @@
       document.getElementById('btnCopyReport').addEventListener('click', copyReport);
       document.getElementById('btnExportJson').addEventListener('click', exportBackupJson);
       document.getElementById('btnImportJson').addEventListener('click', importBackupJson);
+
+      document.getElementById('btnAddCustomChart').addEventListener('click', function() {
+        var inp = document.getElementById('customChartInput');
+        addCustomChartTicker(inp ? inp.value : '');
+      });
+      document.getElementById('customChartInput').addEventListener('keydown', function(e) {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          addCustomChartTicker(e.target.value);
+        }
+      });
+      document.getElementById('holdingsChartQuickBar').addEventListener('click', function(e) {
+        var btn = e.target.closest('.quick-pick-btn');
+        if (btn && btn.getAttribute('data-quickchart')) {
+          addCustomChartTicker(btn.getAttribute('data-quickchart'));
+        }
+      });
+      document.getElementById('chartsContainer').addEventListener('click', function(e) {
+        var btn = e.target.closest('[data-delchart]');
+        if (btn && btn.getAttribute('data-delchart')) {
+          removeCustomChartTicker(btn.getAttribute('data-delchart'));
+        }
+      });
 
       document.getElementById('accountFilterStrip').addEventListener('click', function(e) {
         var chip = e.target.closest('.filter-chip');
