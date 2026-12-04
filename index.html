@@ -185,7 +185,7 @@
       color: var(--subtext);
     }
     .tax-pill input {
-      width: 42px;
+      width: 44px;
       border: none;
       background: transparent;
       text-align: right;
@@ -378,6 +378,59 @@
       line-height: 1.48;
     }
 
+    /* Fear & Greed Box */
+    .fng-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 11px 12px;
+      margin-bottom: 12px;
+    }
+    .fng-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 6px;
+      flex-wrap: wrap;
+    }
+    .fng-title {
+      font-size: 0.78rem;
+      font-weight: 800;
+      color: var(--text);
+    }
+    .fng-badge {
+      font-size: 0.7rem;
+      font-weight: 800;
+      padding: 2px 8px;
+      border-radius: 99px;
+      background: var(--card);
+      border: 1px solid var(--border-strong);
+      color: var(--subtext);
+    }
+    .fng-badge.is-fear { background: var(--positive-soft); border-color: #a7f3d0; color: var(--positive); }
+    .fng-badge.is-greed { background: var(--negative-soft); border-color: #fecaca; color: var(--negative); }
+    .fng-controls {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      font-size: 0.72rem;
+      color: var(--subtext);
+    }
+    .fng-controls input[type="number"] {
+      width: 58px;
+      background: var(--card);
+      border: 1px solid var(--border-strong);
+      border-radius: 6px;
+      padding: 4px 6px;
+      font-size: 0.76rem;
+      font-weight: 800;
+      text-align: right;
+      color: var(--text);
+    }
+
     /* Onboarding & Alert Banners */
     .onboarding-box {
       background: var(--accent-soft);
@@ -528,6 +581,12 @@
       font-weight: 600;
       color: var(--subtext);
       margin-top: 3px;
+    }
+    .p-sell-rec {
+      font-size: 0.72rem;
+      font-weight: 800;
+      color: var(--negative);
+      margin-top: 4px;
     }
     .priority-item.trim-alert .p-rec {
       background: var(--negative-soft);
@@ -811,33 +870,6 @@
       color: var(--muted);
       gap: 8px;
       flex-wrap: wrap;
-    }
-    .add-bucket-bar {
-      display: flex;
-      gap: 8px;
-      margin-top: 12px;
-      padding-top: 12px;
-      border-top: 1px solid var(--border);
-      align-items: center;
-    }
-    .add-bucket-bar input[type="text"] {
-      flex: 1;
-      min-width: 0;
-      border: 1px solid var(--border-strong);
-      border-radius: 8px;
-      padding: 8px 10px;
-      font-size: 0.8rem;
-      font-weight: 600;
-      color: var(--text);
-    }
-    .add-bucket-bar input[type="color"] {
-      width: 36px;
-      height: 34px;
-      padding: 2px;
-      border: 1px solid var(--border-strong);
-      border-radius: 8px;
-      background: var(--card);
-      cursor: pointer;
     }
 
     /* Holdings */
@@ -1144,9 +1176,9 @@
   <section id="panel-priority" class="tab-panel">
     <div class="panel-card">
       <div class="panel-header">
-        <h2 class="panel-title">매수 우선순위</h2>
+        <h2 class="panel-title">매수 우선순위 &amp; 매도 신호</h2>
       </div>
-      <p class="panel-desc">자산군별 목표 비중 대비 부족 폭과 자동 수신된 RSI·볼린저밴드 위치를 반영해 오늘 매수할 순서와 권장 배분액을 계산합니다.</p>
+      <p class="panel-desc">목표 비중 격차, RSI(14)·볼린저밴드, 공포·탐욕지수를 함께 반영해 매수 우선순위와 비중(30% 초과)·수익률 기준 매도 신호를 계산합니다.</p>
 
       <div id="starterGuideBox" class="onboarding-box">
         <div class="ob-title">처음 사용하는 분을 위한 3단계 안내</div>
@@ -1158,8 +1190,29 @@
         <button type="button" class="btn-main" id="btnGoPortfolioTab" style="margin-top:10px; padding:9px 12px; font-size:0.8rem;">비중·배당 탭에서 종목 등록하러 가기</button>
       </div>
 
+      <div class="fng-box">
+        <div class="fng-top">
+          <span class="fng-title">공포·탐욕지수 (0~100)</span>
+          <span class="fng-badge" id="fngBadge">중립 · 50</span>
+        </div>
+        <div class="fng-controls">
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+            <span>지수</span>
+            <input type="number" id="fearGreedInput" value="50" min="0" max="100" step="1" />
+            <button type="button" class="quick-pick-btn" data-fng="20">공포(20)</button>
+            <button type="button" class="quick-pick-btn" data-fng="50">중립(50)</button>
+            <button type="button" class="quick-pick-btn" data-fng="75">탐욕(75)</button>
+          </div>
+          <label class="tax-pill" title="버킷 수익률이 이 기준(%)을 넘고 과열/비중 초과 조건이 맞으면 부분 매도 추천">
+            <span>매도기준 +</span>
+            <input type="number" id="sellReturnThreshold" value="25" min="5" max="500" step="5" />
+            <span>%</span>
+          </label>
+        </div>
+      </div>
+
       <div id="rebalAlertBox" class="alert-banner">
-        비중 30% 초과 과열 자산을 점검하고, RSI 30 이하 급락장 매수 전환 신호를 확인합니다.
+        비중 30% 초과 또는 수익률 기준 초과 시 매도 추천이 표시되며, 공포·RSI 30 이하 구간에서는 역발상 매수 신호가 반영됩니다.
       </div>
 
       <div class="budget-bar">
@@ -1257,20 +1310,15 @@
 
     <div class="panel-card">
       <div class="panel-header">
-        <h2 class="panel-title">자산군 및 목표 비중</h2>
+        <h2 class="panel-title">자산군(버킷)별 비중 및 수익률</h2>
         <div style="display:flex; align-items:center; gap:6px;">
           <span id="bucketTargetSummary" style="font-size:0.73rem; font-weight:700; color:#047857;">합계 100.0%</span>
           <button type="button" class="btn-ghost" id="btnNormalizeTargets">100% 맞춤</button>
         </div>
       </div>
-      <p class="panel-desc">자산군별 목표 비중(%)을 직접 입력하세요. 합계가 100%가 아닐 때는 100% 맞춤으로 비율을 정렬할 수 있습니다.</p>
+      <p class="panel-desc">버킷별 현재 비중·목표 비중과 함께 **원화 평가손익 및 수익률(%)**을 한눈에 보여줍니다.</p>
       <div id="bucketDonutBox"></div>
       <div id="bucketBars"></div>
-      <div class="add-bucket-bar">
-        <input type="text" id="newBucketName" placeholder="새 자산군 이름 (예: 채권/현금)" maxlength="24" />
-        <input type="color" id="newBucketColor" value="#06b6d4" title="자산군 색상" />
-        <button type="button" class="btn-ghost" id="btnAddBucket">+ 추가</button>
-      </div>
     </div>
 
     <div class="panel-card">
@@ -1399,7 +1447,7 @@
       }).catch(function() {});
     }
 
-    var STORAGE_KEY = 'quant_rebalancer_1111_v36';
+    var STORAGE_KEY = 'quant_rebalancer_1111_v37';
     var OVERWEIGHT_TRIM_PCT = 30.0;
     var CGT_BASIC_DEDUCTION_KRW = 2500000;
     var CGT_TAX_RATE = 0.22;
@@ -1530,6 +1578,16 @@
       return null;
     }
 
+    function getFearGreedLabel(score) {
+      var s = Number(score);
+      if (isNaN(s)) s = 50;
+      if (s <= 25) return '극도의 공포 · ' + s;
+      if (s <= 45) return '공포 · ' + s;
+      if (s < 55) return '중립 · ' + s;
+      if (s < 75) return '탐욕 · ' + s;
+      return '극도의 탐욕 · ' + s;
+    }
+
     function resolveTickerInput(rawInput) {
       var trimmed = String(rawInput || '').trim();
       if (!trimmed) return { symbol: '', name: '' };
@@ -1606,6 +1664,8 @@
     var DEFAULT_STATE = {
       fxRate: 1327.73,
       divTaxRate: 15.4,
+      fearGreed: 50,
+      sellReturnThreshold: 25,
       goldKrw1g: null,
       goldSource: 'KRX 금(1g)',
       lastSync: null,
@@ -1635,6 +1695,13 @@
       if (!s || typeof s !== 'object') return;
       if (typeof s.divTaxRate !== 'number' || isNaN(s.divTaxRate) || s.divTaxRate < 0) {
         s.divTaxRate = 15.4;
+      }
+      if (typeof s.fearGreed !== 'number' || isNaN(s.fearGreed)) {
+        s.fearGreed = 50;
+      }
+      s.fearGreed = Math.min(100, Math.max(0, Math.round(s.fearGreed)));
+      if (typeof s.sellReturnThreshold !== 'number' || isNaN(s.sellReturnThreshold) || s.sellReturnThreshold <= 0) {
+        s.sellReturnThreshold = 25;
       }
       if (!Array.isArray(s.buckets) || !s.buckets.length) {
         s.buckets = JSON.parse(JSON.stringify(DEFAULT_BUCKETS));
@@ -1696,6 +1763,7 @@
 
     function loadState() {
       var candidateKeys = [
+        'quant_rebalancer_1111_v37',
         'quant_rebalancer_1111_v36',
         'quant_rebalancer_1111_v35',
         'quant_rebalancer_1111_v34',
@@ -2019,68 +2087,6 @@
       }
     }
 
-    function addCustomBucket() {
-      var nameInput = document.getElementById('newBucketName');
-      var colorInput = document.getElementById('newBucketColor');
-      if (!nameInput) return;
-      var name = nameInput.value.trim();
-      var color = (colorInput && colorInput.value) || '#0284c7';
-
-      if (!name) {
-        showToast('자산군 이름을 입력해 주세요');
-        return;
-      }
-      if (state.buckets.some(function(b) { return b.key === name; })) {
-        showToast('이미 존재하는 자산군입니다');
-        return;
-      }
-
-      state.buckets.push({
-        key: name,
-        color: color,
-        mainTicker: name,
-        targetPct: 0,
-        builtIn: false
-      });
-      if (!state.indicators[name]) {
-        state.indicators[name] = { rsi: 50, bb: 'mid' };
-      }
-
-      nameInput.value = '';
-      saveState();
-      populateBucketSelect();
-      renderAll();
-      showToast('"' + name + '" 자산군이 추가되었습니다');
-    }
-
-    function removeCustomBucket(bucketKey) {
-      if (state.buckets.length <= 1) {
-        showToast('최소 1개 이상의 자산군이 필요합니다');
-        return;
-      }
-      var target = state.buckets.find(function(b) { return b.key === bucketKey; });
-      if (!target) return;
-
-      var hasHoldings = state.holdings.some(function(h) { return h.bucket === bucketKey; });
-      var msg = hasHoldings
-        ? '"' + bucketKey + '" 자산군에 속한 종목은 첫 번째 자산군으로 이동합니다. 삭제할까요?'
-        : '"' + bucketKey + '" 자산군을 삭제할까요?';
-      if (!confirm(msg)) return;
-
-      state.buckets = state.buckets.filter(function(b) { return b.key !== bucketKey; });
-      delete state.indicators[bucketKey];
-      var fallbackKey = state.buckets[0].key;
-      state.holdings.forEach(function(h) {
-        if (h.bucket === bucketKey) h.bucket = fallbackKey;
-      });
-
-      saveState();
-      populateBucketSelect();
-      populateTradeSelect();
-      renderAll();
-      showToast('"' + bucketKey + '" 자산군이 삭제되었습니다');
-    }
-
     async function syncMarketData(manual) {
       var statusEl = document.getElementById('syncStatus');
       var btn = document.getElementById('btnSyncMarket');
@@ -2107,6 +2113,9 @@
 
         if (typeof data.fxRate === 'number' && data.fxRate > 0) state.fxRate = data.fxRate;
         if (typeof data.goldKrw1g === 'number' && data.goldKrw1g > 0) state.goldKrw1g = data.goldKrw1g;
+        if (typeof data.fearGreed === 'number' && !isNaN(data.fearGreed)) {
+          state.fearGreed = Math.min(100, Math.max(0, Math.round(data.fearGreed)));
+        }
         if (data.priceSources) {
           state.priceSources = data.priceSources;
           if (data.priceSources.GOLD) state.goldSource = data.priceSources.GOLD;
@@ -2206,7 +2215,15 @@
       var fx = Number(state.fxRate) || 1327.73;
 
       var totals = {};
-      state.buckets.forEach(function(b) { totals[b.key] = 0; });
+      var costTotals = {};
+      var pnlTotals = {};
+      var returnPctTotals = {};
+      state.buckets.forEach(function(b) {
+        totals[b.key] = 0;
+        costTotals[b.key] = 0;
+        pnlTotals[b.key] = 0;
+        returnPctTotals[b.key] = 0;
+      });
       var grandTotal = 0;
       var totalCostKRW = 0;
       var fallbackKey = state.buckets[0].key;
@@ -2218,8 +2235,17 @@
         var costKRW = h.qty * avgCost * mult;
         var bKey = totals.hasOwnProperty(h.bucket) ? h.bucket : fallbackKey;
         totals[bKey] = (totals[bKey] || 0) + valKRW;
+        costTotals[bKey] = (costTotals[bKey] || 0) + costKRW;
         grandTotal += valKRW;
         totalCostKRW += costKRW;
+      });
+
+      state.buckets.forEach(function(b) {
+        var v = totals[b.key] || 0;
+        var c = costTotals[b.key] || 0;
+        var pnl = v - c;
+        pnlTotals[b.key] = pnl;
+        returnPctTotals[b.key] = c > 0 ? (pnl / c) * 100 : 0;
       });
 
       var totalPnlKRW = grandTotal - totalCostKRW;
@@ -2227,6 +2253,9 @@
 
       return {
         totals: totals,
+        costTotals: costTotals,
+        pnlTotals: pnlTotals,
+        returnPctTotals: returnPctTotals,
         grandTotal: grandTotal,
         totalCostKRW: totalCostKRW,
         totalPnlKRW: totalPnlKRW,
@@ -2677,15 +2706,31 @@
       return rsi + ' (중립)';
     }
 
-    function computePriorities(totals, grandTotal, fx) {
+    function computePriorities(bucketStats, grandTotal, fx) {
       ensureBucketsAndIndicators(state);
+      var totals = bucketStats.totals || {};
+      var costTotals = bucketStats.costTotals || {};
+      var pnlTotals = bucketStats.pnlTotals || {};
+      var returnPctTotals = bucketStats.returnPctTotals || {};
+
       var bbBonusMap = { lower: 25, mid_low: 10, mid: 0, mid_high: -5, upper: -20 };
       var budgetEl = document.getElementById('todayBudget');
       var budgetKRW = ((budgetEl && parseFloat(budgetEl.value)) || 0) * 10000;
+      var fng = Number(state.fearGreed);
+      if (isNaN(fng)) fng = 50;
+      var sellRetLimit = Number(state.sellReturnThreshold) || 25;
+
+      // 공포/탐욕지수 반영: 50 기준 +-15점 범위 조정
+      var fngAdj = Math.round((50 - fng) * 0.3);
+      var isFearMarket = fng <= 30;
+      var isGreedMarket = fng >= 70;
 
       var items = state.buckets.map(function(b) {
         var targetPct = typeof b.targetPct === 'number' ? b.targetPct : getEqualTargetPct(state.buckets.length);
         var val = totals[b.key] || 0;
+        var cost = costTotals[b.key] || 0;
+        var pnl = pnlTotals[b.key] || 0;
+        var retPct = returnPctTotals[b.key] || 0;
         var pct = grandTotal > 0 ? (val / grandTotal) * 100 : 0;
         var gapPct = targetPct - pct;
         var ind = state.indicators[b.key] || { rsi: 50, bb: 'mid' };
@@ -2693,12 +2738,26 @@
         var bbScore = bbBonusMap[ind.bb] || 0;
 
         var isOver30 = grandTotal > 0 && pct > OVERWEIGHT_TRIM_PCT;
+        var isOverReturn = cost > 0 && retPct >= sellRetLimit;
+        var extremeOversold = rsi <= 30 || isFearMarket;
+
+        // 일정 기준 초과 시 매도 추천 여부 (극단적 과매도 공포장에서는 매도 보류/신중)
+        var sellRecommend = grandTotal > 0 && (isOver30 || (isOverReturn && (isGreedMarket || rsi >= 65 || pct > targetPct + 5)));
+        var trimAmountKRW = 0;
+        if (sellRecommend) {
+          if (isOver30) {
+            var capVal = grandTotal * (OVERWEIGHT_TRIM_PCT / 100);
+            trimAmountKRW = Math.max(0, Math.round((val - capVal) / 1000) * 1000);
+          } else if (isOverReturn && val > 0) {
+            trimAmountKRW = Math.max(0, Math.round((val * 0.2) / 1000) * 1000);
+          }
+        }
+
         var isOverweight = grandTotal > 0 && (pct >= targetPct || isOver30);
-        var extremeOversold = rsi <= 30;
-        var eligible = !isOverweight || extremeOversold;
+        var eligible = !isOverweight || (rsi <= 30 && !isOver30);
 
         var rsiBonus = rsi <= 30 ? 30 : (rsi <= 40 ? 15 : (rsi >= 70 ? -25 : (50 - rsi) * 0.5));
-        var rawScore = Math.max(0, Math.min(100, Math.round(50 + gapPct * 1.4 + rsiBonus + bbScore)));
+        var rawScore = Math.max(0, Math.min(100, Math.round(50 + gapPct * 1.4 + rsiBonus + bbScore + fngAdj)));
 
         return {
           key: b.key,
@@ -2706,11 +2765,17 @@
           mainTicker: b.mainTicker || b.key,
           targetPct: targetPct,
           val: val,
+          cost: cost,
+          pnl: pnl,
+          retPct: retPct,
           pct: pct,
           gapPct: gapPct,
           rsi: rsi,
           bb: ind.bb,
           isOver30: isOver30,
+          isOverReturn: isOverReturn,
+          sellRecommend: sellRecommend,
+          trimAmountKRW: trimAmountKRW,
           isOverweight: isOverweight,
           extremeOversold: extremeOversold,
           eligible: eligible,
@@ -2740,30 +2805,64 @@
       return items;
     }
 
+    function renderFearGreedBox() {
+      var fng = Number(state.fearGreed);
+      if (isNaN(fng)) fng = 50;
+      var inp = document.getElementById('fearGreedInput');
+      var badge = document.getElementById('fngBadge');
+      var sellInp = document.getElementById('sellReturnThreshold');
+      if (inp && document.activeElement !== inp) inp.value = fng;
+      if (sellInp && document.activeElement !== sellInp) sellInp.value = state.sellReturnThreshold || 25;
+      if (badge) {
+        badge.className = 'fng-badge' + (fng <= 35 ? ' is-fear' : (fng >= 65 ? ' is-greed' : ''));
+        badge.textContent = getFearGreedLabel(fng);
+      }
+    }
+
     function renderRebalanceAlert(priorities, grandTotal) {
       var box = document.getElementById('rebalAlertBox');
       if (!box) return;
-      var over30List = priorities.filter(function(p) { return p.isOver30; });
-      var dipList = priorities.filter(function(p) { return p.extremeOversold; });
+      var sellList = priorities.filter(function(p) { return p.sellRecommend; });
+      var overRetOnlyList = priorities.filter(function(p) { return !p.sellRecommend && p.isOverReturn && p.cost > 0; });
+      var dipList = priorities.filter(function(p) { return p.rsi <= 30; });
+      var fng = Number(state.fearGreed) || 50;
 
       box.className = 'alert-banner';
       if (grandTotal <= 0) {
-        box.textContent = '비중 30% 초과 시 리밸런싱 경고가 표시되며, RSI 30 이하 과매도 구간에서는 역발상 매수 우선순위가 반영됩니다.';
+        box.textContent = '공포·탐욕지수(' + getFearGreedLabel(fng) + ')와 버킷 비중 30% 초과·수익률 +' + (state.sellReturnThreshold || 25) + '% 기준을 바탕으로 매수 우선순위와 매도 추천을 계산합니다.';
         return;
       }
 
-      if (over30List.length && dipList.length) {
-        box.classList.add('is-mix');
-        box.innerHTML = '<b>30% 초과 경계</b> (' + over30List.map(function(x) { return x.key + ' ' + x.pct.toFixed(1) + '%'; }).join(', ') + ') 및 <b>RSI ≤ 30 역발상 매수</b> (' + dipList.map(function(x) { return x.key + ' RSI ' + x.rsi; }).join(', ') + ') 동시 감지';
-      } else if (over30List.length) {
-        box.classList.add('is-warn');
-        box.innerHTML = '<b>비중 30% 초과:</b> ' + over30List.map(function(x) { return x.key + ' (' + x.pct.toFixed(1) + '%)'; }).join(', ') + ' — 신규 매수 보류 및 초과분 일부 비중 조절 검토';
-      } else if (dipList.length) {
-        box.classList.add('is-dip');
-        box.innerHTML = '<b>역발상 매수 신호 (RSI ≤ 30):</b> ' + dipList.map(function(x) { return x.key + ' (RSI ' + x.rsi + ')'; }).join(', ');
-      } else {
-        box.textContent = '정상 범위: 30% 초과 자산군이 없으며 목표 비중 격차 및 지표 점수 기준으로 배분액을 계산 중입니다.';
+      var msgs = [];
+      if (sellList.length) {
+        msgs.push('<b>매도 추천:</b> ' + sellList.map(function(x) {
+          var reasons = [];
+          if (x.isOver30) reasons.push('비중 ' + x.pct.toFixed(1) + '%(>30%)');
+          if (x.isOverReturn) reasons.push('수익률 +' + x.retPct.toFixed(1) + '%');
+          return x.key + ' [' + reasons.join('·') + (x.trimAmountKRW > 0 ? ' · 약 ' + formatKRW(x.trimAmountKRW) + ' 정리' : '') + ']';
+        }).join(', '));
       }
+      if (overRetOnlyList.length) {
+        msgs.push('<b>목표 수익률 도달 주시:</b> ' + overRetOnlyList.map(function(x) { return x.key + ' (+' + x.retPct.toFixed(1) + '%)'; }).join(', '));
+      }
+      if (dipList.length || fng <= 30) {
+        var dipTxt = dipList.length ? dipList.map(function(x) { return x.key + ' RSI ' + x.rsi; }).join(', ') : '공포·탐욕지수 ' + fng;
+        msgs.push('<b>역발상 매수 신호:</b> ' + dipTxt);
+      }
+
+      if (!msgs.length) {
+        box.textContent = '정상 범위 (' + getFearGreedLabel(fng) + '): 매도 기준 초과 자산군이 없으며 목표 비중 격차 및 지표 기준으로 매수 우선순위를 계산 중입니다.';
+        return;
+      }
+
+      if (sellList.length && (dipList.length || fng <= 30)) {
+        box.classList.add('is-mix');
+      } else if (sellList.length) {
+        box.classList.add('is-warn');
+      } else {
+        box.classList.add('is-dip');
+      }
+      box.innerHTML = msgs.join(' · ');
     }
 
     function populateTradeSelect() {
@@ -3527,6 +3626,8 @@
 
     function renderAll() {
       ensureBucketsAndIndicators(state);
+      renderFearGreedBox();
+
       var fxDisp = document.getElementById('fxRateDisplay');
       if (fxDisp) {
         fxDisp.textContent = Number(state.fxRate || 1327.73).toLocaleString('ko-KR', {
@@ -3545,7 +3646,8 @@
       }
 
       var res = getBucketTotals();
-      var totals = res.totals, grandTotal = res.grandTotal, fx = res.fx;
+      var totals = res.totals, pnlTotals = res.pnlTotals, returnPctTotals = res.returnPctTotals;
+      var grandTotal = res.grandTotal, fx = res.fx;
       var totalPnlKRW = res.totalPnlKRW, totalReturnPct = res.totalReturnPct;
 
       var guideBox = document.getElementById('starterGuideBox');
@@ -3557,7 +3659,7 @@
       var cgtInfo = computeCapitalGainsTax();
       renderCapitalGainsSection(cgtInfo);
 
-      var priorities = computePriorities(totals, grandTotal, fx);
+      var priorities = computePriorities(res, grandTotal, fx);
       renderRebalanceAlert(priorities, grandTotal);
 
       var targetSum = getTargetSum();
@@ -3591,22 +3693,26 @@
 
       document.getElementById('priorityList').innerHTML = priorities.map(function(p, idx) {
         var rankNum = idx + 1;
-        var isTrim = p.isOver30 && !p.extremeOversold;
-        var itemClass = isTrim ? 'trim-alert' : (!p.eligible ? 'hold-pick' : (rankNum === 1 ? 'top-pick' : ''));
-        var tagClass = isTrim ? 'tag-trim' : (rankNum === 1 && p.eligible ? 'tag-top' : '');
-        var tagText = isTrim ? '30% 초과 경계' : (!p.eligible ? '매수 보류' : rankNum + '순위');
+        var itemClass = p.sellRecommend ? 'trim-alert' : (!p.eligible ? 'hold-pick' : (rankNum === 1 ? 'top-pick' : ''));
+        var tagClass = p.sellRecommend ? 'tag-trim' : (rankNum === 1 && p.eligible ? 'tag-top' : '');
+        var tagText = p.sellRecommend ? '매도 추천' : (!p.eligible ? '매수 보류' : rankNum + '순위');
         var bbLabel = BB_LABEL_MAP[p.bb] || '중단 (0)';
+        var bSign = p.retPct > 0 ? '+' : '';
 
-        var recText = isTrim
-          ? '비중 30% 초과 (' + p.pct.toFixed(1) + '%) — 신규 매수 보류 및 일부 비중 축소 검토'
+        var recText = p.sellRecommend
+          ? (p.isOver30 ? '비중 30% 초과 (' + p.pct.toFixed(1) + '%)' : '수익률 기준 초과 (' + bSign + p.retPct.toFixed(1) + '%)') + ' — 차익실현·비중 축소 검토'
           : (!p.eligible
-              ? '목표 ' + p.targetPct.toFixed(1) + '% 초과 (' + p.pct.toFixed(1) + '%) — RSI 30 이하 전까지 보류'
+              ? '목표 ' + p.targetPct.toFixed(1) + '% 초과 (' + p.pct.toFixed(1) + '%) — 매수 보류'
               : (p.extremeOversold
-                  ? 'RSI ' + p.rsi + ' 역발상 매수 대상 · 권장 배분액 ' + formatKRW(p.allocKRW)
+                  ? '역발상 매수 대상 · 권장 배분액 ' + formatKRW(p.allocKRW)
                   : '권장 배분액 ' + formatKRW(p.allocKRW) + ' · ' + p.mainTicker));
 
         var qtyHintHtml = (p.eligible && p.qtyHint)
           ? '<div class="p-qty-hint">' + p.qtyHint + '</div>'
+          : '';
+
+        var sellRecHtml = p.sellRecommend
+          ? '<div class="p-sell-rec">권장 부분 매도 규모: 약 ' + formatKRW(p.trimAmountKRW) + ' (매수·매도 탭에서 기록)</div>'
           : '';
 
         return (
@@ -3617,13 +3723,13 @@
             '</div>' +
             '<div class="p-stats">' +
               '<span>현재 <b>' + p.pct.toFixed(2) + '%</b> (' + formatKRW(p.val) + ')</span>' +
-              '<span>목표 ' + p.targetPct.toFixed(1) + '% 대비 <b>' + (p.gapPct > 0 ? '-' + p.gapPct.toFixed(1) + '%' : '+' + Math.abs(p.gapPct).toFixed(1) + '%') + '</b></span>' +
+              '<span>버킷 수익률 <b>' + bSign + p.retPct.toFixed(2) + '%</b></span>' +
             '</div>' +
             '<div class="p-indicators">' +
               '<div class="ctrl-box"><span>RSI(14)</span><strong>' + getRsiStatusLabel(p.rsi) + '</strong></div>' +
               '<div class="ctrl-box"><span>볼린저</span><strong>' + bbLabel + '</strong></div>' +
             '</div>' +
-            '<div class="p-rec"><div>' + recText + '</div>' + qtyHintHtml + '</div>' +
+            '<div class="p-rec"><div>' + recText + '</div>' + qtyHintHtml + sellRecHtml + '</div>' +
           '</div>'
         );
       }).join('');
@@ -3633,6 +3739,8 @@
       document.getElementById('bucketBars').innerHTML = state.buckets.map(function(b) {
         var tPct = typeof b.targetPct === 'number' ? b.targetPct : getEqualTargetPct(state.buckets.length);
         var val = totals[b.key] || 0;
+        var pnl = pnlTotals[b.key] || 0;
+        var retPct = returnPctTotals[b.key] || 0;
         var pct = grandTotal > 0 ? (val / grandTotal) * 100 : 0;
         var targetVal = grandTotal * (tPct / 100);
         var gapVal = Math.max(0, targetVal - val);
@@ -3640,6 +3748,8 @@
         var overBadge = (grandTotal > 0 && pct > OVERWEIGHT_TRIM_PCT)
           ? '<span style="margin-left:5px; font-size:0.65rem; background:#fef2f2; color:#b91c1c; padding:1px 5px; border-radius:4px;">30% 초과</span>'
           : '';
+        var pnlSign = pnl > 0 ? '+' : '';
+        var pnlColor = pnl > 0 ? '#b91c1c' : (pnl < 0 ? '#1d4ed8' : '#64748b');
 
         return (
           '<div class="bucket-row-card">' +
@@ -3647,7 +3757,6 @@
               '<span>' + b.key + overBadge + '</span>' +
               '<div class="b-right">' +
                 '<span class="target-box">목표 <input type="number" class="target-pct-input" data-bucket="' + b.key + '" value="' + tPct + '" min="0" max="100" step="0.5" />%</span>' +
-                (state.buckets.length > 1 ? '<button type="button" class="btn-del-sm" data-delbucket="' + b.key + '">삭제</button>' : '') +
               '</div>' +
             '</div>' +
             '<div class="progress-track">' +
@@ -3656,6 +3765,10 @@
             '</div>' +
             '<div class="b-meta">' +
               '<span>현재 <b>' + pct.toFixed(2) + '%</b> · ' + formatKRW(val) + '</span>' +
+              '<span style="color:' + pnlColor + '; font-weight:700;">수익 ' + pnlSign + formatKRW(pnl) + ' (' + pnlSign + retPct.toFixed(2) + '%)</span>' +
+            '</div>' +
+            '<div class="b-meta" style="margin-top:2px;">' +
+              '<span>목표 ' + tPct.toFixed(1) + '%</span>' +
               '<span>부족액 ' + formatKRW(gapVal) + '</span>' +
             '</div>' +
           '</div>'
@@ -3782,26 +3895,30 @@
 
     function copyReport() {
       var res = getBucketTotals();
-      var totals = res.totals, grandTotal = res.grandTotal;
+      var totals = res.totals, returnPctTotals = res.returnPctTotals, grandTotal = res.grandTotal;
       var pnlSign = res.totalPnlKRW > 0 ? '+' : '';
       var divInfo = computeDividends(grandTotal, res.fx);
       var cgtInfo = computeCapitalGainsTax();
-      var priorities = computePriorities(totals, grandTotal, res.fx);
+      var priorities = computePriorities(res, grandTotal, res.fx);
       var lines = ['[Portfolio 현황 · 총 ' + formatKRW(grandTotal) + ' (' + pnlSign + res.totalReturnPct.toFixed(2) + '%)]'];
+      lines.push('[공포·탐욕지수] ' + getFearGreedLabel(state.fearGreed));
       lines.push('[' + divInfo.curMonth + '월 예상 배당금] 세후 ' + formatKRW(divInfo.thisMonthNetKRW) + ' · 세전 ' + formatKRW(divInfo.thisMonthGrossKRW) + ' (연 세후 ' + formatKRW(divInfo.annualNetKRW) + ')');
       lines.push('[' + cgtInfo.year + '년 예상 양도세] ' + formatKRW(cgtInfo.estimatedTaxKRW) + ' (해외주식 순차익 ' + (cgtInfo.taxableNetGainKRW > 0 ? '+' : '') + formatKRW(cgtInfo.taxableNetGainKRW) + ')');
       lines.push('');
       state.buckets.forEach(function(b) {
         var v = totals[b.key] || 0;
+        var rp = returnPctTotals[b.key] || 0;
         var p = grandTotal > 0 ? ((v / grandTotal) * 100).toFixed(2) : '0.00';
         var tPct = typeof b.targetPct === 'number' ? b.targetPct.toFixed(1) : getEqualTargetPct(state.buckets.length).toFixed(1);
         var warn = (grandTotal > 0 && (v / grandTotal) * 100 > OVERWEIGHT_TRIM_PCT) ? ' [30%초과]' : '';
-        lines.push('- ' + b.key + ': ' + p + '% / 목표 ' + tPct + '% (' + formatKRW(v) + ')' + warn);
+        lines.push('- ' + b.key + ': ' + p + '% / 목표 ' + tPct + '% · 수익률 ' + (rp > 0 ? '+' : '') + rp.toFixed(2) + '% (' + formatKRW(v) + ')' + warn);
       });
       lines.push('');
-      lines.push('[매수 우선순위]');
+      lines.push('[매수 우선순위 & 매도 신호]');
       priorities.forEach(function(p, i) {
-        var st = p.isOver30 && !p.extremeOversold ? '30% 초과 경계' : (p.eligible ? '매수 가능 · ' + formatKRW(p.allocKRW) : '목표 초과 보류');
+        var st = p.sellRecommend
+          ? '매도 추천 · 약 ' + formatKRW(p.trimAmountKRW)
+          : (p.eligible ? '매수 가능 · ' + formatKRW(p.allocKRW) : '목표 초과 보류');
         lines.push((i + 1) + '. ' + p.key + ' (' + st + ')');
       });
       var text = lines.join('\n');
@@ -3853,8 +3970,32 @@
       document.getElementById('divTaxRate').addEventListener('change', function() { saveState(); renderAll(); });
       document.getElementById('todayBudget').addEventListener('input', renderAll);
       document.getElementById('btnNormalizeTargets').addEventListener('click', normalizeBucketTargetsTo100);
-      document.getElementById('btnAddBucket').addEventListener('click', addCustomBucket);
-      document.getElementById('newBucketName').addEventListener('keydown', function(e) { if (e.key === 'Enter') addCustomBucket(); });
+
+      document.getElementById('fearGreedInput').addEventListener('input', function() {
+        var v = parseFloat(this.value);
+        if (isNaN(v)) return;
+        state.fearGreed = Math.min(100, Math.max(0, Math.round(v)));
+        saveState();
+        renderAll();
+      });
+
+      document.getElementById('sellReturnThreshold').addEventListener('input', function() {
+        var v = parseFloat(this.value);
+        if (isNaN(v) || v <= 0) return;
+        state.sellReturnThreshold = v;
+        saveState();
+        renderAll();
+      });
+
+      document.querySelectorAll('#panel-priority [data-fng]').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+          var v = parseInt(this.getAttribute('data-fng'), 10);
+          if (isNaN(v)) return;
+          state.fearGreed = Math.min(100, Math.max(0, v));
+          saveState();
+          renderAll();
+        });
+      });
 
       var assetChartEl = document.getElementById('assetHistoryChart');
       assetChartEl.addEventListener('mousemove', function(e) { updateAssetHistoryCrosshair(e.clientX); });
