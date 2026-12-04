@@ -7,6 +7,37 @@ export default async function handler(req, res) {
     return res.status(200).end();
   }
 
+  // 한글 종목명 -> 코스피/코스닥 6자리 종목코드 검색 (?action=search&q=...)
+  if (req.query.action === 'search') {
+    const q = String(req.query.q || '').trim();
+    if (!q) {
+      return res.status(200).json({ ok: true, items: [] });
+    }
+    try {
+      const searchUrl = `https://ac.stock.naver.com/ac?q=${encodeURIComponent(q)}&target=stock&st=111&r_lt=111&ng=1&cnt=8`;
+      const sRes = await fetch(searchUrl, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0',
+          Referer: 'https://m.stock.naver.com/'
+        }
+      });
+      if (sRes.ok) {
+        const sJson = await sRes.json();
+        const rawList = Array.isArray(sJson?.items) ? sJson.items : [];
+        const items = rawList
+          .map((row) => {
+            const code = String(row?.code || '').trim();
+            const name = String(row?.name || '').trim();
+            const market = String(row?.typeName || row?.nationCode || '').trim();
+            return { code, name, market };
+          })
+          .filter((it) => /^\d{6}$/.test(it.code) && it.name);
+        return res.status(200).json({ ok: true, items });
+      }
+    } catch (e) {}
+    return res.status(200).json({ ok: true, items: [] });
+  }
+
   try {
     const rawTickers = String(req.query.tickers || '')
       .split(',')
@@ -203,9 +234,9 @@ export default async function handler(req, res) {
     async function fetchFearGreedIndex() {
       const headers = {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-        'Accept': 'application/json, text/plain, */*',
-        'Referer': 'https://edition.cnn.com/markets/fear-and-greed',
-        'Origin': 'https://edition.cnn.com'
+        Accept: 'application/json, text/plain, */*',
+        Referer: 'https://edition.cnn.com/markets/fear-and-greed',
+        Origin: 'https://edition.cnn.com'
       };
 
       try {
@@ -225,6 +256,23 @@ export default async function handler(req, res) {
         }
       } catch (e) {}
 
+      return 50;
+    }
+
+    async function fetchCryptoFearGreedIndex() {
+      try {
+        const cRes = await fetch('https://api.alternative.me/fng/?limit=1', {
+          headers: { 'User-Agent': 'Mozilla/5.0' },
+          cache: 'no-store'
+        });
+        if (cRes.ok) {
+          const cJson = await cRes.json();
+          const val = Number(cJson?.data?.[0]?.value);
+          if (!isNaN(val) && val >= 0 && val <= 100) {
+            return Math.round(val);
+          }
+        }
+      } catch (e) {}
       return 50;
     }
 
@@ -316,13 +364,17 @@ export default async function handler(req, res) {
       };
     });
 
-    const fearGreed = await fetchFearGreedIndex();
+    const [fearGreed, cryptoFearGreed] = await Promise.all([
+      fetchFearGreedIndex(),
+      fetchCryptoFearGreedIndex()
+    ]);
 
     return res.status(200).json({
       ok: true,
       fxRate,
       goldKrw1g,
       fearGreed,
+      cryptoFearGreed,
       prices,
       regularPrices,
       prePostPrices,
