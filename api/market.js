@@ -120,6 +120,32 @@ export default async function handler(req, res) {
       return 'mid';
     }
 
+    // 국내 코스피·코스닥 6자리 종목 실시간/당일 종가 조회 (네이버 증권 모바일 API)
+    async function fetchNaverKrStockPrice(code) {
+      try {
+        const url = `https://m.stock.naver.com/api/stock/${encodeURIComponent(code)}/basic`;
+        const res = await fetch(url, {
+          headers: {
+            'User-Agent': 'Mozilla/5.0',
+            Referer: `https://m.stock.naver.com/domestic/stock/${code}/total`
+          },
+          cache: 'no-store'
+        });
+        if (!res.ok) return null;
+        const json = await res.json();
+        const rawPrice = String(json?.closePrice || '').replace(/,/g, '').trim();
+        const numPrice = Number(rawPrice);
+        if (!isNaN(numPrice) && numPrice > 0) {
+          const marketCode = String(json?.stockExchangeType?.code || json?.marketStatus || '').toUpperCase();
+          return {
+            price: numPrice,
+            isKosdaq: marketCode.includes('KOSDAQ') || marketCode === 'KQ'
+          };
+        }
+      } catch (e) {}
+      return null;
+    }
+
     async function fetchLatestPrePostPrice5m(yahooSym) {
       try {
         const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
@@ -223,11 +249,34 @@ export default async function handler(req, res) {
     async function fetchSymbolWithKrFallback(origSym) {
       const upper = String(origSym || '').trim().toUpperCase();
       if (!upper) return null;
+
       if (/^\d{6}$/.test(upper)) {
-        const ks = await fetchYahooQuoteAndBars(`${upper}.KS`, false);
-        if (ks && ks.regularPrice) return ks;
-        return await fetchYahooQuoteAndBars(`${upper}.KQ`, false);
+        const naverData = await fetchNaverKrStockPrice(upper);
+        // 네이버에서 코스닥 여부까지 판별해 .KQ / .KS 순서 최적화
+        const firstSuffix = naverData?.isKosdaq ? '.KQ' : '.KS';
+        const secondSuffix = naverData?.isKosdaq ? '.KS' : '.KQ';
+
+        let yData = await fetchYahooQuoteAndBars(`${upper}${firstSuffix}`, false);
+        if (!yData || (!yData.regularPrice && (!yData.bars || !yData.bars.length))) {
+          yData = await fetchYahooQuoteAndBars(`${upper}${secondSuffix}`, false);
+        }
+
+        if (naverData && naverData.price > 0) {
+          const bars = yData?.bars || [];
+          if (bars.length) {
+            bars[bars.length - 1].c = naverData.price;
+          }
+          return {
+            regularPrice: naverData.price,
+            extPrice: null,
+            bars,
+            latestRsi: yData?.latestRsi ?? null,
+            bbPos: yData?.bbPos || 'mid'
+          };
+        }
+        return yData;
       }
+
       return await fetchYahooQuoteAndBars(toYahooSymbol(upper), true);
     }
 
