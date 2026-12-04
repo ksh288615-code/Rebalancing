@@ -40,12 +40,12 @@ function calcWilderRsi(closes, period = 14) {
   return result;
 }
 
-async function fetchYahooDailyBars(symbol, limit = 45) {
+async function fetchSingleYahooBars(yahooSymbol, limit = 45) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8000);
 
   try {
-    const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?interval=1d&range=3mo`;
+    const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSymbol)}?interval=1d&range=3mo`;
     const res = await fetch(url, {
       headers: {
         'User-Agent': 'Mozilla/5.0',
@@ -102,11 +102,15 @@ async function fetchYahooDailyBars(symbol, limit = 45) {
   }
 }
 
-function toYahooTicker(rawCode) {
+async function fetchSmartYahooBars(rawCode, limit = 45) {
   const code = String(rawCode || '').trim().toUpperCase();
-  if (!code) return null;
-  if (/^\d{6}$/.test(code)) return `${code}.KS`;
-  return code;
+  if (!code) return [];
+  if (/^\d{6}$/.test(code)) {
+    const ksBars = await fetchSingleYahooBars(`${code}.KS`, limit);
+    if (ksBars.length >= 2) return ksBars;
+    return await fetchSingleYahooBars(`${code}.KQ`, limit);
+  }
+  return await fetchSingleYahooBars(code, limit);
 }
 
 export default async function handler(req, res) {
@@ -118,16 +122,37 @@ export default async function handler(req, res) {
       .map((t) => t.trim().toUpperCase())
       .filter(Boolean);
 
+    const rawExtras = String(req.query?.extra || '')
+      .split(',')
+      .map((t) => t.trim().toUpperCase())
+      .filter(Boolean);
+
     const uniqueTickers = Array.from(new Set(rawTickers));
+    const uniqueExtras = Array.from(new Set(rawExtras));
 
     const chartEntries = await Promise.all(
       Object.entries(INDEX_CHART_SYMBOLS).map(async ([key, yahooSym]) => {
-        const bars = await fetchYahooDailyBars(yahooSym, 45);
+        const bars = await fetchSingleYahooBars(yahooSym, 45);
         return [key, bars];
       })
     );
 
     const charts = Object.fromEntries(chartEntries);
+
+    // 사용자가 추가한 관심종목 및 보유종목 차트 조회
+    const customSymbols = Array.from(
+      new Set([...uniqueTickers, ...uniqueExtras].filter((sym) => sym !== 'GOLD' && !INDEX_CHART_SYMBOLS[sym]))
+    ).slice(0, 15);
+
+    await Promise.all(
+      customSymbols.map(async (sym) => {
+        const bars = await fetchSmartYahooBars(sym, 45);
+        if (bars.length >= 2) {
+          charts[sym] = bars;
+          charts[`CUSTOM_${sym}`] = bars;
+        }
+      })
+    );
 
     const fxBars = charts.FX || [];
     const latestFx = fxBars.length ? fxBars[fxBars.length - 1].c : 1327.73;
@@ -147,9 +172,7 @@ export default async function handler(req, res) {
     await Promise.all(
       uniqueTickers.map(async (code) => {
         if (code === 'GOLD') return;
-        const ySym = toYahooTicker(code);
-        if (!ySym) return;
-        const bars = await fetchYahooDailyBars(ySym, 10);
+        const bars = charts[code] || (await fetchSmartYahooBars(code, 10));
         if (bars.length) {
           const lastPrice = bars[bars.length - 1].c;
           if (typeof lastPrice === 'number' && lastPrice > 0) {
