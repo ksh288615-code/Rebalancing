@@ -434,7 +434,7 @@
       border: 1px solid var(--border);
       border-radius: 10px;
       padding: 10px 13px;
-      margin-bottom: 12px;
+      margin-bottom: 8px;
     }
     .budget-bar label {
       font-size: 0.78rem;
@@ -522,31 +522,13 @@
       font-size: 0.78rem;
       font-weight: 700;
       color: var(--text);
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 8px;
-      flex-wrap: wrap;
     }
     .p-qty-hint {
       font-size: 0.71rem;
       font-weight: 600;
       color: var(--subtext);
-      margin-top: 2px;
+      margin-top: 3px;
     }
-    .btn-exec-buy {
-      background: var(--positive);
-      color: #ffffff;
-      border: none;
-      border-radius: 7px;
-      padding: 6px 10px;
-      font-size: 0.72rem;
-      font-weight: 700;
-      cursor: pointer;
-      white-space: nowrap;
-      flex-shrink: 0;
-    }
-    .btn-exec-buy:hover { background: #065f46; }
     .priority-item.trim-alert .p-rec {
       background: var(--negative-soft);
       color: var(--negative);
@@ -1143,7 +1125,7 @@
       <div class="metric-note" id="kpiDelta">원금 대비 평가손익 · 수익률</div>
     </div>
     <div class="metric-card">
-      <div class="metric-label">1순위 매수 버킷</div>
+      <div class="metric-label">1순위 매수 자산군</div>
       <div class="metric-val" id="kpiTopPick" style="color:#047857;">준비 중</div>
       <div class="metric-note" id="kpiTopGap">종목 등록 후 산출</div>
     </div>
@@ -1180,15 +1162,16 @@
       <div class="panel-header">
         <h2 class="panel-title">매수 우선순위</h2>
       </div>
-      <p class="panel-desc">목표 비중 대비 부족 폭과 자동 수신된 RSI·볼린저밴드 위치를 반영해 오늘 매수할 버킷 순서와 배분액을 계산합니다.</p>
+      <p class="panel-desc">자산군별 목표 비중 대비 부족 폭과 자동 수신된 RSI·볼린저밴드 위치를 반영해 오늘 매수할 순서와 권장 배분액을 계산합니다.</p>
 
       <div id="starterGuideBox" class="onboarding-box">
-        <div class="ob-title">초기 설정 안내</div>
+        <div class="ob-title">처음 사용하는 분을 위한 3단계 안내</div>
         <ol>
-          <li><b>비중·배당</b> 탭에서 버킷별 목표 비중(%)을 설정합니다.</li>
-          <li><b>새 종목 추가</b>에서 티커(예: GPIQ, SCHD) 또는 한국 6자리 코드(예: 005930)와 수량을 입력합니다.</li>
-          <li>권장 배분액 카드의 <b>매수 반영</b> 버튼을 누르면 체결 기록과 비중이 한 번에 갱신됩니다.</li>
+          <li><b>비중·배당</b> 탭에서 자산군 목표 비중(%)을 확인하거나 맞춥니다.</li>
+          <li><b>새 종목 추가</b>에 티커(예: GPIQ, SCHD, 005930)와 수량을 입력합니다.</li>
+          <li>실제 주문 체결 후 <b>매수·매도</b> 탭에서 수량과 단가를 기록합니다.</li>
         </ol>
+        <button type="button" class="btn-main" id="btnGoPortfolioTab" style="margin-top:10px; padding:9px 12px; font-size:0.8rem;">비중·배당 탭에서 종목 등록하러 가기</button>
       </div>
 
       <div id="rebalAlertBox" class="alert-banner">
@@ -1198,6 +1181,12 @@
       <div class="budget-bar">
         <label for="todayBudget">오늘 신규 투자금 (만 원)</label>
         <input type="number" id="todayBudget" value="50" min="0" step="5" />
+      </div>
+      <div class="filter-strip" id="budgetQuickChips" style="margin-bottom:12px;">
+        <button type="button" class="quick-pick-btn" data-budget="10">10만 원</button>
+        <button type="button" class="quick-pick-btn" data-budget="30">30만 원</button>
+        <button type="button" class="quick-pick-btn" data-budget="50">50만 원</button>
+        <button type="button" class="quick-pick-btn" data-budget="100">100만 원</button>
       </div>
       <div id="priorityList"></div>
     </div>
@@ -1230,6 +1219,11 @@
         <div class="field-group">
           <label id="tradeQtyLabel">추가 매수 수량 (주 / g)</label>
           <input type="number" id="tradeQty" class="field-input" placeholder="예: 10" step="any" min="0" />
+          <div class="filter-strip" id="sellRatioChips" style="display:none; margin-top:6px; margin-bottom:0;">
+            <button type="button" class="quick-pick-btn" data-sellratio="0.25">25%</button>
+            <button type="button" class="quick-pick-btn" data-sellratio="0.5">50%</button>
+            <button type="button" class="quick-pick-btn" data-sellratio="1">전량</button>
+          </div>
         </div>
         <div class="field-group">
           <label id="tradePriceLabel">체결 단가</label>
@@ -1275,18 +1269,18 @@
 
     <div class="panel-card">
       <div class="panel-header">
-        <h2 class="panel-title">버킷 및 목표 비중</h2>
+        <h2 class="panel-title">자산군 및 목표 비중</h2>
         <div style="display:flex; align-items:center; gap:6px;">
           <span id="bucketTargetSummary" style="font-size:0.73rem; font-weight:700; color:#047857;">합계 100.0%</span>
           <button type="button" class="btn-ghost" id="btnNormalizeTargets">100% 맞춤</button>
         </div>
       </div>
-      <p class="panel-desc">버킷별 목표 비중(%)을 직접 입력하세요. 합계가 100%가 아닐 때는 100% 맞춤으로 비율을 정렬할 수 있습니다.</p>
+      <p class="panel-desc">자산군별 목표 비중(%)을 직접 입력하세요. 합계가 100%가 아닐 때는 100% 맞춤으로 비율을 정렬할 수 있습니다.</p>
       <div id="bucketDonutBox"></div>
       <div id="bucketBars"></div>
       <div class="add-bucket-bar">
-        <input type="text" id="newBucketName" placeholder="새 버킷 이름 (예: 채권/현금)" maxlength="24" />
-        <input type="color" id="newBucketColor" value="#06b6d4" title="버킷 색상" />
+        <input type="text" id="newBucketName" placeholder="새 자산군 이름 (예: 채권/현금)" maxlength="24" />
+        <input type="color" id="newBucketColor" value="#06b6d4" title="자산군 색상" />
         <button type="button" class="btn-ghost" id="btnAddBucket">+ 추가</button>
       </div>
     </div>
@@ -1308,7 +1302,7 @@
       </div>
       <div class="field-grid-2">
         <div class="field-group">
-          <label>소속 버킷</label>
+          <label>소속 자산군</label>
           <select id="newTickerBucket" class="field-input"></select>
         </div>
         <div class="field-group">
@@ -1417,7 +1411,7 @@
       }).catch(function() {});
     }
 
-    var STORAGE_KEY = 'quant_rebalancer_1111_v31';
+    var STORAGE_KEY = 'quant_rebalancer_1111_v32';
     var OVERWEIGHT_TRIM_PCT = 30.0;
     var CGT_BASIC_DEDUCTION_KRW = 2500000;
     var CGT_TAX_RATE = 0.22;
@@ -1613,6 +1607,7 @@
 
     function loadState() {
       var candidateKeys = [
+        'quant_rebalancer_1111_v32',
         'quant_rebalancer_1111_v31',
         'quant_rebalancer_1111_v30',
         'quant_rebalancer_1111_v29',
@@ -1918,11 +1913,11 @@
       var color = (colorInput && colorInput.value) || '#0284c7';
 
       if (!name) {
-        showToast('버킷 이름을 입력해 주세요');
+        showToast('자산군 이름을 입력해 주세요');
         return;
       }
       if (state.buckets.some(function(b) { return b.key === name; })) {
-        showToast('이미 존재하는 버킷입니다');
+        showToast('이미 존재하는 자산군입니다');
         return;
       }
 
@@ -1941,12 +1936,12 @@
       saveState();
       populateBucketSelect();
       renderAll();
-      showToast('"' + name + '" 버킷이 추가되었습니다');
+      showToast('"' + name + '" 자산군이 추가되었습니다');
     }
 
     function removeCustomBucket(bucketKey) {
       if (state.buckets.length <= 1) {
-        showToast('최소 1개 이상의 버킷이 필요합니다');
+        showToast('최소 1개 이상의 자산군이 필요합니다');
         return;
       }
       var target = state.buckets.find(function(b) { return b.key === bucketKey; });
@@ -1954,8 +1949,8 @@
 
       var hasHoldings = state.holdings.some(function(h) { return h.bucket === bucketKey; });
       var msg = hasHoldings
-        ? '"' + bucketKey + '" 버킷에 속한 종목은 첫 번째 버킷으로 이동합니다. 삭제할까요?'
-        : '"' + bucketKey + '" 버킷을 삭제할까요?';
+        ? '"' + bucketKey + '" 자산군에 속한 종목은 첫 번째 자산군으로 이동합니다. 삭제할까요?'
+        : '"' + bucketKey + '" 자산군을 삭제할까요?';
       if (!confirm(msg)) return;
 
       state.buckets = state.buckets.filter(function(b) { return b.key !== bucketKey; });
@@ -1969,7 +1964,7 @@
       populateBucketSelect();
       populateTradeSelect();
       renderAll();
-      showToast('"' + bucketKey + '" 버킷이 삭제되었습니다');
+      showToast('"' + bucketKey + '" 자산군이 삭제되었습니다');
     }
 
     async function syncMarketData(manual) {
@@ -2140,7 +2135,6 @@
         }
       });
 
-      // 미실현 보유 해외주식(과세 계좌) 평가이익·평가손실 합산 (연말 절세 시뮬레이션용)
       var unrealizedGainKRW = 0;
       var unrealizedLossKRW = 0;
       state.holdings.forEach(function(h) {
@@ -2216,10 +2210,12 @@
       var btnBuy = document.getElementById('btnModeBuy');
       var btnSell = document.getElementById('btnModeSell');
       var qtyLbl = document.getElementById('tradeQtyLabel');
+      var ratioRow = document.getElementById('sellRatioChips');
       var submitBtn = document.getElementById('btnAddTrade');
 
       if (btnBuy) btnBuy.className = 'side-btn' + (activeTradeSide === 'BUY' ? ' active-buy' : '');
       if (btnSell) btnSell.className = 'side-btn' + (activeTradeSide === 'SELL' ? ' active-sell' : '');
+      if (ratioRow) ratioRow.style.display = activeTradeSide === 'SELL' ? 'flex' : 'none';
 
       if (activeTradeSide === 'SELL') {
         if (qtyLbl) qtyLbl.textContent = '매도 수량 (주 / g)';
@@ -2234,6 +2230,15 @@
           submitBtn.classList.remove('btn-sell-mode');
         }
       }
+      updateSellPreview();
+    }
+
+    function applySellRatio(ratio) {
+      var sel = document.getElementById('tradeTicker');
+      var h = sel ? state.holdings.find(function(x) { return x.id === sel.value; }) : null;
+      if (!h || !h.qty) return;
+      var q = ratio >= 1 ? Number(h.qty) : Number((h.qty * ratio).toFixed(4));
+      document.getElementById('tradeQty').value = q;
       updateSellPreview();
     }
 
@@ -2519,61 +2524,28 @@
         '</div>';
     }
 
-    function getBucketOrderPlan(bucketKey, allocKRW, fx) {
-      if (!allocKRW || allocKRW <= 0) return null;
-      var matched = (state.holdings || []).find(function(h) {
+    function getBucketQtyHint(bucketKey, allocKRW, fx) {
+      if (!allocKRW || allocKRW <= 0) return '';
+      var matchedList = (state.holdings || []).filter(function(h) {
         return h.bucket === bucketKey && Number(h.price) > 0;
       });
-      if (!matched) return null;
-      var unitKRW = matched.currency === 'USD' ? Number(matched.price) * fx : Number(matched.price);
-      if (!unitKRW || unitKRW <= 0) return null;
-      var approxQty = allocKRW / unitKRW;
-      var execQty = matched.currency === 'USD'
-        ? Number(approxQty.toFixed(2))
-        : (approxQty >= 1 ? Math.floor(approxQty) : Number(approxQty.toFixed(2)));
-      var fmtQty = approxQty >= 10 ? Math.floor(approxQty) + '주' : approxQty.toFixed(1) + '주';
-      return {
-        holdingId: matched.id,
-        holdingName: matched.name,
-        execQty: execQty > 0 ? execQty : Number(approxQty.toFixed(2)),
-        unitPrice: Number(matched.price),
-        hintText: matched.name + ' 현재가 기준 약 ' + fmtQty
-      };
+      if (!matchedList.length) return '';
+
+      var hints = matchedList.map(function(h) {
+        var unitKRW = h.currency === 'USD' ? Number(h.price) * fx : Number(h.price);
+        if (!unitKRW || unitKRW <= 0) return '';
+        var approxQty = allocKRW / unitKRW;
+        var fmtQty = approxQty >= 10 ? Math.floor(approxQty) + '주' : approxQty.toFixed(1) + '주';
+        return h.name + ' 약 ' + fmtQty;
+      }).filter(Boolean);
+
+      return hints.length ? '참고 환산: ' + hints.join(' · ') : '';
     }
 
-    function executeQuickBuy(holdingId, qty, price) {
-      var h = state.holdings.find(function(x) { return x.id === holdingId; });
-      if (!h || !qty || qty <= 0 || !price || price <= 0) return;
-
-      var now = new Date();
-      var dateStr = (now.getMonth() + 1) + '/' + now.getDate() + ' ' + String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
-      var prevAvg = Number(h.avgBuyPrice) || Number(h.price) || price;
-      var prevQty = Number(h.qty) || 0;
-      var nextQty = Number((prevQty + qty).toFixed(4));
-      var nextAvg = nextQty > 0 ? ((prevQty * prevAvg + qty * price) / nextQty) : price;
-
-      h.qty = nextQty;
-      h.avgBuyPrice = Number(nextAvg.toFixed(4));
-      h.price = price;
-
-      state.logs.unshift({
-        logId: Date.now(),
-        side: 'BUY',
-        year: now.getFullYear(),
-        date: dateStr,
-        tickerId: h.id,
-        name: h.name,
-        account: h.account || '일반계좌',
-        currency: h.currency,
-        qty: qty,
-        price: price,
-        prevAvgBuyPrice: prevAvg
-      });
-
-      saveState();
-      populateTradeSelect();
-      renderAll();
-      showToast(h.name + ' +' + qty + '주 즉시 반영 완료');
+    function getRsiStatusLabel(rsi) {
+      if (rsi <= 30) return rsi + ' (과매도)';
+      if (rsi >= 70) return rsi + ' (과열)';
+      return rsi + ' (중립)';
     }
 
     function computePriorities(totals, grandTotal, fx) {
@@ -2628,11 +2600,11 @@
       items.forEach(function(item) {
         if (!item.eligible || budgetKRW <= 0 || totalWeight <= 0) {
           item.allocKRW = 0;
-          item.orderPlan = null;
+          item.qtyHint = '';
         } else {
           var w = Math.max(5, item.gapPct + (55 - item.rsi) * 0.3);
           item.allocKRW = Math.round((budgetKRW * (w / totalWeight)) / 1000) * 1000;
-          item.orderPlan = getBucketOrderPlan(item.key, item.allocKRW, fx || 1327.73);
+          item.qtyHint = getBucketQtyHint(item.key, item.allocKRW, fx || 1327.73);
         }
       });
 
@@ -2661,7 +2633,7 @@
         box.classList.add('is-dip');
         box.innerHTML = '<b>역발상 매수 신호 (RSI ≤ 30):</b> ' + dipList.map(function(x) { return x.key + ' (RSI ' + x.rsi + ')'; }).join(', ');
       } else {
-        box.textContent = '정상 범위: 30% 초과 버킷이 없으며 목표 비중 격차 및 지표 점수 기준으로 배분액을 계산 중입니다.';
+        box.textContent = '정상 범위: 30% 초과 자산군이 없으며 목표 비중 격차 및 지표 점수 기준으로 배분액을 계산 중입니다.';
       }
     }
 
@@ -3440,15 +3412,11 @@
           : (!p.eligible
               ? '목표 ' + p.targetPct.toFixed(1) + '% 초과 (' + p.pct.toFixed(1) + '%) — RSI 30 이하 전까지 보류'
               : (p.extremeOversold
-                  ? 'RSI ' + p.rsi + ' 역발상 매수 대상 · 권장 ' + formatKRW(p.allocKRW)
-                  : '권장 매수액 ' + formatKRW(p.allocKRW) + ' · ' + p.mainTicker));
+                  ? 'RSI ' + p.rsi + ' 역발상 매수 대상 · 권장 배분액 ' + formatKRW(p.allocKRW)
+                  : '권장 배분액 ' + formatKRW(p.allocKRW) + ' · ' + p.mainTicker));
 
-        var plan = p.orderPlan;
-        var qtyHintHtml = (p.eligible && plan)
-          ? '<div class="p-qty-hint">' + plan.hintText + '</div>'
-          : '';
-        var execBtnHtml = (p.eligible && plan && p.allocKRW > 0)
-          ? '<button type="button" class="btn-exec-buy" data-execid="' + plan.holdingId + '" data-execqty="' + plan.execQty + '" data-execprice="' + plan.unitPrice + '">+' + plan.execQty + '주 반영</button>'
+        var qtyHintHtml = (p.eligible && p.qtyHint)
+          ? '<div class="p-qty-hint">' + p.qtyHint + '</div>'
           : '';
 
         return (
@@ -3462,10 +3430,10 @@
               '<span>목표 ' + p.targetPct.toFixed(1) + '% 대비 <b>' + (p.gapPct > 0 ? '-' + p.gapPct.toFixed(1) + '%' : '+' + Math.abs(p.gapPct).toFixed(1) + '%') + '</b></span>' +
             '</div>' +
             '<div class="p-indicators">' +
-              '<div class="ctrl-box"><span>RSI(14)</span><strong>' + p.rsi + '</strong></div>' +
+              '<div class="ctrl-box"><span>RSI(14)</span><strong>' + getRsiStatusLabel(p.rsi) + '</strong></div>' +
               '<div class="ctrl-box"><span>볼린저</span><strong>' + bbLabel + '</strong></div>' +
             '</div>' +
-            '<div class="p-rec"><div><div>' + recText + '</div>' + qtyHintHtml + '</div>' + execBtnHtml + '</div>' +
+            '<div class="p-rec"><div>' + recText + '</div>' + qtyHintHtml + '</div>' +
           '</div>'
         );
       }).join('');
@@ -3691,14 +3659,23 @@
       document.getElementById('btnAddBucket').addEventListener('click', addCustomBucket);
       document.getElementById('newBucketName').addEventListener('keydown', function(e) { if (e.key === 'Enter') addCustomBucket(); });
 
-      document.getElementById('priorityList').addEventListener('click', function(e) {
-        var btn = e.target.closest('[data-execid]');
-        if (!btn) return;
-        executeQuickBuy(
-          btn.getAttribute('data-execid'),
-          parseFloat(btn.getAttribute('data-execqty')),
-          parseFloat(btn.getAttribute('data-execprice'))
-        );
+      document.getElementById('btnGoPortfolioTab').addEventListener('click', function() {
+        var radio = document.getElementById('radio-portfolio');
+        if (radio) radio.checked = true;
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+
+      document.getElementById('budgetQuickChips').addEventListener('click', function(e) {
+        var chip = e.target.closest('[data-budget]');
+        if (!chip) return;
+        document.getElementById('todayBudget').value = chip.getAttribute('data-budget');
+        renderAll();
+      });
+
+      document.getElementById('sellRatioChips').addEventListener('click', function(e) {
+        var chip = e.target.closest('[data-sellratio]');
+        if (!chip) return;
+        applySellRatio(parseFloat(chip.getAttribute('data-sellratio')));
       });
 
       document.getElementById('btnModeBuy').addEventListener('click', function() { setTradeSide('BUY'); });
