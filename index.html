@@ -1337,7 +1337,7 @@
       <div class="panel-header">
         <h2 class="panel-title">보유 종목 상세</h2>
       </div>
-      <p class="panel-desc">현재가·평단가·평가금액은 자동 잠금 상태입니다. 초기 평단가 보정이 필요할 때만 <b>평단</b> 배지를 눌러 수정하세요.</p>
+      <p class="panel-desc">현재가·평단가·평가금액은 자동 잠금 상태입니다. 자산군·계좌·수량·예상 배당률·배당주기를 언제든 바꿀 수 있습니다.</p>
       <div class="filter-strip" id="accountFilterStrip">
         <button type="button" class="filter-chip active" data-acct="ALL">전체</button>
         <button type="button" class="filter-chip" data-acct="중개형 ISA">중개형 ISA</button>
@@ -1399,7 +1399,7 @@
       }).catch(function() {});
     }
 
-    var STORAGE_KEY = 'quant_rebalancer_1111_v34';
+    var STORAGE_KEY = 'quant_rebalancer_1111_v35';
     var OVERWEIGHT_TRIM_PCT = 30.0;
     var CGT_BASIC_DEDUCTION_KRW = 2500000;
     var CGT_TAX_RATE = 0.22;
@@ -1665,21 +1665,72 @@
     }
 
     function loadState() {
+      var candidateKeys = [
+        'quant_rebalancer_1111_v35',
+        'quant_rebalancer_1111_v34',
+        'quant_rebalancer_1111_v33',
+        'quant_rebalancer_1111_v32',
+        'quant_rebalancer_1111_v31',
+        'quant_rebalancer_1111_v30',
+        'quant_rebalancer_1111_v29',
+        'quant_rebalancer_1111_v28',
+        'quant_rebalancer_1111_v27',
+        'quant_rebalancer_1111_v26',
+        'quant_rebalancer_1111_v25',
+        'quant_rebalancer_1111_v24',
+        'quant_rebalancer_1111_v23',
+        'quant_rebalancer_1111_v22',
+        'quant_rebalancer_1111_v21',
+        'quant_rebalancer_1111_v20',
+        'quant_rebalancer_1111_v19',
+        'quant_rebalancer_1111_v18',
+        'quant_rebalancer_1111_v17',
+        'quant_rebalancer_1111_v16',
+        'quant_rebalancer_1111_v15',
+        'quant_rebalancer_1111_v14',
+        'quant_rebalancer_1111_v13',
+        'quant_rebalancer_1111_v12',
+        'quant_rebalancer_1111_v11',
+        'quant_rebalancer_1111_v10'
+      ];
       try {
-        var raw = localStorage.getItem(STORAGE_KEY);
-        if (raw) {
-          var parsed = JSON.parse(raw);
-          if (parsed && typeof parsed === 'object') {
-            if (!Array.isArray(parsed.holdings)) parsed.holdings = [];
-            if (!Array.isArray(parsed.logs)) parsed.logs = [];
-            if (!Array.isArray(parsed.customChartSymbols)) parsed.customChartSymbols = [];
-            if (!parsed.customChartNames) parsed.customChartNames = {};
-            if (!Array.isArray(parsed.dailyHistory)) parsed.dailyHistory = [];
-            if (!parsed.priceSources) parsed.priceSources = {};
-            if (!parsed.charts) parsed.charts = {};
-            ensureBucketsAndIndicators(parsed);
-            return parsed;
+        for (var k = 0; k < localStorage.length; k++) {
+          var keyName = localStorage.key(k);
+          if (keyName && keyName.indexOf('quant_rebalancer') === 0 && candidateKeys.indexOf(keyName) === -1) {
+            candidateKeys.push(keyName);
           }
+        }
+        var bestParsed = null;
+        for (var i = 0; i < candidateKeys.length; i++) {
+          var raw = localStorage.getItem(candidateKeys[i]);
+          if (!raw) continue;
+          var parsed = JSON.parse(raw);
+          if (!parsed || !Array.isArray(parsed.holdings)) continue;
+          if (!bestParsed) bestParsed = parsed;
+          if ((parsed.logs && parsed.logs.length > 0) || parsed.holdings.length > 0 || (parsed.dailyHistory && parsed.dailyHistory.length > 0)) {
+            bestParsed = parsed;
+            break;
+          }
+        }
+        if (bestParsed) {
+          if (!bestParsed.priceSources) bestParsed.priceSources = {};
+          if (!bestParsed.charts) bestParsed.charts = {};
+          if (!Array.isArray(bestParsed.customChartSymbols)) bestParsed.customChartSymbols = [];
+          if (!bestParsed.customChartNames) bestParsed.customChartNames = {};
+          if (!Array.isArray(bestParsed.dailyHistory)) bestParsed.dailyHistory = [];
+          bestParsed.holdings.forEach(function(h) {
+            if (!h.symbol) {
+              if (h.id === 'GOLD') h.symbol = '411060';
+              else if (h.id === 'SOL_SCHD') h.symbol = '452360';
+              else if (h.id === 'TIGER_CC') h.symbol = '441680';
+              else h.symbol = h.id;
+            }
+            if (typeof h.builtIn === 'undefined') {
+              h.builtIn = ['GOLD', 'SOL_SCHD', 'TIGER_CC', 'GPIQ', 'QLD', 'QQQM'].indexOf(h.id) !== -1;
+            }
+          });
+          ensureBucketsAndIndicators(bestParsed);
+          return bestParsed;
         }
       } catch (e) {}
       var fresh = JSON.parse(JSON.stringify(DEFAULT_STATE));
@@ -2899,6 +2950,15 @@
     function updateHoldingDirect(id, field, val) {
       var h = state.holdings.find(function(x) { return x.id === id; });
       if (!h) return;
+      if (field === 'bucket') {
+        var exists = state.buckets.some(function(b) { return b && b.key === val; });
+        if (!exists) return;
+        h.bucket = val;
+        saveState();
+        renderAll();
+        showToast(h.name + ' → "' + val + '" 자산군으로 변경됨');
+        return;
+      }
       if (field === 'divFreq') {
         h.divFreq = val;
         if (val === 'none') h.divYield = 0;
@@ -3571,6 +3631,9 @@
           var pnlSign = itemPnlKRW > 0 ? '+' : '';
           var priceTxt = h.currency === 'USD' ? '$' + Number(h.price).toFixed(2) : Math.round(h.price).toLocaleString('ko-KR') + '원';
           var avgTxt = h.currency === 'USD' ? '$' + avgCost.toFixed(2) : Math.round(avgCost).toLocaleString('ko-KR') + '원';
+          var bucketOptionsHtml = state.buckets.map(function(b) {
+            return '<option value="' + b.key + '"' + (h.bucket === b.key ? ' selected' : '') + '>' + b.key + '</option>';
+          }).join('');
 
           return (
             '<div class="holding-card">' +
@@ -3589,6 +3652,7 @@
                 '<div class="h-controls">' +
                   '<span class="locked-tag">현재가 ' + priceTxt + '</span>' +
                   '<span class="locked-tag is-unlockable" data-editavg="' + h.id + '" title="눌러서 초기 평단가 보정">평단 ' + avgTxt + '</span>' +
+                  '<select class="hold-input inline-inp" data-id="' + h.id + '" data-field="bucket" title="소속 자산군 변경">' + bucketOptionsHtml + '</select>' +
                   '<select class="hold-input inline-inp" data-id="' + h.id + '" data-field="account">' +
                     '<option value="중개형 ISA"' + (acct === '중개형 ISA' ? ' selected' : '') + '>중개형 ISA</option>' +
                     '<option value="연금저축"' + (acct === '연금저축' ? ' selected' : '') + '>연금저축</option>' +
