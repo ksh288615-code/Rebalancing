@@ -913,7 +913,7 @@ function renderDividendSection(divInfo, grandTotal) {
   document.getElementById('bannerDivSub').textContent = '연간 예상 세후 ' + formatKRW(divInfo.annualNetKRW) + ' · 세전 ' + formatKRW(divInfo.annualGrossKRW);
   document.getElementById('divCardTitle').textContent = m + '월 예상 배당금 상세';
   document.getElementById('divYieldBadge').textContent = '연배당률 ' + divInfo.portfolioYieldPct.toFixed(2) + '%';
-  renderDividendCalendarChart(divInfo);
+  if (typeof renderDividendCalendarChart === 'function') renderDividendCalendarChart(divInfo);
 
   var detailBox = document.getElementById('dividendDetailBox');
   if (!detailBox) return;
@@ -996,11 +996,13 @@ async function verifyTickerAvailability(rawCode, matchedKnown) {
   } catch (e) {}
 
   try {
-    var fb = await fetchFallbackYahooBars(code);
-    var lastBar = fb && fb.bars && fb.bars.length ? fb.bars[fb.bars.length - 1] : null;
-    var metaReg = fb && fb.meta && typeof fb.meta.regularMarketPrice === 'number' && fb.meta.regularMarketPrice > 0 ? fb.meta.regularMarketPrice : null;
-    var resolvedPrice = metaReg || (lastBar && typeof lastBar.c === 'number' && lastBar.c > 0 ? lastBar.c : null);
-    if (resolvedPrice) return { ok: true, price: resolvedPrice, reason: '' };
+    if (typeof fetchFallbackYahooBars === 'function') {
+      var fb = await fetchFallbackYahooBars(code);
+      var lastBar = fb && fb.bars && fb.bars.length ? fb.bars[fb.bars.length - 1] : null;
+      var metaReg = fb && fb.meta && typeof fb.meta.regularMarketPrice === 'number' && fb.meta.regularMarketPrice > 0 ? fb.meta.regularMarketPrice : null;
+      var resolvedPrice = metaReg || (lastBar && typeof lastBar.c === 'number' && lastBar.c > 0 ? lastBar.c : null);
+      if (resolvedPrice) return { ok: true, price: resolvedPrice, reason: '' };
+    }
   } catch (e) {}
 
   if (!matchedKnown && !/^[A-Z0-9.\-^=]{1,12}$/.test(code)) {
@@ -1199,7 +1201,7 @@ function updateHoldingDirect(id, field, val) {
     if (!state.buckets.some(function(b) { return b && b.key === val; })) return;
     h.bucket = val; saveState(); renderAll(); showToast(h.name + ' → "' + val + '" 자산군으로 변경됨'); return;
   }
-  if (field === 'divFreq') { h.divFreq = val; if (val === 'none') h.divYield = 0; }
+  if (field === 'divFreq') { h.divFreq = val; h.divManual = true; if (val === 'none') h.divYield = 0; }
   else if (field === 'account') {
     h.account = val;
     saveState(); populateTradeSelect(); renderAll();
@@ -1214,6 +1216,8 @@ function updateHoldingDirect(id, field, val) {
       var mult = h.currency === 'USD' ? fx : 1;
       var avgCost = Number(h.avgBuyPrice) > 0 ? Number(h.avgBuyPrice) : Number(h.price);
       h.principalKRW = Math.round(num * avgCost * mult);
+    } else if (field === 'divYield') {
+      h.divManual = true;
     }
     h[field] = num;
   }
