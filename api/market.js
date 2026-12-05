@@ -2,6 +2,9 @@ const INDEX_SYMBOL_MAP = {
   SP500: '^GSPC',
   NASDAQ: '^IXIC',
   NQ: 'NQ=F',
+  ES: 'ES=F',
+  YM: 'YM=F',
+  RTY: 'RTY=F',
   SOX: '^SOX',
   KOSPI: '^KS11',
   KOSDAQ: '^KQ11',
@@ -530,7 +533,7 @@ export default async function handler(req, res) {
     : [];
 
   const allSymbols = Array.from(
-    new Set(['FX', 'JPY100', 'GOLD', 'SP500', 'NASDAQ', 'NQ', 'SOX', 'KOSPI', 'KOSDAQ', 'KOSPI_NIGHT', 'BTC', 'ETH', ...requestedTickers, ...requestedExtras])
+    new Set(['FX', 'JPY100', 'GOLD', 'SP500', 'NASDAQ', 'NQ', 'ES', 'YM', 'RTY', 'SOX', 'KOSPI', 'KOSDAQ', 'KOSPI_NIGHT', 'BTC', 'ETH', ...requestedTickers, ...requestedExtras])
   );
 
   const prices = {};
