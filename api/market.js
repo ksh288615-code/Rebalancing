@@ -1,6 +1,6 @@
 // ============================================================================
-// [덮어쓰기 통합본] api/market.js
-// - 기존 시세·RSI·다중 지수/환율/야간선물/시간외/공포탐욕 응답 구조 유지
+// [전체 코드] api/market.js
+// - 기존 시세·RSI·다중 지수/환율/야간선물/시간외 응답 구조 유지
 // - 국내(KR) / 해외(US) 바이오 종목 이슈 사유(issueCategory, issueReason, issueUpdatedAt) 자동 부착
 // ============================================================================
 
@@ -145,7 +145,6 @@ async function fetchBiotechHeadline(item) {
   }
 }
 
-// 기존 앱의 주요 지수/원자재/환율/야간선물 일봉 및 RSI 묶음 조회
 async function fetchCoreMacroIndicators() {
   const targets = {
     GOLD: 'GC=F',
