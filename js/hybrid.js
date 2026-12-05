@@ -213,7 +213,7 @@ function computePortfolioPriority(buckets, totalPortfolioValue) {
   var buyRanking = evaluatedBuckets.slice().sort(function(a, b) { return b.finalBucketScore - a.finalBucketScore; });
   var rebalanceAlerts = evaluatedBuckets
     .filter(function(b) { return b.rebalanceAlert; })
-    .sort(function(a, b) { return (b.currentWeight - b.rebalanceThreshold) - (a.currentWeight - a.rebalanceThreshold); });
+    .sort(function(a, b) { return (b.currentWeight - b.rebalanceThreshold) - (a.currentWeight - b.rebalanceThreshold); });
 
   var primaryBucket = buyRanking[0] || null;
 
@@ -408,19 +408,37 @@ function renderRebalanceAlert(priorities, grandTotal) {
   var dipList = priorities.filter(function(p) { return p.rsi <= 30; });
   var fng = Number(state.fearGreed) || 50;
   box.className = 'alert-banner';
+
   if (grandTotal <= 0) {
     box.innerHTML = '<div class="alert-line">현재 심리: <b>' + getFearGreedLabel(fng) + '</b> · 종목 등록 후 매수 우선순위와 매도 추천이 표시됩니다.</div>';
     return;
   }
 
   var lines = [];
-  if (sellList.length) sellList.forEach(function(x) {
-    var topSell = x.sellCandidates && x.sellCandidates[0];
-    var targetTxt = topSell ? (' · 매도 대상: <b>' + topSell.name + ' [' + topSell.account + ']</b>') : '';
-    lines.push('<div class="alert-line"><b>매도 추천 · ' + x.key + '</b> (' + x.sellReasons.join(', ') + ')' + targetTxt + (x.trimAmountKRW > 0 ? ' · 약 ' + formatKRW(x.trimAmountKRW) : '') + '</div>');
-  });
-  if (overRetOnlyList.length) lines.push('<div class="alert-line"><b>원금 수익률 기준 도달:</b> ' + overRetOnlyList.map(function(x) { return x.key + ' (+' + x.retPct.toFixed(1) + '%)'; }).join(', ') + '</div>');
-  if (dipList.length || fng <= 30) lines.push('<div class="alert-line"><b>역발상 매수 신호:</b> ' + (dipList.length ? dipList.map(function(x) { return x.key + ' (RSI ' + x.rsi + ')'; }).join(', ') : '시장 심리 ' + fng + '점') + '</div>');
+  if (sellList.length) {
+    sellList.forEach(function(x) {
+      var topSell = x.sellCandidates && x.sellCandidates[0];
+      var amtStr = x.trimAmountKRW > 0 ? formatKRW(x.trimAmountKRW) : '일부 축소';
+      var reasonStr = x.sellReasons.join(', ');
+      var targetLine = topSell
+        ? '<div style="margin-top:3px; padding-left:8px; color:#1e293b; word-break:keep-all;">• 매도 대상: <b>' + topSell.name + '</b> <span style="color:#64748b; font-size:0.75rem;">[' + topSell.account + ']</span> · 예상 정리액: <b style="color:#991b1b; white-space:nowrap;">' + amtStr + '</b></div>'
+        : '<div style="margin-top:3px; padding-left:8px; color:#1e293b;">• 예상 정리액: <b style="color:#991b1b; white-space:nowrap;">' + amtStr + '</b></div>';
+
+      lines.push(
+        '<div style="padding:8px 10px; margin-bottom:8px; border-radius:8px; background:rgba(255,255,255,0.65); border-left:3px solid #dc2626;">' +
+          '<div style="font-weight:700; color:#991b1b; word-break:keep-all;">매도 추천 · ' + x.key + ' <span style="font-weight:500; color:#475569; font-size:0.78rem;">(' + reasonStr + ')</span></div>' +
+          targetLine +
+        '</div>'
+      );
+    });
+  }
+
+  if (overRetOnlyList.length) {
+    lines.push('<div class="alert-line" style="margin-top:4px; word-break:keep-all;"><b>원금 수익률 기준 도달:</b> ' + overRetOnlyList.map(function(x) { return x.key + ' (+' + x.retPct.toFixed(1) + '%)'; }).join(', ') + '</div>');
+  }
+  if (dipList.length || fng <= 30) {
+    lines.push('<div class="alert-line" style="margin-top:4px; word-break:keep-all;"><b>역발상 매수 신호:</b> ' + (dipList.length ? dipList.map(function(x) { return x.key + ' (RSI ' + x.rsi + ')'; }).join(', ') : '시장 심리 ' + fng + '점') + '</div>');
+  }
 
   if (!lines.length) {
     box.innerHTML = '<div class="alert-line">정상 범위 (' + getFearGreedLabel(fng) + '): 매도 기준 초과 자산군이 없으며 비대칭 하이브리드 차등 점수로 매수 우선순위를 산출 중입니다.</div>';
