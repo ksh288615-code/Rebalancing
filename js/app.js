@@ -563,8 +563,24 @@ document.addEventListener('DOMContentLoaded', function() {
   var manualModal = document.getElementById('manualModal');
   var btnOpenManual = document.getElementById('btnOpenManual');
   var btnCloseManual = document.getElementById('btnCloseManual');
+  var btnManualPage1 = document.getElementById('btnManualPage1');
+  var btnManualPage2 = document.getElementById('btnManualPage2');
+  var manualPage1 = document.getElementById('manualPage1');
+  var manualPage2 = document.getElementById('manualPage2');
+  var manualPageIndicator = document.getElementById('manualPageIndicator');
+
+  function setManualPage(pageNum) {
+    var isFirst = pageNum !== 2;
+    if (manualPage1) manualPage1.classList.toggle('is-active', isFirst);
+    if (manualPage2) manualPage2.classList.toggle('is-active', !isFirst);
+    if (btnManualPage1) btnManualPage1.classList.toggle('active', isFirst);
+    if (btnManualPage2) btnManualPage2.classList.toggle('active', !isFirst);
+    if (manualPageIndicator) manualPageIndicator.textContent = isFirst ? '(1/2)' : '(2/2)';
+  }
+
   if (btnOpenManual && manualModal) {
     btnOpenManual.addEventListener('click', function() {
+      setManualPage(1);
       manualModal.classList.add('is-open');
     });
   }
@@ -572,6 +588,12 @@ document.addEventListener('DOMContentLoaded', function() {
     btnCloseManual.addEventListener('click', function() {
       manualModal.classList.remove('is-open');
     });
+  }
+  if (btnManualPage1) {
+    btnManualPage1.addEventListener('click', function() { setManualPage(1); });
+  }
+  if (btnManualPage2) {
+    btnManualPage2.addEventListener('click', function() { setManualPage(2); });
   }
   if (manualModal) {
     manualModal.addEventListener('click', function(e) {
