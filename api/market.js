@@ -29,7 +29,7 @@ const NAVER_INDEX_CODE_MAP = {
   KOSDAQ: 'KOSDAQ'
 };
 
-const KNOWN_DIVIDEND_PROFILES = {
+const FALLBACK_DIVIDEND_PROFILES = {
   SCHD: { divYield: 3.5, divFreq: 'quarterly' },
   GPIQ: { divYield: 9.5, divFreq: 'monthly' },
   JEPI: { divYield: 7.2, divFreq: 'monthly' },
@@ -38,9 +38,12 @@ const KNOWN_DIVIDEND_PROFILES = {
   VOO:  { divYield: 1.3, divFreq: 'quarterly' },
   QQQ:  { divYield: 0.6, divFreq: 'quarterly' },
   QQQM: { divYield: 0.6, divFreq: 'quarterly' },
-  QLD:  { divYield: 0.2, divFreq: 'annual' },
+  QLD:  { divYield: 0.2, divFreq: 'quarterly' },
   SGOV: { divYield: 4.8, divFreq: 'monthly' },
-  BIL:  { divYield: 4.7, divFreq: 'monthly' }
+  BIL:  { divYield: 4.7, divFreq: 'monthly' },
+  GOLD: { divYield: 0.0, divFreq: 'none' },
+  KRX_GOLD: { divYield: 0.0, divFreq: 'none' },
+  '411060': { divYield: 0.0, divFreq: 'none' }
 };
 
 function calcWilderRsiSeries(closes, period) {
@@ -72,6 +75,37 @@ function isKoreanStockCode(code) {
   return /^\d{6}$/.test(String(code || '').trim());
 }
 
+function inferDividendFromEvents(divEventsObj, refPrice) {
+  if (!divEventsObj || typeof divEventsObj !== 'object' || !refPrice || refPrice <= 0) {
+    return null;
+  }
+  const nowSec = Math.floor(Date.now() / 1000);
+  const oneYearAgoSec = nowSec - 370 * 86400;
+  const entries = Object.values(divEventsObj)
+    .map((ev) => ({
+      amount: Number(ev && ev.amount),
+      date: Number(ev && ev.date)
+    }))
+    .filter((ev) => !isNaN(ev.amount) && ev.amount > 0 && !isNaN(ev.date) && ev.date >= oneYearAgoSec)
+    .sort((a, b) => a.date - b.date);
+
+  if (!entries.length) {
+    return { divYield: 0, divFreq: 'none' };
+  }
+
+  const annualSum = entries.reduce((sum, ev) => sum + ev.amount, 0);
+  const rawYield = (annualSum / refPrice) * 100;
+  const divYield = Number(Math.min(100, Math.max(0, rawYield)).toFixed(2));
+
+  let divFreq = 'quarterly';
+  if (entries.length >= 10) divFreq = 'monthly';
+  else if (entries.length >= 3) divFreq = 'quarterly';
+  else if (entries.length === 2) divFreq = 'semiannual';
+  else divFreq = 'annual';
+
+  return { divYield, divFreq };
+}
+
 function parseNaverCandleXml(xmlText) {
   const itemMatches = String(xmlText || '').match(/<item\s+data="([^"]+)"/gi) || [];
   const bars = [];
@@ -95,6 +129,46 @@ function parseNaverCandleXml(xmlText) {
     });
   }
   return bars;
+}
+
+function parseNaverDividendInfo(basicJson, regularPrice) {
+  if (!basicJson || typeof basicJson !== 'object') return null;
+
+  const parseNum = (v) => {
+    if (v == null) return NaN;
+    const n = Number(String(v).replace(/[,%원\s]/g, ''));
+    return isNaN(n) ? NaN : n;
+  };
+
+  let yieldVal = NaN;
+  const candidateFields = [
+    basicJson.dividendYield,
+    basicJson.dividendYieldRatio,
+    basicJson.marketDividendYield
+  ];
+  for (let i = 0; i < candidateFields.length; i++) {
+    const parsed = parseNum(candidateFields[i]);
+    if (!isNaN(parsed) && parsed >= 0) {
+      yieldVal = parsed;
+      break;
+    }
+  }
+
+  if (isNaN(yieldVal) && regularPrice > 0) {
+    const dps = parseNum(basicJson.dividend || basicJson.perShareDividend);
+    if (!isNaN(dps) && dps > 0) {
+      yieldVal = (dps / regularPrice) * 100;
+    }
+  }
+
+  if (isNaN(yieldVal)) return null;
+
+  const nameStr = String(basicJson.stockName || '');
+  const isMonthlyEtf = /월배당|커버드콜|타겟|프리미엄/i.test(nameStr);
+  const divYield = Number(Math.min(100, Math.max(0, yieldVal)).toFixed(2));
+  const divFreq = divYield <= 0 ? 'none' : (isMonthlyEtf ? 'monthly' : 'quarterly');
+
+  return { divYield, divFreq };
 }
 
 async function fetchNaverStockQuoteAndBars(code) {
@@ -141,10 +215,13 @@ async function fetchNaverStockQuoteAndBars(code) {
       b.rsi = rsis[idx];
     });
 
+    const dividendInfo = parseNaverDividendInfo(basicJson, regularPrice);
+
     return {
       bars: slicedBars,
       regularPrice,
       extPrice: null,
+      dividendInfo,
       source: 'NAVER'
     };
   } catch (e) {
@@ -182,6 +259,7 @@ async function fetchNaverIndexBars(indexKey) {
       bars: slicedBars,
       regularPrice: slicedBars[slicedBars.length - 1].c,
       extPrice: null,
+      dividendInfo: null,
       source: 'NAVER_IDX'
     };
   } catch (e) {
@@ -198,7 +276,6 @@ function toYahooSymbol(rawCode) {
   return u;
 }
 
-// 5분봉(includePrePost=true)에서 금요일 애프터장 및 선물 최종 체결가 추출
 async function fetchYahooPrePostLastPrice(yahooSym) {
   try {
     const url =
@@ -253,16 +330,24 @@ async function fetchYahooPrePostLastPrice(yahooSym) {
   }
 }
 
-async function fetchYahooChart(yahooSym, allowIntradayExt) {
+async function fetchYahooChart(yahooSym, allowIntradayExt, includeDivEvents) {
   if (!yahooSym) return null;
+  const isFutures = /=F$/i.test(yahooSym);
+  const needIntraday = allowIntradayExt || isFutures;
+  const rangeStr = includeDivEvents ? '1y' : '3mo';
+  const eventsQuery = includeDivEvents ? '&events=div' : '';
+
   const dailyUrl =
     'https://query1.finance.yahoo.com/v8/finance/chart/' +
     encodeURIComponent(yahooSym) +
-    '?interval=1d&range=3mo&includePrePost=true';
+    '?interval=1d&range=' +
+    rangeStr +
+    '&includePrePost=true' +
+    eventsQuery;
 
   const [res, intradaySup] = await Promise.all([
     fetch(dailyUrl, { headers: { 'User-Agent': 'Mozilla/5.0' } }),
-    allowIntradayExt ? fetchYahooPrePostLastPrice(yahooSym) : Promise.resolve(null)
+    needIntraday ? fetchYahooPrePostLastPrice(yahooSym) : Promise.resolve(null)
   ]);
 
   if (!res.ok && !intradaySup) return null;
@@ -296,42 +381,54 @@ async function fetchYahooChart(yahooSym, allowIntradayExt) {
   const meta = (result && result.meta) || {};
   const metaReg =
     typeof meta.regularMarketPrice === 'number' && meta.regularMarketPrice > 0
-      ? meta.regularMarketPrice
+      ? Number(meta.regularMarketPrice.toFixed(4))
       : null;
-  const regularPrice =
-    (intradaySup && intradaySup.reg) ||
+
+  const latestFuturesPrice =
+    (intradaySup && intradaySup.lastIntraday) ||
+    (intradaySup && intradaySup.ext) ||
     metaReg ||
     (rawBars.length ? rawBars[rawBars.length - 1].c : null) ||
     (typeof meta.previousClose === 'number' && meta.previousClose > 0 ? meta.previousClose : null);
 
+  const regularPrice = isFutures
+    ? latestFuturesPrice
+    : (metaReg ||
+      (intradaySup && intradaySup.reg) ||
+      (rawBars.length ? rawBars[rawBars.length - 1].c : null) ||
+      (typeof meta.previousClose === 'number' && meta.previousClose > 0 ? meta.previousClose : null));
+
   const metaExt =
     typeof meta.postMarketPrice === 'number' && meta.postMarketPrice > 0
-      ? meta.postMarketPrice
+      ? Number(meta.postMarketPrice.toFixed(4))
       : typeof meta.preMarketPrice === 'number' && meta.preMarketPrice > 0
-      ? meta.preMarketPrice
+      ? Number(meta.preMarketPrice.toFixed(4))
       : null;
 
   const candidateExt = (intradaySup && intradaySup.ext) || metaExt || null;
-  // 본장가와 소수점 둘째 자리까지 다를 때 유효 장외가로 인정 (선물은 항상 최신 체결가 반영)
-  const isFutures = /=F$/i.test(yahooSym);
   const extPrice =
+    !isFutures &&
     candidateExt &&
-    (isFutures || !regularPrice || Math.abs(candidateExt - regularPrice) >= 0.005)
+    (!regularPrice || Math.abs(candidateExt - regularPrice) >= 0.005)
       ? candidateExt
       : null;
+
+  const divEvents = result && result.events && result.events.dividends;
+  const dividendInfo = includeDivEvents ? inferDividendFromEvents(divEvents, regularPrice) : null;
 
   if (!rawBars.length && !regularPrice && !extPrice) return null;
 
   return {
     bars: rawBars.slice(-45),
-    regularPrice: isFutures && extPrice ? extPrice : regularPrice,
+    regularPrice,
     extPrice,
+    dividendInfo,
     meta,
     source: 'YAHOO'
   };
 }
 
-async function resolveSymbolWithFallback(code) {
+async function resolveSymbolWithFallback(code, isHoldingTicker) {
   const u = String(code || '').trim().toUpperCase();
   if (!u) return null;
 
@@ -343,16 +440,26 @@ async function resolveSymbolWithFallback(code) {
   if (isKoreanStockCode(u)) {
     const naverStock = await fetchNaverStockQuoteAndBars(u);
     if (naverStock && (naverStock.regularPrice || (naverStock.bars && naverStock.bars.length))) {
+      if (!naverStock.dividendInfo && isHoldingTicker) {
+        const yKs = await fetchYahooChart(u + '.KS', false, true);
+        if (yKs && yKs.dividendInfo) {
+          naverStock.dividendInfo = yKs.dividendInfo;
+        } else {
+          const yKq = await fetchYahooChart(u + '.KQ', false, true);
+          if (yKq && yKq.dividendInfo) naverStock.dividendInfo = yKq.dividendInfo;
+        }
+      }
       return naverStock;
     }
-    const ks = await fetchYahooChart(u + '.KS', false);
+    const ks = await fetchYahooChart(u + '.KS', false, isHoldingTicker);
     if (ks && ks.bars && ks.bars.length) return ks;
-    return await fetchYahooChart(u + '.KQ', false);
+    return await fetchYahooChart(u + '.KQ', false, isHoldingTicker);
   }
 
   const yahooSym = toYahooSymbol(u);
   const isUsOrFutures = (!INDEX_SYMBOL_MAP[u] || !!FUTURES_KEYS[u]) && u !== 'GOLD' && u !== 'KRX_GOLD';
-  return await fetchYahooChart(yahooSym, isUsOrFutures);
+  const needDiv = isHoldingTicker && isUsOrFutures && !FUTURES_KEYS[u];
+  return await fetchYahooChart(yahooSym, isUsOrFutures, needDiv);
 }
 
 async function searchNaverStocks(queryText) {
@@ -609,6 +716,8 @@ export default async function handler(req, res) {
   const requestedTickers = tickersParam
     ? tickersParam.split(',').map((s) => s.trim().toUpperCase()).filter(Boolean)
     : [];
+  const holdingSet = new Set(requestedTickers);
+
   const requestedExtras = extraParam
     ? extraParam.split(',').map((s) => s.trim().toUpperCase()).filter(Boolean)
     : [];
@@ -630,17 +739,24 @@ export default async function handler(req, res) {
   await Promise.all(
     allSymbols.map(async (sym) => {
       try {
-        if (KNOWN_DIVIDEND_PROFILES[sym]) {
-          dividends[sym] = KNOWN_DIVIDEND_PROFILES[sym];
+        const isHoldingTicker = holdingSet.has(sym);
+        const fetched = await resolveSymbolWithFallback(sym, isHoldingTicker);
+        if (!fetched) {
+          if (FALLBACK_DIVIDEND_PROFILES[sym]) dividends[sym] = FALLBACK_DIVIDEND_PROFILES[sym];
+          return;
         }
-        const fetched = await resolveSymbolWithFallback(sym);
-        if (!fetched) return;
         if (Array.isArray(fetched.bars) && fetched.bars.length) {
           charts[sym] = fetched.bars;
         }
         if (typeof fetched.regularPrice === 'number' && fetched.regularPrice > 0) {
           regularPrices[sym] = fetched.regularPrice;
         }
+        if (fetched.dividendInfo) {
+          dividends[sym] = fetched.dividendInfo;
+        } else if (FALLBACK_DIVIDEND_PROFILES[sym]) {
+          dividends[sym] = FALLBACK_DIVIDEND_PROFILES[sym];
+        }
+
         const isUsOrTicker = (!INDEX_SYMBOL_MAP[sym] || !!FUTURES_KEYS[sym]) && !/^\d{6}$/.test(sym) && sym !== 'GOLD' && sym !== 'KRX_GOLD';
         if (typeof fetched.extPrice === 'number' && fetched.extPrice > 0 && isUsOrTicker) {
           prePostPrices[sym] = fetched.extPrice;
