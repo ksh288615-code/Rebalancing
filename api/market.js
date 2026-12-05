@@ -29,22 +29,10 @@ const NAVER_INDEX_CODE_MAP = {
   KOSDAQ: 'KOSDAQ'
 };
 
-const FALLBACK_DIVIDEND_PROFILES = {
-  SCHD: { divYield: 3.5, divFreq: 'quarterly' },
-  GPIQ: { divYield: 9.5, divFreq: 'monthly' },
-  JEPI: { divYield: 7.2, divFreq: 'monthly' },
-  JEPQ: { divYield: 9.0, divFreq: 'monthly' },
-  VIG:  { divYield: 1.7, divFreq: 'quarterly' },
-  VOO:  { divYield: 1.3, divFreq: 'quarterly' },
-  QQQ:  { divYield: 0.6, divFreq: 'quarterly' },
-  QQQM: { divYield: 0.6, divFreq: 'quarterly' },
-  QLD:  { divYield: 0.2, divFreq: 'quarterly' },
-  SBIT: { divYield: 4.3, divFreq: 'monthly' },
-  SGOV: { divYield: 4.8, divFreq: 'monthly' },
-  BIL:  { divYield: 4.7, divFreq: 'monthly' },
-  GOLD: { divYield: 0.0, divFreq: 'none' },
-  KRX_GOLD: { divYield: 0.0, divFreq: 'none' },
-  '411060': { divYield: 0.0, divFreq: 'none' }
+const ZERO_DIVIDEND_SYMBOLS = {
+  GOLD: { divYield: 0, divFreq: 'none' },
+  KRX_GOLD: { divYield: 0, divFreq: 'none' },
+  '411060': { divYield: 0, divFreq: 'none' }
 };
 
 function calcWilderRsiSeries(closes, period) {
@@ -78,7 +66,7 @@ function isKoreanStockCode(code) {
 
 function inferDividendFromEvents(divEventsObj, refPrice) {
   if (!divEventsObj || typeof divEventsObj !== 'object' || !refPrice || refPrice <= 0) {
-    return null;
+    return { divYield: 0, divFreq: 'none' };
   }
   const nowSec = Math.floor(Date.now() / 1000);
   const oneYearAgoSec = nowSec - 366 * 86400;
@@ -98,6 +86,10 @@ function inferDividendFromEvents(divEventsObj, refPrice) {
   const annualSum = entries.reduce((sum, ev) => sum + ev.amount, 0);
   const rawYield = (annualSum / refPrice) * 100;
   const divYield = Number(Math.min(100, Math.max(0, rawYield)).toFixed(2));
+
+  if (divYield <= 0) {
+    return { divYield: 0, divFreq: 'none' };
+  }
 
   let divFreq = 'quarterly';
   if (entries.length >= 10) {
@@ -308,7 +300,7 @@ async function fetchNaverIndexBars(indexKey) {
       bars: slicedBars,
       regularPrice: slicedBars[slicedBars.length - 1].c,
       extPrice: null,
-      dividendInfo: null,
+      dividendInfo: { divYield: 0, divFreq: 'none' },
       source: 'NAVER_IDX'
     };
   } catch (e) {
@@ -495,8 +487,10 @@ async function resolveSymbolWithFallback(code, isHoldingTicker) {
           naverStock.dividendInfo = yKs.dividendInfo;
         } else {
           const yKq = await fetchYahooChart(u + '.KQ', false, true);
-          if (yKq && yKq.dividendInfo) naverStock.dividendInfo = yKq.dividendInfo;
+          naverStock.dividendInfo = (yKq && yKq.dividendInfo) || { divYield: 0, divFreq: 'none' };
         }
+      } else if (!naverStock.dividendInfo) {
+        naverStock.dividendInfo = { divYield: 0, divFreq: 'none' };
       }
       return naverStock;
     }
@@ -791,7 +785,7 @@ export default async function handler(req, res) {
         const isHoldingTicker = holdingSet.has(sym);
         const fetched = await resolveSymbolWithFallback(sym, isHoldingTicker);
         if (!fetched) {
-          if (FALLBACK_DIVIDEND_PROFILES[sym]) dividends[sym] = FALLBACK_DIVIDEND_PROFILES[sym];
+          dividends[sym] = ZERO_DIVIDEND_SYMBOLS[sym] || { divYield: 0, divFreq: 'none' };
           return;
         }
         if (Array.isArray(fetched.bars) && fetched.bars.length) {
@@ -802,8 +796,8 @@ export default async function handler(req, res) {
         }
         if (fetched.dividendInfo) {
           dividends[sym] = fetched.dividendInfo;
-        } else if (FALLBACK_DIVIDEND_PROFILES[sym]) {
-          dividends[sym] = FALLBACK_DIVIDEND_PROFILES[sym];
+        } else {
+          dividends[sym] = ZERO_DIVIDEND_SYMBOLS[sym] || { divYield: 0, divFreq: 'none' };
         }
 
         const isUsOrTicker = (!INDEX_SYMBOL_MAP[sym] || !!FUTURES_KEYS[sym]) && !/^\d{6}$/.test(sym) && sym !== 'GOLD' && sym !== 'KRX_GOLD';
