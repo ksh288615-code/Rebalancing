@@ -329,11 +329,24 @@ function renderAll() {
     var stockAlerts = Array.isArray(p.bioStockAlerts) ? p.bioStockAlerts : [];
     var firstWarnAlert = stockAlerts.find(function(s) { return s.isCaution; });
     var firstPosAlert = stockAlerts.find(function(s) { return s.isPositive; });
+    var firstAnyBioAlert = firstWarnAlert || firstPosAlert || stockAlerts[0];
+
+    var compactBioTag = '';
+    if (firstWarnAlert) {
+      compactBioTag = '<span style="margin-left:4px; font-size:0.65rem; font-weight:800; color:#b91c1c; background:#fef2f2; border:1px solid #fecaca; padding:1px 5px; border-radius:4px;">' + firstWarnAlert.assetName + ' 주의</span>';
+    } else if (firstPosAlert) {
+      compactBioTag = '<span style="margin-left:4px; font-size:0.65rem; font-weight:800; color:#047857; background:#ecfdf5; border:1px solid #a7f3d0; padding:1px 5px; border-radius:4px;">' + firstPosAlert.assetName + ' 호재</span>';
+    } else if (firstAnyBioAlert) {
+      compactBioTag = '<span style="margin-left:4px; font-size:0.65rem; font-weight:800; color:#b45309; background:#fffbeb; border:1px solid #fde68a; padding:1px 5px; border-radius:4px;">' + firstAnyBioAlert.assetName + ' 주의·점검</span>';
+    }
+
     var bioCautionHtml = '';
     if (firstWarnAlert) {
       bioCautionHtml = '<div class="bio-caution-line line-clamp-1">' + p.key + ' 내 바이오 [' + firstWarnAlert.assetName + '] 주의: ' + firstWarnAlert.note + '</div>';
     } else if (firstPosAlert) {
       bioCautionHtml = '<div style="font-size:0.69rem; color:#047857; margin-top:2px;" class="line-clamp-1">' + p.key + ' 내 바이오 [' + firstPosAlert.assetName + '] 호재: ' + firstPosAlert.note + '</div>';
+    } else if (firstAnyBioAlert) {
+      bioCautionHtml = '<div class="bio-caution-line line-clamp-1">' + p.key + ' 내 바이오 [' + firstAnyBioAlert.assetName + '] 주의·점검: ' + (firstAnyBioAlert.note || '수주 기대 및 단기 변동성 점검') + '</div>';
     }
 
     var sellDetailHtml = '';
@@ -357,7 +370,7 @@ function renderAll() {
           '<span class="p-score">' + p.score + '점 · ' + p.volLabel + '</span>' +
         '</div>' +
         '<div class="p-compact-row">' +
-          '<span><b>' + p.pct.toFixed(1) + '%</b> / ' + p.targetPct.toFixed(0) + '% · RSI ' + p.rsi + ' · <b>' + bSign + p.retPct.toFixed(1) + '%</b></span>' +
+          '<span><b>' + p.pct.toFixed(1) + '%</b> / ' + p.targetPct.toFixed(0) + '% · RSI ' + p.rsi + ' · <b>' + bSign + p.retPct.toFixed(1) + '%</b>' + compactBioTag + '</span>' +
           rightBadgeHtml +
         '</div>' +
         '<div class="p-detail-collapse">' +
