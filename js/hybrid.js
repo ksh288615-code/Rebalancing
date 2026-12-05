@@ -179,19 +179,54 @@ function evaluateSingleAssetBiotechImpact(asset) {
 
 function getBucketBiotechStockAlerts(bucketKey, assets) {
   var list = Array.isArray(assets) ? assets : [];
+  var bioAssets = list.filter(isBiotechAssetItem);
+  if (!bioAssets.length) return [];
+
   var alerts = [];
-  list.forEach(function(a) {
+  bioAssets.forEach(function(a) {
     var imp = evaluateSingleAssetBiotechImpact(a);
-    if (!imp.isBio || (!imp.adverse && !imp.positive)) return;
-    alerts.push({
-      bucketName: bucketKey,
-      assetName: (a && (a.name || a.ticker)) || '바이오 종목',
-      isCaution: !!imp.adverse,
-      isPositive: !!imp.positive && !imp.adverse,
-      note: imp.note || '',
-      title: imp.title || ''
-    });
+    if (imp.isBio && (imp.adverse || imp.positive)) {
+      alerts.push({
+        bucketName: bucketKey,
+        assetName: (a && (a.name || a.ticker)) || '바이오 종목',
+        isCaution: !!imp.adverse,
+        isPositive: !!imp.positive && !imp.adverse,
+        note: imp.note || '',
+        title: imp.title || ''
+      });
+    }
   });
+
+  if (!alerts.length && typeof state !== 'undefined' && state && Array.isArray(state.biotechNews)) {
+    bioAssets.forEach(function(ba) {
+      var terms = [];
+      if (ba.name) {
+        terms.push(String(ba.name).toLowerCase());
+        var cleanKor = String(ba.name).replace(/\s*\(.*?\)\s*/g, '').trim().toLowerCase();
+        if (cleanKor.length >= 2) terms.push(cleanKor);
+      }
+      if (ba.ticker) terms.push(String(ba.ticker).toLowerCase());
+      terms = terms.filter(function(t) { return t && t.length >= 2 && !/^\d{6}$/.test(t); });
+
+      var matchedNews = state.biotechNews.find(function(n) {
+        if (!n) return false;
+        var hay = ((n.title || '') + ' ' + (n.reason || '') + ' ' + (n.positivePoint || '') + ' ' + (n.warningPoint || '')).toLowerCase();
+        return terms.some(function(term) { return hay.indexOf(term) !== -1; });
+      });
+
+      if (matchedNews) {
+        alerts.push({
+          bucketName: bucketKey,
+          assetName: (ba && (ba.name || ba.ticker)) || '바이오 종목',
+          isCaution: false,
+          isPositive: false,
+          note: matchedNews.reason || '수주·계약 모멘텀 및 단기 변동성 동반 점검',
+          title: matchedNews.title || ''
+        });
+      }
+    });
+  }
+
   return alerts;
 }
 
