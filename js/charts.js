@@ -125,7 +125,7 @@ async function hydrateMissingIndexCharts() {
     }
   });
 
-  if (updated) { saveState(); renderAll(); }
+  if (updated) { saveState(); }
 }
 
 async function addCustomChartTicker(rawInput) {
@@ -177,7 +177,7 @@ async function syncMarketData(manual) {
   if (statusEl) statusEl.textContent = '시세·환율·일봉 차트 동기화 중...';
 
   var symbols = state.holdings.map(function(h) { return h.symbol || h.id; }).filter(Boolean);
-  var extraAll = ['SP500', 'NQ', 'SOX', 'KOSPI_NIGHT', 'BTC', 'ETH', 'GOLD'].concat(state.customChartSymbols || []);
+  var extraAll = ['SP500', 'NQ', 'SOX', 'KOSPI', 'KOSPI_NIGHT', 'BTC', 'ETH', 'GOLD'].concat(state.customChartSymbols || []);
   var controller = new AbortController();
   var timeoutId = setTimeout(function() { controller.abort(); }, 15000);
 
@@ -192,6 +192,7 @@ async function syncMarketData(manual) {
     if (typeof data.goldKrw1g === 'number' && data.goldKrw1g > 0) state.goldKrw1g = data.goldKrw1g;
     if (typeof data.fearGreed === 'number' && !isNaN(data.fearGreed)) state.fearGreed = Math.min(100, Math.max(0, Math.round(data.fearGreed)));
     if (typeof data.cryptoFearGreed === 'number' && !isNaN(data.cryptoFearGreed)) state.cryptoFearGreed = Math.min(100, Math.max(0, Math.round(data.cryptoFearGreed)));
+    if (Array.isArray(data.biotechNews)) state.biotechNews = data.biotechNews;
     if (data.priceSources) {
       state.priceSources = Object.assign({}, state.priceSources || {}, data.priceSources);
       if (data.priceSources.GOLD) state.goldSource = data.priceSources.GOLD;
@@ -242,16 +243,18 @@ async function syncMarketData(manual) {
     }
 
     processScheduledDca(false);
+    await hydrateMissingIndexCharts();
 
     var now = new Date();
     var label = (now.getMonth() + 1) + '/' + now.getDate() + ' ' + String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
     state.lastSync = label;
-    saveState(); prefillTradePrice(); renderAll(); hydrateMissingIndexCharts();
+    saveState(); prefillTradePrice(); renderAll();
     if (statusEl) statusEl.textContent = '본장·장외 시세 동기화 완료 (' + label + ')';
     if (manual) showToast('최신 시세가 반영되었습니다');
   } catch (err) {
     clearTimeout(timeoutId);
-    hydrateMissingIndexCharts();
+    await hydrateMissingIndexCharts();
+    renderAll();
     if (statusEl) statusEl.textContent = state.lastSync ? '오프라인 모드 · 마지막 갱신 ' + state.lastSync : '시세 서버 연결 대기 중';
     if (manual) showToast('시세 서버 연결에 실패했습니다');
   } finally {
