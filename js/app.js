@@ -640,11 +640,32 @@ document.addEventListener('DOMContentLoaded', function() {
     });
   }
 
-  document.getElementById('dcaCurrencySelect').addEventListener('change', function() {
-    var isUsd = this.value === 'USD';
-    document.getElementById('dcaAmountLabel').textContent = isUsd ? '평일 일일 적립액 ($)' : '평일 일일 적립액 (원)';
-    document.getElementById('dcaAmountInput').placeholder = isUsd ? '예: 10' : '예: 10000';
-  });
+  var dcaFreqSel = document.getElementById('dcaFrequencySelect');
+  var dcaWeeklyGroup = document.getElementById('dcaWeeklyDayGroup');
+  var dcaMonthlyGroup = document.getElementById('dcaMonthlyDayGroup');
+  var dcaCurSel = document.getElementById('dcaCurrencySelect');
+
+  function syncDcaScheduleUi() {
+    var freq = dcaFreqSel ? dcaFreqSel.value : 'daily';
+    if (dcaWeeklyGroup) dcaWeeklyGroup.style.display = freq === 'weekly' ? 'block' : 'none';
+    if (dcaMonthlyGroup) dcaMonthlyGroup.style.display = freq === 'monthly' ? 'block' : 'none';
+
+    var isUsd = dcaCurSel && dcaCurSel.value === 'USD';
+    var amtLbl = document.getElementById('dcaAmountLabel');
+    var amtInp = document.getElementById('dcaAmountInput');
+    var prefix = freq === 'weekly' ? '매주 ' : (freq === 'monthly' ? '매월 ' : '평일 일일 ');
+    if (amtLbl) {
+      amtLbl.textContent = isUsd ? (prefix + '적립액 ($)') : (prefix + '적립액 (원)');
+    }
+    if (amtInp) {
+      amtInp.placeholder = isUsd ? '예: 10' : '예: 10000';
+    }
+  }
+
+  if (dcaFreqSel) dcaFreqSel.addEventListener('change', syncDcaScheduleUi);
+  if (dcaCurSel) dcaCurSel.addEventListener('change', syncDcaScheduleUi);
+  syncDcaScheduleUi();
+
   document.getElementById('btnAddDcaRule').addEventListener('click', addDcaRule);
   document.getElementById('btnRunDcaNow').addEventListener('click', function() { processScheduledDca(true); });
   document.getElementById('dcaRuleList').addEventListener('click', function(e) {
