@@ -11,7 +11,7 @@ const INDEX_SYMBOL_MAP = {
   KOSPI_NIGHT: 'EWY',
   BTC: 'BTC-USD',
   ETH: 'ETH-USD',
-  GOLD: 'GLD',
+  GOLD: 'GC=F',
   FX: 'USDKRW=X',
   JPY100: 'JPYKRW=X',
   USDJPY: 'USDJPY=X'
@@ -34,6 +34,8 @@ const ZERO_DIVIDEND_SYMBOLS = {
   KRX_GOLD: { divYield: 0, divFreq: 'none' },
   '411060': { divYield: 0, divFreq: 'none' }
 };
+
+const TROY_OUNCE_GRAMS = 31.1034768;
 
 function calcWilderRsiSeries(closes, period) {
   const p = period || 14;
@@ -308,11 +310,50 @@ async function fetchNaverIndexBars(indexKey) {
   }
 }
 
+async function fetchKrxGold1gPrice() {
+  const candidateSymbols = ['M040200000', '040200000', 'GOLD1KG'];
+  for (let i = 0; i < candidateSymbols.length; i++) {
+    const sym = candidateSymbols[i];
+    try {
+      const res = await fetch(
+        'https://fchart.stock.naver.com/sise.nhn?symbol=' +
+          encodeURIComponent(sym) +
+          '&timeframe=day&count=60&requestType=0',
+        {
+          headers: {
+            'User-Agent': 'Mozilla/5.0',
+            Referer: 'https://finance.naver.com/'
+          }
+        }
+      );
+      if (!res.ok) continue;
+      const xmlText = await res.text();
+      const bars = parseNaverCandleXml(xmlText);
+      if (bars.length) {
+        const lastClose = bars[bars.length - 1].c;
+        if (typeof lastClose === 'number' && lastClose >= 10000 && lastClose <= 1000000) {
+          const sliced = bars.slice(-45);
+          const rsis = calcWilderRsiSeries(sliced.map((b) => b.c), 14);
+          sliced.forEach((b, idx) => {
+            b.rsi = rsis[idx];
+          });
+          return {
+            price1g: Math.round(lastClose),
+            bars: sliced,
+            source: 'KRX금현물(1g)'
+          };
+        }
+      }
+    } catch (e) {}
+  }
+  return null;
+}
+
 function toYahooSymbol(rawCode) {
   const u = String(rawCode || '').trim().toUpperCase();
   if (!u) return '';
   if (INDEX_SYMBOL_MAP[u]) return INDEX_SYMBOL_MAP[u];
-  if (u === 'KRX_GOLD') return 'GLD';
+  if (u === 'KRX_GOLD') return 'GC=F';
   if (/^\d{6}$/.test(u)) return u + '.KS';
   return u;
 }
@@ -839,21 +880,44 @@ export default async function handler(req, res) {
     prices.JPY100 = jpy100Krw;
   }
 
-  const gldUsd =
-    typeof prices.GOLD === 'number' && prices.GOLD > 0
-      ? prices.GOLD
+  const krxGoldData = await fetchKrxGold1gPrice();
+  const goldOzUsd =
+    typeof regularPrices.GOLD === 'number' && regularPrices.GOLD > 0
+      ? regularPrices.GOLD
       : charts.GOLD && charts.GOLD.length
       ? charts.GOLD[charts.GOLD.length - 1].c
       : null;
 
-  const goldKrw1g =
-    typeof gldUsd === 'number' && gldUsd > 0
-      ? Math.round((gldUsd * fxRate) / 31.1034768)
+  const fallbackGoldKrw1g =
+    typeof goldOzUsd === 'number' && goldOzUsd > 0
+      ? Math.round((goldOzUsd * fxRate) / TROY_OUNCE_GRAMS)
       : null;
+
+  const goldKrw1g = (krxGoldData && krxGoldData.price1g) || fallbackGoldKrw1g;
 
   if (goldKrw1g) {
     prices.GOLD = goldKrw1g;
-    priceSources.GOLD = 'GLD환산(1g)';
+    regularPrices.GOLD = goldKrw1g;
+    priceSources.GOLD = krxGoldData ? krxGoldData.source : '1g원화(GC=F)';
+
+    if (holdingSet.has('KRX_GOLD')) {
+      prices.KRX_GOLD = goldKrw1g;
+      regularPrices.KRX_GOLD = goldKrw1g;
+      priceSources.KRX_GOLD = priceSources.GOLD;
+    }
+
+    if (krxGoldData && Array.isArray(krxGoldData.bars) && krxGoldData.bars.length) {
+      charts.GOLD = krxGoldData.bars;
+    } else if (Array.isArray(charts.GOLD) && charts.GOLD.length) {
+      charts.GOLD = charts.GOLD.map((b) => ({
+        date: b.date,
+        o: Math.round((b.o * fxRate) / TROY_OUNCE_GRAMS),
+        h: Math.round((b.h * fxRate) / TROY_OUNCE_GRAMS),
+        l: Math.round((b.l * fxRate) / TROY_OUNCE_GRAMS),
+        c: Math.round((b.c * fxRate) / TROY_OUNCE_GRAMS),
+        rsi: b.rsi
+      }));
+    }
   }
 
   const [cryptoFearGreed, fearGreed, biotechNews] = await Promise.all([
