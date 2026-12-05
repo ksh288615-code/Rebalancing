@@ -119,9 +119,10 @@ function inferHybridVolType(asset, bucket) {
   return 'MID_VOL';
 }
 
-function hasBiotechAdverseNews(bucketKey, assets) {
+function evaluateBiotechNewsImpact(bucketKey, assets) {
+  var result = { adverse: false, positive: false, note: '' };
   if (typeof state === 'undefined' || !state || !Array.isArray(state.biotechNews) || !state.biotechNews.length) {
-    return false;
+    return result;
   }
   var terms = [String(bucketKey || '').toLowerCase()];
   (Array.isArray(assets) ? assets : []).forEach(function(a) {
@@ -130,15 +131,32 @@ function hasBiotechAdverseNews(bucketKey, assets) {
   });
   terms = terms.filter(function(t) { return t && t.length >= 2 && !/^\d{6}$/.test(t); });
 
-  return state.biotechNews.some(function(item) {
-    if (!item) return false;
-    var titleLow = String(item.title || '').toLowerCase();
+  for (var i = 0; i < state.biotechNews.length; i++) {
+    var item = state.biotechNews[i];
+    if (!item) continue;
+    var hay = ((item.title || '') + ' ' + (item.reason || '') + ' ' + (item.warningPoint || '')).toLowerCase();
+    var matched = terms.some(function(term) { return hay.indexOf(term) !== -1; });
+    if (!matched) continue;
+
     var cat = String(item.category || '');
-    var isAdverseKeyword = /유상증자|cb|bw|공모|보류|hold|실패|중단|철회|기각|반려|독성|사망|리콜|소송/.test(titleLow);
+    var tone = String(item.tone || '');
+    var signal = String(item.signal || '');
+    var isAdverseKeyword = /유상증자|cb|bw|공모|보류|hold|실패|중단|철회|기각|반려|독성|사망|리콜|소송|파업|조정/.test(hay);
     var isRiskCategory = cat === '자금조달' || cat === '임상' || cat === '허가/규제';
-    if (!isAdverseKeyword && !isRiskCategory) return false;
-    return terms.some(function(term) { return titleLow.indexOf(term) !== -1; });
-  });
+
+    if (tone === 'caution' || tone === 'mixed' || signal.indexOf('주의') !== -1 || (isAdverseKeyword && isRiskCategory)) {
+      result.adverse = true;
+      result.note = item.warningPoint || item.reason || '바이오 주의 변수 감지';
+    } else if (tone === 'positive' || signal === '호재') {
+      result.positive = true;
+      if (!result.note) result.note = item.positivePoint || item.reason || '바이오 호재 감지';
+    }
+  }
+  return result;
+}
+
+function hasBiotechAdverseNews(bucketKey, assets) {
+  return evaluateBiotechNewsImpact(bucketKey, assets).adverse;
 }
 
 function scoreHybridAsset(asset, targetWeight, currentBucketWeight, volType) {
@@ -354,9 +372,14 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
 
     var buyCandidates = hb && Array.isArray(hb.rankedAssets) ? hb.rankedAssets : [];
     var isBio = volType === 'BIOTECH';
-    var bioAdverse = isBio && hasBiotechAdverseNews(b.key, buyCandidates);
+    var bioImpact = isBio ? evaluateBiotechNewsImpact(b.key, buyCandidates) : { adverse: false, positive: false, note: '' };
+    var bioAdverse = !!bioImpact.adverse;
+    var bioPositive = !!bioImpact.positive && !bioAdverse;
+
     if (bioAdverse) {
       unifiedScore = Number((unifiedScore - 25).toFixed(2));
+    } else if (bioPositive) {
+      unifiedScore = Number((unifiedScore + 10).toFixed(2));
     }
 
     var isOver30 = grandTotal > 0 && pct > OVERWEIGHT_TRIM_PCT;
@@ -403,6 +426,8 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
     return {
       key: b.key, color: b.color, mainTicker: b.mainTicker || b.key, volLabel: volLabel, volType: volType,
       bioAdverse: bioAdverse,
+      bioPositive: bioPositive,
+      bioNote: bioImpact.note || '',
       targetPct: targetPct, val: val, principal: principal, retPct: retPct, pct: pct, gapPct: gapPct,
       rsi: rsi, bb: ind.bb, isOver30: isOver30, isOverReturn: isOverReturn, sellReasons: sellReasons,
       sellRecommend: sellRecommend, trimAmountKRW: trimAmountKRW,
@@ -418,7 +443,8 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
   var eligibleItems = items.filter(function(i) { return i.eligible; });
   var totalWeight = eligibleItems.reduce(function(s, i) {
     var baseW = Math.max(5, i.score + 50);
-    return s + (i.volType === 'BIOTECH' ? baseW * 0.6 : baseW);
+    var bioFactor = i.volType === 'BIOTECH' ? (i.bioPositive ? 0.8 : 0.6) : 1;
+    return s + baseW * bioFactor;
   }, 0);
 
   items.forEach(function(item) {
@@ -427,7 +453,8 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
       item.qtyHint = '';
     } else {
       var rawW = Math.max(5, item.score + 50);
-      var w = item.volType === 'BIOTECH' ? rawW * 0.6 : rawW;
+      var bioFactor = item.volType === 'BIOTECH' ? (item.bioPositive ? 0.8 : 0.6) : 1;
+      var w = rawW * bioFactor;
       item.allocKRW = Math.round((budgetKRW * (w / totalWeight)) / 1000) * 1000;
       item.qtyHint = getBucketQtyHint(item.key, item.allocKRW, fx || 1327.73);
     }
