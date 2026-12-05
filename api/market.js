@@ -191,54 +191,86 @@ function toYahooSymbol(rawCode) {
   return u;
 }
 
+async function fetchYahooQuoteSupplement(yahooSym) {
+  try {
+    const url =
+      'https://query1.finance.yahoo.com/v7/finance/quote?symbols=' +
+      encodeURIComponent(yahooSym);
+    const res = await fetch(url, {
+      headers: { 'User-Agent': 'Mozilla/5.0' }
+    });
+    if (!res.ok) return null;
+    const json = await res.json();
+    const q = json && json.quoteResponse && json.quoteResponse.result && json.quoteResponse.result[0];
+    if (!q) return null;
+    const reg = typeof q.regularMarketPrice === 'number' && q.regularMarketPrice > 0 ? q.regularMarketPrice : null;
+    const post = typeof q.postMarketPrice === 'number' && q.postMarketPrice > 0 ? q.postMarketPrice : null;
+    const pre = typeof q.preMarketPrice === 'number' && q.preMarketPrice > 0 ? q.preMarketPrice : null;
+    return { reg, ext: post || pre || null };
+  } catch (e) {
+    return null;
+  }
+}
+
 async function fetchYahooChart(yahooSym) {
   if (!yahooSym) return null;
   const url =
     'https://query1.finance.yahoo.com/v8/finance/chart/' +
     encodeURIComponent(yahooSym) +
     '?interval=1d&range=3mo&includePrePost=true';
-  const res = await fetch(url, {
-    headers: { 'User-Agent': 'Mozilla/5.0' }
-  });
-  if (!res.ok) return null;
-  const json = await res.json();
+  const [res, quoteSup] = await Promise.all([
+    fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' } }),
+    fetchYahooQuoteSupplement(yahooSym)
+  ]);
+
+  if (!res.ok && !quoteSup) return null;
+  const json = res.ok ? await res.json() : null;
   const result = json && json.chart && json.chart.result && json.chart.result[0];
-  if (!result || !result.timestamp || !result.indicators || !result.indicators.quote || !result.indicators.quote[0]) {
-    return null;
+
+  const rawBars = [];
+  if (result && result.timestamp && result.indicators && result.indicators.quote && result.indicators.quote[0]) {
+    const ts = result.timestamp;
+    const q = result.indicators.quote[0];
+    for (let i = 0; i < ts.length; i++) {
+      if (q.open[i] == null || q.high[i] == null || q.low[i] == null || q.close[i] == null) continue;
+      const dt = new Date(ts[i] * 1000);
+      rawBars.push({
+        date: String(dt.getMonth() + 1).padStart(2, '0') + '/' + String(dt.getDate()).padStart(2, '0'),
+        o: Number(q.open[i]),
+        h: Number(q.high[i]),
+        l: Number(q.low[i]),
+        c: Number(q.close[i])
+      });
+    }
   }
 
-  const ts = result.timestamp;
-  const q = result.indicators.quote[0];
-  const rawBars = [];
-  for (let i = 0; i < ts.length; i++) {
-    if (q.open[i] == null || q.high[i] == null || q.low[i] == null || q.close[i] == null) continue;
-    const dt = new Date(ts[i] * 1000);
-    rawBars.push({
-      date: String(dt.getMonth() + 1).padStart(2, '0') + '/' + String(dt.getDate()).padStart(2, '0'),
-      o: Number(q.open[i]),
-      h: Number(q.high[i]),
-      l: Number(q.low[i]),
-      c: Number(q.close[i])
+  if (rawBars.length) {
+    const rsis = calcWilderRsiSeries(rawBars.map((b) => b.c), 14);
+    rawBars.forEach((b, idx) => {
+      b.rsi = rsis[idx];
     });
   }
-  if (!rawBars.length) return null;
 
-  const rsis = calcWilderRsiSeries(rawBars.map((b) => b.c), 14);
-  rawBars.forEach((b, idx) => {
-    b.rsi = rsis[idx];
-  });
-
-  const meta = result.meta || {};
-  const regularPrice =
+  const meta = (result && result.meta) || {};
+  const metaReg =
     typeof meta.regularMarketPrice === 'number' && meta.regularMarketPrice > 0
       ? meta.regularMarketPrice
-      : rawBars[rawBars.length - 1].c;
-  const extPrice =
+      : null;
+  const regularPrice =
+    (quoteSup && quoteSup.reg) ||
+    metaReg ||
+    (rawBars.length ? rawBars[rawBars.length - 1].c : null) ||
+    (typeof meta.previousClose === 'number' && meta.previousClose > 0 ? meta.previousClose : null);
+
+  const metaExt =
     typeof meta.postMarketPrice === 'number' && meta.postMarketPrice > 0
       ? meta.postMarketPrice
       : typeof meta.preMarketPrice === 'number' && meta.preMarketPrice > 0
       ? meta.preMarketPrice
       : null;
+  const extPrice = (quoteSup && quoteSup.ext) || metaExt || null;
+
+  if (!rawBars.length && !regularPrice && !extPrice) return null;
 
   return {
     bars: rawBars.slice(-45),
@@ -558,8 +590,10 @@ export default async function handler(req, res) {
           regularPrices[sym] = fetched.regularPrice;
         }
         const isUsOrTicker = !INDEX_SYMBOL_MAP[sym] && !/^\d{6}$/.test(sym) && sym !== 'GOLD' && sym !== 'KRX_GOLD';
-        if (useExtended && isUsOrTicker && typeof fetched.extPrice === 'number' && fetched.extPrice > 0) {
+        if (typeof fetched.extPrice === 'number' && fetched.extPrice > 0 && isUsOrTicker) {
           prePostPrices[sym] = fetched.extPrice;
+        }
+        if (useExtended && isUsOrTicker && typeof fetched.extPrice === 'number' && fetched.extPrice > 0) {
           prices[sym] = fetched.extPrice;
           priceSources[sym] = '장외';
         } else if (typeof fetched.regularPrice === 'number' && fetched.regularPrice > 0) {
