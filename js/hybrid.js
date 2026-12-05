@@ -1,5 +1,6 @@
 var OVERWEIGHT_TRIM_PCT = 30.0;
 var latestFxRates = null;
+var latestJpy100Krw = null;
 
 var BB_LABEL_MAP = {
   lower: '하단 (+25)',
@@ -27,26 +28,31 @@ function renderTopJpy100Display(jpy100) {
 function refreshTopJpy100Krw(fxOverride) {
   var jpy100 = 0;
 
-  var krwPerUsd = (latestFxRates && Number(latestFxRates.KRW) > 0)
-    ? Number(latestFxRates.KRW)
-    : (Number(fxOverride) || (typeof state !== 'undefined' && state && Number(state.fxRate)) || 0);
-  var jpyPerUsd = (latestFxRates && Number(latestFxRates.JPY) > 0)
-    ? Number(latestFxRates.JPY)
-    : 0;
-
-  if (krwPerUsd > 0 && jpyPerUsd > 0) {
-    jpy100 = (krwPerUsd / jpyPerUsd) * 100;
+  if (Number(latestJpy100Krw) > 0) {
+    jpy100 = Number(latestJpy100Krw);
   } else if (typeof state !== 'undefined' && state) {
     var seriesSource = state.chartSeries || state.charts;
     if (seriesSource) {
-      var jpySeries = seriesSource['JPYKRW=X'] || seriesSource['JPYKRW'] || seriesSource['CUSTOM_JPYKRW=X'] || seriesSource['CUSTOM_JPYKRW'];
+      var jpySeries = seriesSource['JPY100'] || seriesSource['JPYKRW=X'] || seriesSource['JPYKRW'] || seriesSource['CUSTOM_JPYKRW=X'];
       if (Array.isArray(jpySeries) && jpySeries.length) {
         var lastBar = jpySeries[jpySeries.length - 1];
-        var lastVal = Number((lastBar && (lastBar.close || lastBar.price)) || 0);
+        var lastVal = Number((lastBar && (lastBar.c || lastBar.close || lastBar.price)) || 0);
         if (lastVal > 0) {
           jpy100 = lastVal < 50 ? lastVal * 100 : lastVal;
         }
       }
+    }
+  }
+
+  if (!jpy100) {
+    var krwPerUsd = (latestFxRates && Number(latestFxRates.KRW) > 0)
+      ? Number(latestFxRates.KRW)
+      : (Number(fxOverride) || (typeof state !== 'undefined' && state && Number(state.fxRate)) || 0);
+    var jpyPerUsd = (latestFxRates && Number(latestFxRates.JPY) > 0)
+      ? Number(latestFxRates.JPY)
+      : 0;
+    if (krwPerUsd > 0 && jpyPerUsd > 0) {
+      jpy100 = (krwPerUsd / jpyPerUsd) * 100;
     }
   }
 
@@ -57,26 +63,38 @@ function refreshTopJpy100Krw(fxOverride) {
 
 function syncJpy100Rate() {
   var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-  var timer = controller ? setTimeout(function() { controller.abort(); }, 4000) : null;
+  var timer = controller ? setTimeout(function() { controller.abort(); }, 5000) : null;
 
-  return fetch('https://open.er-api.com/v6/latest/USD', controller ? { signal: controller.signal } : {})
+  return fetch('/api/market?tickers=JPY100', controller ? { signal: controller.signal } : {})
     .then(function(res) { return res && res.ok ? res.json() : null; })
     .then(function(data) {
       if (timer) clearTimeout(timer);
-      if (data && data.rates) {
-        latestFxRates = data.rates;
-        var krw = Number(data.rates.KRW);
-        var jpy = Number(data.rates.JPY);
-        if (krw > 500 && typeof state !== 'undefined' && state) {
-          state.fxRate = krw;
+      if (data && Number(data.jpy100Krw) > 0) {
+        latestJpy100Krw = Number(data.jpy100Krw);
+        if (typeof state !== 'undefined' && state && data.charts && data.charts.JPY100) {
+          state.charts = state.charts || {};
+          state.charts.JPY100 = data.charts.JPY100;
         }
-        if (krw > 0 && jpy > 0) {
-          renderTopJpy100Display((krw / jpy) * 100);
-          return (krw / jpy) * 100;
-        }
+        renderTopJpy100Display(latestJpy100Krw);
+        return latestJpy100Krw;
       }
-      refreshTopJpy100Krw();
-      return null;
+      return fetch('https://open.er-api.com/v6/latest/USD')
+        .then(function(r) { return r && r.ok ? r.json() : null; })
+        .then(function(fxJson) {
+          if (fxJson && fxJson.rates) {
+            latestFxRates = fxJson.rates;
+            var krw = Number(fxJson.rates.KRW);
+            var jpy = Number(fxJson.rates.JPY);
+            if (krw > 0 && jpy > 0) {
+              var calc = (krw / jpy) * 100;
+              latestJpy100Krw = calc;
+              renderTopJpy100Display(calc);
+              return calc;
+            }
+          }
+          refreshTopJpy100Krw();
+          return null;
+        });
     })
     .catch(function() {
       if (timer) clearTimeout(timer);
