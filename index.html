@@ -17,7 +17,7 @@
     <div class="header-top">
       <div class="brand-title">
         <span>Portfolio</span>
-        <span class="badge-ver">v1.19</span>
+        <span class="badge-ver">v1.21</span>
       </div>
       <div class="header-actions">
         <span id="syncStatus" style="font-size:0.7rem; color:#64748b;">동기화 대기</span>
@@ -61,7 +61,7 @@
     <section id="panel-priority" class="tab-panel">
       <div class="card">
         <div class="panel-header">
-          <div class="panel-title">오늘 신규 투자금 배분 &amp; 매수 시그널</div>
+          <div class="panel-title">오늘 신규 투자금 배분</div>
           <span style="font-size:0.72rem; color:#64748b;">비대칭 하이브리드</span>
         </div>
 
@@ -217,7 +217,7 @@
         <div id="bucketDonutBox"></div>
         <div id="bucketBars"></div>
         <div style="display:flex; gap:6px; margin-top:10px;">
-          <input type="text" id="newBucketName" class="form-control" placeholder="새 버킷 이름 (예: 바이오 위성)" style="flex:1;" />
+          <input type="text" id="newBucketName" class="form-control" placeholder="새 버킷 이름" style="flex:1;" />
           <button type="button" id="btnAddBucket" class="btn-ghost">+ 버킷 추가</button>
         </div>
       </div>
@@ -277,7 +277,7 @@
             <input type="number" id="projYearsInput" class="form-control" value="5" min="1" max="30" />
           </div>
           <div class="form-group">
-            <label for="projReturnRate">목표 기대수익률 (연 % · 자동/수동)</label>
+            <label for="projReturnRate">목표 기대수익률 (연 %)</label>
             <input type="number" id="projReturnRate" class="form-control" value="8.0" step="0.1" />
           </div>
           <div class="form-group">
@@ -313,7 +313,7 @@
         <div class="form-grid">
           <div class="form-group">
             <label for="newTickerCode">종목명 또는 티커</label>
-            <input type="text" id="newTickerCode" class="form-control" placeholder="예: QLD, SCHD, 005930, 알테오젠" />
+            <input type="text" id="newTickerCode" class="form-control" placeholder="예: QLD, SCHD, 005930" />
           </div>
           <div class="form-group">
             <label for="newTickerBucket">소속 버킷</label>
@@ -388,7 +388,7 @@
           <button type="button" class="filter-chip" data-cgroup="CUSTOM">추가·보유종목</button>
         </div>
         <div class="chart-add-bar">
-          <input type="text" id="customChartInput" class="form-control" placeholder="종목명 또는 티커 추가 (예: NVDA, GLD, 005930)" style="flex:1;" />
+          <input type="text" id="customChartInput" class="form-control" placeholder="종목명 또는 티커 추가" style="flex:1;" />
           <button type="button" id="btnAddCustomChart" class="btn-ghost">차트 추가</button>
         </div>
         <div id="holdingsChartQuickBar" class="quick-pick-bar"></div>
