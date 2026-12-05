@@ -39,6 +39,7 @@ const FALLBACK_DIVIDEND_PROFILES = {
   QQQ:  { divYield: 0.6, divFreq: 'quarterly' },
   QQQM: { divYield: 0.6, divFreq: 'quarterly' },
   QLD:  { divYield: 0.2, divFreq: 'quarterly' },
+  SBIT: { divYield: 4.3, divFreq: 'monthly' },
   SGOV: { divYield: 4.8, divFreq: 'monthly' },
   BIL:  { divYield: 4.7, divFreq: 'monthly' },
   GOLD: { divYield: 0.0, divFreq: 'none' },
@@ -80,7 +81,8 @@ function inferDividendFromEvents(divEventsObj, refPrice) {
     return null;
   }
   const nowSec = Math.floor(Date.now() / 1000);
-  const oneYearAgoSec = nowSec - 370 * 86400;
+  const oneYearAgoSec = nowSec - 366 * 86400;
+
   const entries = Object.values(divEventsObj)
     .map((ev) => ({
       amount: Number(ev && ev.amount),
@@ -98,10 +100,29 @@ function inferDividendFromEvents(divEventsObj, refPrice) {
   const divYield = Number(Math.min(100, Math.max(0, rawYield)).toFixed(2));
 
   let divFreq = 'quarterly';
-  if (entries.length >= 10) divFreq = 'monthly';
-  else if (entries.length >= 3) divFreq = 'quarterly';
-  else if (entries.length === 2) divFreq = 'semiannual';
-  else divFreq = 'annual';
+  if (entries.length >= 10) {
+    divFreq = 'monthly';
+  } else if (entries.length >= 3) {
+    let gapSum = 0;
+    let gapCount = 0;
+    for (let i = 1; i < entries.length; i++) {
+      const days = (entries[i].date - entries[i - 1].date) / 86400;
+      if (days > 0 && days < 400) {
+        gapSum += days;
+        gapCount++;
+      }
+    }
+    const avgGapDays = gapCount > 0 ? gapSum / gapCount : 365 / entries.length;
+    if (avgGapDays <= 45) divFreq = 'monthly';
+    else if (avgGapDays <= 125) divFreq = 'quarterly';
+    else if (avgGapDays <= 230) divFreq = 'semiannual';
+    else divFreq = 'annual';
+  } else if (entries.length === 2) {
+    const gapDays = (entries[1].date - entries[0].date) / 86400;
+    divFreq = gapDays > 0 && gapDays <= 125 ? 'quarterly' : 'semiannual';
+  } else {
+    divFreq = 'annual';
+  }
 
   return { divYield, divFreq };
 }
@@ -131,9 +152,30 @@ function parseNaverCandleXml(xmlText) {
   return bars;
 }
 
-function parseNaverDividendInfo(basicJson, regularPrice) {
-  if (!basicJson || typeof basicJson !== 'object') return null;
+async function fetchNaverMainDividendYield(code) {
+  try {
+    const url = 'https://finance.naver.com/item/main.naver?code=' + encodeURIComponent(code);
+    const res = await fetch(url, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0',
+        Referer: 'https://finance.naver.com/'
+      }
+    });
+    if (!res.ok) return null;
+    const html = await res.text();
+    const match =
+      html.match(/id="_dvr"[^>]*>([\s\S]*?)<\/em>/i) ||
+      html.match(/시가배당률[^<0-9]*([0-9]+(?:\.[0-9]+)?)\s*%/i);
+    if (!match || !match[1]) return null;
+    const num = Number(String(match[1]).replace(/[,%\s]/g, ''));
+    if (isNaN(num) || num < 0 || num > 100) return null;
+    return Number(num.toFixed(2));
+  } catch (e) {
+    return null;
+  }
+}
 
+function parseNaverDividendInfo(basicJson, regularPrice, htmlYield) {
   const parseNum = (v) => {
     if (v == null) return NaN;
     const n = Number(String(v).replace(/[,%원\s]/g, ''));
@@ -141,30 +183,36 @@ function parseNaverDividendInfo(basicJson, regularPrice) {
   };
 
   let yieldVal = NaN;
-  const candidateFields = [
-    basicJson.dividendYield,
-    basicJson.dividendYieldRatio,
-    basicJson.marketDividendYield
-  ];
-  for (let i = 0; i < candidateFields.length; i++) {
-    const parsed = parseNum(candidateFields[i]);
-    if (!isNaN(parsed) && parsed >= 0) {
-      yieldVal = parsed;
-      break;
+  if (basicJson && typeof basicJson === 'object') {
+    const candidateFields = [
+      basicJson.dividendYield,
+      basicJson.dividendYieldRatio,
+      basicJson.marketDividendYield,
+      basicJson.estimatedDividendYield
+    ];
+    for (let i = 0; i < candidateFields.length; i++) {
+      const parsed = parseNum(candidateFields[i]);
+      if (!isNaN(parsed) && parsed >= 0) {
+        yieldVal = parsed;
+        break;
+      }
+    }
+    if (isNaN(yieldVal) && regularPrice > 0) {
+      const dps = parseNum(basicJson.dividend || basicJson.perShareDividend);
+      if (!isNaN(dps) && dps > 0) {
+        yieldVal = (dps / regularPrice) * 100;
+      }
     }
   }
 
-  if (isNaN(yieldVal) && regularPrice > 0) {
-    const dps = parseNum(basicJson.dividend || basicJson.perShareDividend);
-    if (!isNaN(dps) && dps > 0) {
-      yieldVal = (dps / regularPrice) * 100;
-    }
+  if (isNaN(yieldVal) && typeof htmlYield === 'number' && !isNaN(htmlYield) && htmlYield >= 0) {
+    yieldVal = htmlYield;
   }
 
   if (isNaN(yieldVal)) return null;
 
-  const nameStr = String(basicJson.stockName || '');
-  const isMonthlyEtf = /월배당|커버드콜|타겟|프리미엄/i.test(nameStr);
+  const nameStr = String((basicJson && basicJson.stockName) || '');
+  const isMonthlyEtf = /월배당|커버드콜|타겟|프리미엄|데일리|위클리/i.test(nameStr);
   const divYield = Number(Math.min(100, Math.max(0, yieldVal)).toFixed(2));
   const divFreq = divYield <= 0 ? 'none' : (isMonthlyEtf ? 'monthly' : 'quarterly');
 
@@ -176,7 +224,7 @@ async function fetchNaverStockQuoteAndBars(code) {
   if (!isKoreanStockCode(cleanCode)) return null;
 
   try {
-    const [basicRes, candleRes] = await Promise.all([
+    const [basicRes, candleRes, htmlYield] = await Promise.all([
       fetch('https://m.stock.naver.com/api/stock/' + encodeURIComponent(cleanCode) + '/basic', {
         headers: {
           'User-Agent': 'Mozilla/5.0',
@@ -193,7 +241,8 @@ async function fetchNaverStockQuoteAndBars(code) {
             Referer: 'https://finance.naver.com/'
           }
         }
-      )
+      ),
+      fetchNaverMainDividendYield(cleanCode)
     ]);
 
     const basicJson = basicRes && basicRes.ok ? await basicRes.json() : null;
@@ -215,7 +264,7 @@ async function fetchNaverStockQuoteAndBars(code) {
       b.rsi = rsis[idx];
     });
 
-    const dividendInfo = parseNaverDividendInfo(basicJson, regularPrice);
+    const dividendInfo = parseNaverDividendInfo(basicJson, regularPrice, htmlYield);
 
     return {
       bars: slicedBars,
@@ -334,7 +383,7 @@ async function fetchYahooChart(yahooSym, allowIntradayExt, includeDivEvents) {
   if (!yahooSym) return null;
   const isFutures = /=F$/i.test(yahooSym);
   const needIntraday = allowIntradayExt || isFutures;
-  const rangeStr = includeDivEvents ? '1y' : '3mo';
+  const rangeStr = includeDivEvents ? '2y' : '3mo';
   const eventsQuery = includeDivEvents ? '&events=div' : '';
 
   const dailyUrl =
