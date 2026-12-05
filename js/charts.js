@@ -1,3 +1,4 @@
+
 var activeChartGroup = 'ALL';
 var activeSparkSpan = '1W';
 var activeHistoryMode = 'TOTAL'; // 'TOTAL' | 'BUCKETS_PNL'
@@ -529,19 +530,29 @@ function renderAssetHistoryChart(currentPrincipalKRW) {
   if (!container) return;
 
   var curRes = getBucketTotals(false);
-  var fallbackP = Math.max(0, Math.round(Number(currentPrincipalKRW) || 0));
-  var hist = (state.dailyHistory || []).slice(-60).map(function(d, idx, arr) {
-    var bPnl = (d.bucketPnl && typeof d.bucketPnl === 'object') ? d.bucketPnl : {};
-    if (idx === arr.length - 1 && (!Object.keys(bPnl).length)) {
-      bPnl = curRes.pnlTotals || {};
+  var liveTotal = Math.max(0, Math.round(Number(curRes.grandTotal) || 0));
+  var livePrincipal = Math.max(0, Math.round(Number(curRes.totalPrincipalKRW) || Number(currentPrincipalKRW) || 0));
+
+  var rawHist = Array.isArray(state.dailyHistory) ? state.dailyHistory.slice(-60) : [];
+  if (!rawHist.length && (liveTotal > 0 || livePrincipal > 0)) {
+    var todayStr = getTodayKey ? getTodayKey() : new Date().toISOString().slice(0, 10);
+    rawHist = [{ date: todayStr, total: liveTotal, principal: livePrincipal, bucketPnl: curRes.pnlTotals || {} }];
+  }
+
+  var hist = rawHist.map(function(d, idx, arr) {
+    var isLast = idx === arr.length - 1;
+    var bPnl = (d.bucketPnl && typeof d.bucketPnl === 'object') ? Object.assign({}, d.bucketPnl) : {};
+    if (isLast) {
+      bPnl = Object.assign({}, bPnl, curRes.pnlTotals || {});
     }
     return {
       date: d.date,
-      total: d.total,
-      principal: (typeof d.principal === 'number' && !isNaN(d.principal) && d.principal > 0) ? d.principal : fallbackP,
+      total: isLast ? liveTotal : Math.max(0, Math.round(Number(d.total) || 0)),
+      principal: isLast ? livePrincipal : ((typeof d.principal === 'number' && !isNaN(d.principal) && d.principal > 0) ? Math.round(d.principal) : livePrincipal),
       bucketPnl: bPnl
     };
   });
+
   assetHistoryBarsCache = hist;
   if (countEl) countEl.textContent = hist.length + '일';
   if (!hist.length) {
