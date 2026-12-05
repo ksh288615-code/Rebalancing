@@ -210,6 +210,109 @@ async function fetchUsFearGreed() {
   }
 }
 
+function classifyBiotechIssue(title, summary) {
+  const text = (String(title || '') + ' ' + String(summary || '')).toLowerCase();
+  if (/임상|phase|톱라인|topline|투약|환자|코호트|trial|cohort|효능|독성|보류|hold/.test(text)) {
+    return { category: '임상', reason: '임상 단계·투약 진행 및 데이터·보류 변수 이슈' };
+  }
+  if (/fda|식약처|허가|승인|신약|nda|bla|pdufa|심사|규제|approval|regulatory/.test(text)) {
+    return { category: '허가/규제', reason: '규제기관 승인·심사 일정 및 허가 요건 변동 이슈' };
+  }
+  if (/기술이전|라이선스|계약|협약|파트너|공급|판권|deal|license|partnership|royalty|milestone/.test(text)) {
+    return { category: '계약/딜', reason: '라이선스·기술이전·상업화 파트너십 조건 이슈' };
+  }
+  if (/유상증자|cb|bw|공모|투자|지분|상장|자금|조달|offering|financing|raise|ipo/.test(text)) {
+    return { category: '자금조달', reason: 'R&D 재원 확보·지분 희석 및 상장/자금 흐름 이슈' };
+  }
+  return { category: '일반', reason: '바이오 섹터 R&D·수급 및 시장 동향 이슈' };
+}
+
+function decodeXmlEntities(str) {
+  return String(str || '')
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/<[^>]+>/g, '')
+    .trim();
+}
+
+async function fetchRssBiotechFeed(feedUrl, regionLabel) {
+  try {
+    const res = await fetch(feedUrl, {
+      headers: { 'User-Agent': 'Mozilla/5.0' }
+    });
+    if (!res.ok) return [];
+    const xml = await res.text();
+    const itemMatches = xml.match(/<item>[\s\S]*?<\/item>/gi) || [];
+    return itemMatches
+      .slice(0, 8)
+      .map((block, idx) => {
+        const titleMatch = block.match(/<title>([\s\S]*?)<\/title>/i);
+        const linkMatch = block.match(/<link>([\s\S]*?)<\/link>/i);
+        const pubMatch = block.match(/<pubDate>([\s\S]*?)<\/pubDate>/i);
+        const title = decodeXmlEntities(titleMatch ? titleMatch[1] : '');
+        const link = decodeXmlEntities(linkMatch ? linkMatch[1] : '');
+        const pubDate = decodeXmlEntities(pubMatch ? pubMatch[1] : '');
+        const meta = classifyBiotechIssue(title, '');
+        return {
+          id: regionLabel + '_' + idx + '_' + title.slice(0, 12),
+          region: regionLabel,
+          category: meta.category,
+          reason: meta.reason,
+          title: title || '바이오 주요 소식',
+          link,
+          publishedAt: pubDate
+        };
+      })
+      .filter((it) => it.title);
+  } catch (e) {
+    return [];
+  }
+}
+
+async function fetchBiotechNews() {
+  const krFeed =
+    'https://news.google.com/rss/search?q=' +
+    encodeURIComponent('바이오 임상 OR FDA OR 기술이전') +
+    '&hl=ko&gl=KR&ceid=KR:ko';
+  const usFeed =
+    'https://news.google.com/rss/search?q=' +
+    encodeURIComponent('biotech FDA OR clinical trial OR licensing') +
+    '&hl=en-US&gl=US&ceid=US:en';
+
+  const [krList, usList] = await Promise.all([
+    fetchRssBiotechFeed(krFeed, '국내'),
+    fetchRssBiotechFeed(usFeed, '해외')
+  ]);
+
+  const combined = [...krList.slice(0, 5), ...usList.slice(0, 5)];
+  if (combined.length) return combined;
+
+  return [
+    {
+      id: 'fallback_kr_1',
+      region: '국내',
+      category: '허가/규제',
+      reason: '국내외 허가 모멘텀 및 임상·상업화 일정 주목',
+      title: '국내 주요 신약 파이프라인 임상 및 허가 모멘텀 점검',
+      link: '',
+      publishedAt: ''
+    },
+    {
+      id: 'fallback_us_1',
+      region: '해외',
+      category: '임상',
+      reason: '글로벌 학회·임상 데이터 및 FDA 심사 변수 주시',
+      title: '글로벌 바이오 주요 임상 readout 및 FDA 규제 동향',
+      link: '',
+      publishedAt: ''
+    }
+  ];
+}
+
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store, max-age=0');
 
@@ -287,9 +390,10 @@ export default async function handler(req, res) {
     priceSources.GOLD = 'GLD환산(1g)';
   }
 
-  const [cryptoFearGreed, fearGreed] = await Promise.all([
+  const [cryptoFearGreed, fearGreed, biotechNews] = await Promise.all([
     fetchCryptoFearGreed(),
-    fetchUsFearGreed()
+    fetchUsFearGreed(),
+    fetchBiotechNews()
   ]);
 
   return res.status(200).json({
@@ -302,6 +406,7 @@ export default async function handler(req, res) {
     regularPrices,
     prePostPrices,
     priceSources,
-    charts
+    charts,
+    biotechNews
   });
 }
