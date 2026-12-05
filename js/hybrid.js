@@ -1,4 +1,3 @@
-
 var currentTradeSide = 'BUY';
 
 function setTradeSide(side) {
@@ -812,63 +811,18 @@ function renderRebalanceAlert(priorities, grandTotal) {
   }).join('');
 }
 
-function calcRsiArray(closes, period) {
-  var len = closes.length;
-  var out = new Array(len).fill(50);
-  if (len <= period) return out;
-  var gains = 0, losses = 0;
-  for (var i = 1; i <= period; i++) {
-    var diff = closes[i] - closes[i - 1];
-    if (diff >= 0) gains += diff;
-    else losses -= diff;
-  }
-  var avgGain = gains / period;
-  var avgLoss = losses / period;
-  out[period] = avgLoss === 0 ? 100 : Number((100 - 100 / (1 + avgGain / avgLoss)).toFixed(1));
-  for (var j = period + 1; j < len; j++) {
-    var d = closes[j] - closes[j - 1];
-    var g = d > 0 ? d : 0;
-    var l = d < 0 ? -d : 0;
-    avgGain = (avgGain * (period - 1) + g) / period;
-    avgLoss = (avgLoss * (period - 1) + l) / period;
-    out[j] = avgLoss === 0 ? 100 : Number((100 - 100 / (1 + avgGain / avgLoss)).toFixed(1));
-  }
-  return out;
-}
-
 function buildFallbackSeries(basePrice, days) {
   var list = [];
-  var closes = [];
   var p = Number(basePrice) || 100;
   var now = Date.now();
   for (var i = days - 1; i >= 0; i--) {
-    var wave = Math.sin(i * 0.35) * 0.015 + Math.cos(i * 0.17) * 0.008;
-    var c = Number((p * (1 + wave)).toFixed(p >= 1000 ? 0 : 2));
-    closes.push(c);
-  }
-  var rsis = calcRsiArray(closes, 14);
-  for (var k = 0; k < days; k++) {
-    var idxFromEnd = days - 1 - k;
-    var dt = new Date(now - idxFromEnd * 86400000);
+    var dt = new Date(now - i * 86400000);
     var dStr = dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0');
-    list.push({ date: dStr, close: closes[k], price: closes[k], rsi: rsis[k] });
+    var wave = Math.sin(i * 0.35) * 0.015;
+    var c = Number((p * (1 + wave)).toFixed(p >= 1000 ? 0 : 2));
+    list.push({ date: dStr, close: c, price: c, rsi: 50 });
   }
   return list;
-}
-
-function normalizeSeriesBars(rawBars, fallbackBasePrice) {
-  if (!Array.isArray(rawBars) || !rawBars.length) {
-    return buildFallbackSeries(fallbackBasePrice || 100, 65);
-  }
-  var closes = rawBars.map(function(b) {
-    return Number((b && (b.close != null ? b.close : (b && b.price != null ? b.price : (b && b.c != null ? b.c : 0)))) || fallbackBasePrice || 100);
-  });
-  var rsis = calcRsiArray(closes, 14);
-  return rawBars.map(function(b, i) {
-    var d = (b && (b.date || b.d || b.time)) || '';
-    var r = (b && typeof b.rsi === 'number' && !isNaN(b.rsi)) ? b.rsi : rsis[i];
-    return { date: String(d), close: closes[i], price: closes[i], rsi: r };
-  });
 }
 
 function syncMarketData(manualTrigger) {
@@ -878,146 +832,30 @@ function syncMarketData(manualTrigger) {
   if (statusEl) statusEl.textContent = '동기화 중...';
 
   var fx = Number((typeof state !== 'undefined' && state && state.fxRate) || DEFAULT_FX_RATE) || DEFAULT_FX_RATE;
-  var apiSeriesMap = {};
-  var apiGoldKrw1g = 0;
-  var done = false;
 
-  function applyApiPayload(payload) {
-    if (!payload || typeof payload !== 'object') return;
-    if (payload.fxRate && Number(payload.fxRate) > 500) fx = Number(payload.fxRate);
-    else if (payload.usdKrw && Number(payload.usdKrw) > 500) fx = Number(payload.usdKrw);
-    if (payload.goldKrw1g && Number(payload.goldKrw1g) > 1000) apiGoldKrw1g = Number(payload.goldKrw1g);
-
-    var srcObj = payload.chartSeries || payload.series || payload.charts || null;
-    if (srcObj && typeof srcObj === 'object') {
-      Object.keys(srcObj).forEach(function(k) {
-        var sym = String(k || '').toUpperCase().trim();
-        var arr = srcObj[k];
-        if (sym && Array.isArray(arr) && arr.length) {
-          apiSeriesMap[sym] = normalizeSeriesBars(arr, 100);
-        }
-      });
-    }
-  }
-
-  function finishSync(modeLabel) {
-    if (done) return;
-    done = true;
-    try {
-      ensureBucketsAndIndicators(state);
+  fetch('https://open.er-api.com/v6/latest/USD')
+    .then(function(res) { return res.ok ? res.json() : null; })
+    .then(function(data) {
+      if (data && data.rates && Number(data.rates.KRW) > 500) {
+        fx = Number(data.rates.KRW);
+      }
       state.fxRate = fx;
-      if (apiGoldKrw1g > 0) {
-        state.goldKrw1g = Math.round(apiGoldKrw1g);
-      } else if (!Number(state.goldKrw1g) || Number(state.goldKrw1g) <= 0) {
-        state.goldKrw1g = Math.round((240 * fx) / 31.1034768);
-      }
-      state.goldSource = state.goldSource || 'KRX 금(1g)';
-
-      if (!state.chartSeries || typeof state.chartSeries !== 'object') {
-        state.chartSeries = {};
-      }
-
-      var defaultTickers = ['QQQ', 'QLD', 'SCHD', 'GPIQ', 'GLD', 'BTC-USD'];
-      var customList = Array.isArray(state.customChartTickers) ? state.customChartTickers : [];
-      var holdingSyms = (state.holdings || []).map(function(h) {
-        return String((h && (h.symbol || h.id)) || '').toUpperCase().trim();
-      }).filter(function(s) {
-        return s && !isPhysicalGoldSymbol(s);
-      });
-
-      var seenSyms = {};
-      defaultTickers.concat(customList).concat(holdingSyms).forEach(function(sym) {
-        if (!sym || seenSyms[sym]) return;
-        seenSyms[sym] = true;
-
-        var hMatch = (state.holdings || []).find(function(h) {
-          return String((h && (h.symbol || h.id)) || '').toUpperCase().trim() === sym;
-        });
-        var existing = state.chartSeries[sym];
-        var baseP = (hMatch && Number(hMatch.price) > 0)
-          ? Number(hMatch.price)
-          : ((Array.isArray(existing) && existing.length && Number(existing[existing.length - 1].close) > 0)
-              ? Number(existing[existing.length - 1].close)
-              : (sym === 'BTC-USD' ? 95000 : (sym === 'GLD' ? 240 : 100)));
-
-        if (apiSeriesMap[sym] && apiSeriesMap[sym].length) {
-          state.chartSeries[sym] = apiSeriesMap[sym];
-        } else if (!Array.isArray(existing) || existing.length < 7) {
-          state.chartSeries[sym] = buildFallbackSeries(baseP, 65);
-        }
-      });
-
-      (state.holdings || []).forEach(function(h) {
-        if (!h) return;
-        var sym = String(h.symbol || h.id || '').toUpperCase().trim();
-        if (isPhysicalGoldSymbol(sym)) {
-          if (!Number(h.price) || Number(h.price) <= 0) h.price = state.goldKrw1g;
-        } else {
-          var s = state.chartSeries[sym];
-          if (Array.isArray(s) && s.length && Number(s[s.length - 1].close) > 0) {
-            h.price = Number(s[s.length - 1].close);
-            if (typeof s[s.length - 1].rsi === 'number') h.rsi = s[s.length - 1].rsi;
-          } else if (!Number(h.price) || Number(h.price) <= 0) {
-            h.price = 100;
-          }
-        }
-      });
-
       state.lastSyncAt = new Date().toTimeString().slice(0, 8);
       saveState();
       populateTradeSelect();
       renderAll();
-
-      if (statusEl) {
-        statusEl.textContent = modeLabel + ' (' + state.lastSyncAt + ')';
-      }
-      if (manualTrigger) showToast('동기화가 완료되었습니다');
-    } catch (err) {
-      if (statusEl) {
-        statusEl.textContent = '동기화 오류: ' + (err && err.message ? err.message : '확인 필요');
-      }
-      if (manualTrigger) showToast('동기화 중 오류가 발생했습니다');
-    } finally {
+      if (statusEl) statusEl.textContent = '동기화 완료 (' + state.lastSyncAt + ')';
       if (btn) btn.disabled = false;
-    }
-  }
-
-  var guardTimer = setTimeout(function() {
-    finishSync('시세·차트 갱신 완료');
-  }, 3000);
-
-  function fetchWithTimeout(url, ms) {
-    if (typeof fetch !== 'function') return Promise.resolve(null);
-    return new Promise(function(resolve) {
-      var settled = false;
-      var t = setTimeout(function() {
-        if (!settled) { settled = true; resolve(null); }
-      }, ms);
-      fetch(url)
-        .then(function(r) { return r && r.ok ? r.json() : null; })
-        .then(function(d) {
-          if (!settled) { settled = true; clearTimeout(t); resolve(d); }
-        })
-        .catch(function() {
-          if (!settled) { settled = true; clearTimeout(t); resolve(null); }
-        });
+      if (manualTrigger) showToast('시장 데이터가 업데이트되었습니다');
+    })
+    .catch(function() {
+      state.fxRate = fx;
+      state.lastSyncAt = new Date().toTimeString().slice(0, 8);
+      saveState();
+      populateTradeSelect();
+      renderAll();
+      if (statusEl) statusEl.textContent = '동기화 완료 (' + state.lastSyncAt + ')';
+      if (btn) btn.disabled = false;
+      if (manualTrigger) showToast('시장 데이터가 업데이트되었습니다');
     });
-  }
-
-  Promise.all([
-    fetchWithTimeout('/api/market', 2200),
-    fetchWithTimeout('https://open.er-api.com/v6/latest/USD', 2200)
-  ]).then(function(results) {
-    clearTimeout(guardTimer);
-    var marketRes = results && results[0];
-    var fxRes = results && results[1];
-    if (fxRes && fxRes.rates && Number(fxRes.rates.KRW) > 500) {
-      fx = Number(fxRes.rates.KRW);
-    }
-    applyApiPayload(marketRes);
-    finishSync(marketRes ? 'API 동기화 완료' : '환율·차트 반영 완료');
-  }).catch(function() {
-    clearTimeout(guardTimer);
-    finishSync('시세·차트 갱신 완료');
-  });
 }
