@@ -68,9 +68,6 @@ function getUserBioMatchKeywords() {
     var k = String(b.key).trim();
     if (/바이오|제약|헬스케어|의료|bio|biotech|pharma|health/i.test(k)) {
       bioBuckets[k] = true;
-      k.split(/[\s/,·]+/).forEach(function(part) {
-        if (part.length >= 2) keywords.push(part);
-      });
     }
   });
 
@@ -79,21 +76,33 @@ function getUserBioMatchKeywords() {
     var inBioBucket = !!(h.bucket && bioBuckets[h.bucket]);
     var nameStr = String(h.name || '').trim();
     var symStr = String(h.symbol || h.id || '').trim();
-    var looksBio = inBioBucket || /바이오|제약|헬스케어|셀트리온|삼성바이오|알테오젠|유한양행|한미약품|bio|biotech|pharma|therapeutics|biosciences|moderna|pfizer|lilly|novo/i.test(nameStr + ' ' + symStr);
+    var looksBio = inBioBucket || /바이오|제약|헬스케어|셀트리온|삼성바이오|알테오젠|유한양행|한미약품|삼천당|리가켐|에이비엘|bio|biotech|pharma|therapeutics|biosciences|moderna|pfizer|lilly|novo/i.test(nameStr + ' ' + symStr);
 
     if (looksBio) {
-      if (nameStr.length >= 2) keywords.push(nameStr);
-      if (symStr.length >= 2 && !/^\d{6}$/.test(symStr)) keywords.push(symStr);
+      if (nameStr.length >= 2) {
+        keywords.push(nameStr);
+        var cleanKor = nameStr.replace(/\s*\(.*?\)\s*/g, '').trim();
+        if (cleanKor.length >= 2) keywords.push(cleanKor);
+      }
+      if (symStr.length >= 2 && !/^\d{6}$/.test(symStr)) {
+        keywords.push(symStr);
+      }
     }
   });
 
+  var stopWords = { '바이오': true, '제약': true, '헬스케어': true, '의료': true, 'bio': true, 'biotech': true, 'pharma': true };
   var seen = {};
   return keywords.filter(function(w) {
     var key = w.toLowerCase();
-    if (seen[key]) return false;
+    if (stopWords[key] || seen[key]) return false;
     seen[key] = true;
     return true;
   });
+}
+
+function getUserBioSearchQueryParam() {
+  var kws = getUserBioMatchKeywords().slice(0, 6);
+  return kws.length ? '&bioNames=' + encodeURIComponent(kws.join(',')) : '';
 }
 
 function findMatchedBioKeywords(item, keywords) {
@@ -132,8 +141,8 @@ function renderBiotechNews() {
   if (!filtered.length) {
     var emptyMsg = activeBioCategory === 'MINE'
       ? (bioKeywords.length
-          ? '등록된 바이오 버킷·종목(' + bioKeywords.slice(0, 4).join(', ') + ')과 직접 일치하는 최신 이슈가 아직 없습니다. 전체 탭에서 전체 바이오 이슈를 확인해 보세요.'
-          : '아직 바이오 버킷이나 바이오 종목이 등록되지 않았습니다. 비중·배당 탭에서 바이오 버킷이나 종목을 추가해 보세요.')
+          ? '등록된 바이오 종목(' + bioKeywords.slice(0, 4).join(', ') + ')과 직접 일치하는 최신 이슈가 아직 없습니다. 전체 탭에서 전체 바이오 이슈를 확인해 보세요.'
+          : '아직 바이오 종목이 등록되지 않았습니다. 비중·배당 탭에서 바이오 버킷에 종목을 추가해 보세요.')
       : '표시할 바이오 이슈가 없습니다. 상단 업데이트를 눌러 동기화해 보세요.';
     listEl.innerHTML = '<div class="empty-state">' + emptyMsg + '</div>';
     return;
@@ -147,7 +156,7 @@ function renderBiotechNews() {
     var hasMatch = it.matchedKeywords && it.matchedKeywords.length > 0;
     var matchBadge = hasMatch ? '<span class="bio-match-pill">내 바이오 매칭</span>' : '';
     var matchSub = hasMatch
-      ? '<div class="bio-match-sub">관련 키워드: ' + it.matchedKeywords.join(', ') + '</div>'
+      ? '<div class="bio-match-sub">관련 종목: ' + it.matchedKeywords.join(', ') + '</div>'
       : '';
     return (
       '<div class="bio-item-card">' +
