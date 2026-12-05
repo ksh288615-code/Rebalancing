@@ -1,4 +1,5 @@
 var activeBioCategory = 'ALL';
+var isBioNewsExpanded = false;
 
 function evaluateBuyActionSignal(p) {
   if (!p) {
@@ -135,7 +136,8 @@ function renderBiotechNews() {
     return;
   }
 
-  listEl.innerHTML = filtered.map(function(it) {
+  var visibleItems = isBioNewsExpanded ? filtered : filtered.slice(0, 3);
+  var cardsHtml = visibleItems.map(function(it) {
     var titleHtml = it.link
       ? '<a href="' + it.link + '" target="_blank" rel="noopener noreferrer">' + it.title + '</a>'
       : it.title;
@@ -160,6 +162,17 @@ function renderBiotechNews() {
       '</div>'
     );
   }).join('');
+
+  var toggleBtnHtml = '';
+  if (filtered.length > 3) {
+    var remainCount = filtered.length - 3;
+    var btnLabel = isBioNewsExpanded
+      ? '접기 (상위 3건만 보기)'
+      : '더보기 (+' + remainCount + '건 전체 보기)';
+    toggleBtnHtml = '<button type="button" id="btnToggleBioNews" class="btn-ghost" style="width:100%; padding:9px; margin-top:2px;">' + btnLabel + '</button>';
+  }
+
+  listEl.innerHTML = cardsHtml + toggleBtnHtml;
 }
 
 function renderFearGreedVisual() {
@@ -484,9 +497,20 @@ document.addEventListener('DOMContentLoaded', function() {
       var chip = e.target.closest('[data-biocat]');
       if (!chip) return;
       activeBioCategory = chip.getAttribute('data-biocat') || 'ALL';
+      isBioNewsExpanded = false;
       bioChips.querySelectorAll('.filter-chip').forEach(function(c) {
         c.classList.toggle('active', c === chip);
       });
+      renderBiotechNews();
+    });
+  }
+
+  var bioListEl = document.getElementById('biotechNewsList');
+  if (bioListEl) {
+    bioListEl.addEventListener('click', function(e) {
+      var toggleBtn = e.target.closest('#btnToggleBioNews');
+      if (!toggleBtn) return;
+      isBioNewsExpanded = !isBioNewsExpanded;
       renderBiotechNews();
     });
   }
