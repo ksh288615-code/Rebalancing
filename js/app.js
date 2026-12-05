@@ -158,10 +158,33 @@ function renderBiotechNews() {
     var matchSub = hasMatch
       ? '<div class="bio-match-sub">종목: ' + it.matchedKeywords.join(', ') + '</div>'
       : '';
+
+    var sigText = it.signal || '중립';
+    var sigStyle = it.tone === 'positive'
+      ? 'background:#ecfdf5; color:#047857; border:1px solid #a7f3d0;'
+      : it.tone === 'caution'
+      ? 'background:#fef2f2; color:#b91c1c; border:1px solid #fecaca;'
+      : it.tone === 'mixed'
+      ? 'background:#fffbeb; color:#b45309; border:1px solid #fde68a;'
+      : 'background:#f1f5f9; color:#475569; border:1px solid #e2e8f0;';
+    var signalBadge = '<span style="font-size:0.65rem; font-weight:800; padding:1px 6px; border-radius:4px; ' + sigStyle + '">' + sigText + '</span>';
+
+    var detailLines = [];
+    if (it.positivePoint) {
+      detailLines.push('<div style="font-size:0.69rem; color:#047857; margin-top:3px;"><b>호재:</b> ' + it.positivePoint + '</div>');
+    }
+    if (it.warningPoint) {
+      detailLines.push('<div style="font-size:0.69rem; color:#b91c1c; margin-top:2px;"><b>주의:</b> ' + it.warningPoint + '</div>');
+    }
+    if (!detailLines.length && it.reason) {
+      detailLines.push('<div class="bio-item-reason line-clamp-1">' + it.reason + '</div>');
+    }
+
     return (
       '<div class="bio-item-card">' +
         '<div class="bio-item-head">' +
           '<div class="bio-badges">' +
+            signalBadge +
             '<span class="bio-cat-pill">' + (it.category || '일반') + '</span>' +
             '<span class="bio-reg-pill">' + (it.region || '국내외') + '</span>' +
             matchBadge +
@@ -170,7 +193,7 @@ function renderBiotechNews() {
         '</div>' +
         matchSub +
         '<div class="bio-item-title line-clamp-2">' + titleHtml + '</div>' +
-        '<div class="bio-item-reason line-clamp-1">' + (it.reason || '섹터 동향') + '</div>' +
+        detailLines.join('') +
       '</div>'
     );
   }).join('');
@@ -506,7 +529,7 @@ async function syncMarketData(manualNotify) {
     }
     if (data && typeof data.goldKrw1g === 'number' && data.goldKrw1g > 0) {
       state.goldKrw1g = data.goldKrw1g;
-      state.goldSource = 'GLD환산(1g)';
+      state.goldSource = (data.priceSources && data.priceSources.GOLD) || 'KRX 금(1g)';
     }
     if (data && typeof data.fearGreed === 'number') state.fearGreed = data.fearGreed;
     if (data && typeof data.cryptoFearGreed === 'number') state.cryptoFearGreed = data.cryptoFearGreed;
