@@ -70,7 +70,8 @@ async function hydrateMissingIndexCharts() {
   if (!state.regularPrices) state.regularPrices = {};
 
   var extraMap = [
-    { key: 'SP500', query: '^GSPC' }, { key: 'NQ', query: 'NQ=F' }, { key: 'SOX', query: '^SOX' },
+    { key: 'SP500', query: '^GSPC' }, { key: 'NQ', query: 'NQ=F' }, { key: 'ES', query: 'ES=F' },
+    { key: 'YM', query: 'YM=F' }, { key: 'RTY', query: 'RTY=F' }, { key: 'SOX', query: '^SOX' },
     { key: 'KOSPI_NIGHT', query: 'EWY' }, { key: 'BTC', query: 'BTC-USD' }, { key: 'ETH', query: 'ETH-USD' }, { key: 'GOLD', query: 'GLD' }
   ];
   (state.customChartSymbols || []).forEach(function(sym) {
@@ -162,9 +163,14 @@ async function addCustomChartTicker(rawInput) {
           state.charts['CUSTOM_' + code] = serverBars;
           loaded = true;
         }
-        if (apiData.prices && typeof apiData.prices[code] === 'number' && apiData.prices[code] > 0) {
-          state.prices = state.prices || {};
-          state.prices[code] = apiData.prices[code];
+        if (apiData.regularPrices && typeof apiData.regularPrices[code] === 'number' && apiData.regularPrices[code] > 0) {
+          state.regularPrices = state.regularPrices || {};
+          state.regularPrices[code] = apiData.regularPrices[code];
+        }
+        var extP = apiData.prePostPrices && apiData.prePostPrices[code];
+        if (typeof extP === 'number' && extP > 0) {
+          state.extPrices = state.extPrices || {};
+          state.extPrices[code] = extP;
         }
         if (typeof apiData.fxRate === 'number' && apiData.fxRate > 0) state.fxRate = apiData.fxRate;
         if (typeof apiData.goldKrw1g === 'number' && apiData.goldKrw1g > 0) state.goldKrw1g = apiData.goldKrw1g;
@@ -208,10 +214,10 @@ async function syncMarketData(manual) {
   var statusEl = document.getElementById('syncStatus');
   var btn = document.getElementById('btnSyncMarket');
   if (btn) btn.disabled = true;
-  if (statusEl) statusEl.textContent = '시세·환율·일봉 차트 동기화 중...';
+  if (statusEl) statusEl.textContent = '시세·환율·장외·선물 동기화 중...';
 
   var symbols = state.holdings.map(function(h) { return h.symbol || h.id; }).filter(Boolean);
-  var extraAll = ['SP500', 'NQ', 'SOX', 'KOSPI', 'KOSPI_NIGHT', 'BTC', 'ETH', 'GOLD'].concat(state.customChartSymbols || []);
+  var extraAll = ['SP500', 'NQ', 'ES', 'YM', 'RTY', 'SOX', 'KOSPI', 'KOSPI_NIGHT', 'BTC', 'ETH', 'GOLD'].concat(state.customChartSymbols || []);
   var bioParam = typeof getUserBioSearchQueryParam === 'function' ? getUserBioSearchQueryParam() : '';
   var controller = new AbortController();
   var timeoutId = setTimeout(function() { controller.abort(); }, 15000);
@@ -254,14 +260,20 @@ async function syncMarketData(manual) {
       state.extPrices = Object.assign({}, state.extPrices || {}, incomingExt);
     }
 
-    if (data.prices) {
+    if (data.prices || incomingExt || data.regularPrices) {
+      var pMap = data.prices || {};
+      var rMap = data.regularPrices || {};
       state.holdings.forEach(function(h) {
         var sym = String(h.symbol || h.id || '').toUpperCase().trim();
+        var baseSym = sym.replace(/\.(KS|KQ)$/i, '');
         if (isPhysicalGoldSymbol(sym)) {
           if (derivedGold && derivedGold > 0) h.price = derivedGold;
           return;
         }
-        var liveP = data.prices[sym] || data.prices[h.id];
+        var extP = (incomingExt && (incomingExt[sym] || incomingExt[baseSym] || incomingExt[h.id])) || null;
+        var liveP = (typeof extP === 'number' && extP > 0)
+          ? extP
+          : (pMap[sym] || pMap[baseSym] || pMap[h.id] || rMap[sym] || rMap[baseSym] || rMap[h.id]);
         if (typeof liveP === 'number' && liveP > 0) {
           h.price = liveP;
         } else {
@@ -277,13 +289,15 @@ async function syncMarketData(manual) {
       });
     }
 
-    processScheduledDca(false);
+    if (typeof processScheduledDca === 'function') processScheduledDca(false);
     await hydrateMissingIndexCharts();
 
     var now = new Date();
     var label = (now.getMonth() + 1) + '/' + now.getDate() + ' ' + String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
     state.lastSync = label;
-    saveState(); prefillTradePrice(); renderAll();
+    saveState();
+    if (typeof prefillTradePrice === 'function') prefillTradePrice();
+    renderAll();
     if (statusEl) statusEl.textContent = '본장·장외 시세 동기화 완료 (' + label + ')';
     if (manual) showToast('최신 시세가 반영되었습니다');
   } catch (err) {
@@ -628,7 +642,7 @@ function renderAssetHistoryChart(currentPrincipalKRW) {
 
   var rawHist = Array.isArray(state.dailyHistory) ? state.dailyHistory.slice(-60) : [];
   if (!rawHist.length && (liveTotal > 0 || livePrincipal > 0)) {
-    var todayStr = getTodayKey ? getTodayKey() : new Date().toISOString().slice(0, 10);
+    var todayStr = typeof getTodayKey === 'function' ? getTodayKey() : new Date().toISOString().slice(0, 10);
     rawHist = [{ date: todayStr, total: liveTotal, principal: livePrincipal, bucketPnl: curRes.pnlTotals || {} }];
   }
 
@@ -698,7 +712,7 @@ function renderAssetHistoryChart(currentPrincipalKRW) {
     }).join('');
 
     var bucketLinesSvg = (state.buckets || []).map(function(b, bIdx) {
-      var bColor = b.color || BUCKET_PALETTE[bIdx % BUCKET_PALETTE.length];
+      var bColor = b.color || (typeof BUCKET_PALETTE !== 'undefined' ? BUCKET_PALETTE[bIdx % BUCKET_PALETTE.length] : '#1d4ed8');
       var bPts = hist.map(function(d, idx) {
         var x = hist.length === 1 ? padL + plotW / 2 : padL + (idx / (hist.length - 1)) * plotW;
         var val = Number((d.bucketPnl && d.bucketPnl[b.key]) || 0);
@@ -880,11 +894,23 @@ function renderSparkSpanControlHTML() {
   }).join('') + '</div>';
 }
 
+function getLatestQuoteForChartSpec(sp, lastBar) {
+  if (typeof sp.liveOverride === 'number' && sp.liveOverride > 0) return sp.liveOverride;
+  var sym = String(sp.customCode || sp.key || '').replace(/^CUSTOM_/i, '').toUpperCase().trim();
+  if (sym && !isPhysicalGoldSymbol(sym) && !/^\d{6}$/.test(sym)) {
+    var extP = state.extPrices && state.extPrices[sym];
+    if (typeof extP === 'number' && extP > 0) return extP;
+  }
+  var regP = sym && state.regularPrices && state.regularPrices[sym];
+  if (typeof regP === 'number' && regP > 0) return regP;
+  return lastBar ? lastBar.c : null;
+}
+
 function renderChartCardHTML(sp, cData) {
   var bars = cData[sp.key] || (sp.fallbackKey ? cData[sp.fallbackKey] : null) || [];
   chartMetaByKey[sp.key] = { bars: bars, unit: sp.unit };
   var lastBar = bars.length ? bars[bars.length - 1] : null, prevBar = bars.length >= 2 ? bars[bars.length - 2] : lastBar;
-  var curVal = sp.liveOverride || (lastBar ? lastBar.c : null), prevVal = prevBar ? prevBar.c : curVal;
+  var curVal = getLatestQuoteForChartSpec(sp, lastBar), prevVal = prevBar ? prevBar.c : curVal;
   var diff = (curVal && prevVal) ? curVal - prevVal : 0, pct = (prevVal && prevVal > 0) ? (diff / prevVal) * 100 : 0;
   var lastRsi = null;
   for (var i = bars.length - 1; i >= 0; i--) {
@@ -914,6 +940,9 @@ function renderCharts() {
     { key: 'SP500', group: 'INDEX', title: 'S&P 500 지수 (^GSPC)', unit: '' },
     { key: 'NASDAQ', group: 'INDEX', title: '나스닥 종합 (IXIC)', unit: '' },
     { key: 'NQ', group: 'INDEX', title: '나스닥 100 선물 (NQ=F)', unit: '' },
+    { key: 'ES', group: 'INDEX', title: 'S&P 500 선물 (ES=F)', unit: '' },
+    { key: 'YM', group: 'INDEX', title: '다우 선물 (YM=F)', unit: '' },
+    { key: 'RTY', group: 'INDEX', title: '러셀 2000 선물 (RTY=F)', unit: '' },
     { key: 'SOX', group: 'INDEX', title: '필라델피아 반도체지수 (^SOX)', unit: '' },
     { key: 'KOSPI', group: 'INDEX', title: '코스피 지수 (KOSPI)', unit: '' },
     { key: 'KOSPI_NIGHT', group: 'INDEX', title: '코스피 야간선물 대리 · MSCI 한국 (EWY)', unit: '$' },
