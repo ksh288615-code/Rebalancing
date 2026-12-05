@@ -332,22 +332,21 @@ function renderAll() {
     var firstAnyBioAlert = firstWarnAlert || firstPosAlert || stockAlerts[0];
 
     var compactBioTag = '';
-    var badgeBaseStyle = 'display:inline-block; margin-left:4px; font-size:0.64rem; font-weight:800; padding:1px 6px; border-radius:4px; white-space:nowrap; flex-shrink:0; line-height:1.35;';
     if (firstWarnAlert) {
-      compactBioTag = '<span style="' + badgeBaseStyle + ' color:#b91c1c; background:#fef2f2; border:1px solid #fecaca;">' + firstWarnAlert.assetName + ' 주의</span>';
+      compactBioTag = '<div class="p-bio-badge-row"><span class="p-bio-badge is-caution">' + firstWarnAlert.assetName + ' 주의</span></div>';
     } else if (firstPosAlert) {
-      compactBioTag = '<span style="' + badgeBaseStyle + ' color:#047857; background:#ecfdf5; border:1px solid #a7f3d0;">' + firstPosAlert.assetName + ' 호재</span>';
+      compactBioTag = '<div class="p-bio-badge-row"><span class="p-bio-badge is-positive">' + firstPosAlert.assetName + ' 호재</span></div>';
     } else if (firstAnyBioAlert) {
-      compactBioTag = '<span style="' + badgeBaseStyle + ' color:#b45309; background:#fffbeb; border:1px solid #fde68a;">' + firstAnyBioAlert.assetName + ' 주의·점검</span>';
+      compactBioTag = '<div class="p-bio-badge-row"><span class="p-bio-badge is-check">' + firstAnyBioAlert.assetName + ' 주의·점검</span></div>';
     }
 
     var bioCautionHtml = '';
     if (firstWarnAlert) {
-      bioCautionHtml = '<div class="bio-caution-line" style="white-space:normal; word-break:keep-all; line-height:1.4;">' + p.key + ' 내 바이오 [' + firstWarnAlert.assetName + '] 주의: ' + firstWarnAlert.note + '</div>';
+      bioCautionHtml = '<div class="bio-caution-line">' + p.key + ' 내 바이오 [' + firstWarnAlert.assetName + '] 주의: ' + firstWarnAlert.note + '</div>';
     } else if (firstPosAlert) {
-      bioCautionHtml = '<div style="font-size:0.69rem; color:#047857; margin-top:3px; white-space:normal; word-break:keep-all; line-height:1.4;">' + p.key + ' 내 바이오 [' + firstPosAlert.assetName + '] 호재: ' + firstPosAlert.note + '</div>';
+      bioCautionHtml = '<div class="bio-positive-line">' + p.key + ' 내 바이오 [' + firstPosAlert.assetName + '] 호재: ' + firstPosAlert.note + '</div>';
     } else if (firstAnyBioAlert) {
-      bioCautionHtml = '<div class="bio-caution-line" style="white-space:normal; word-break:keep-all; line-height:1.4;">' + p.key + ' 내 바이오 [' + firstAnyBioAlert.assetName + '] 주의·점검: ' + (firstAnyBioAlert.note || '수주 기대 및 단기 변동성 점검') + '</div>';
+      bioCautionHtml = '<div class="bio-caution-line">' + p.key + ' 내 바이오 [' + firstAnyBioAlert.assetName + '] 주의·점검: ' + (firstAnyBioAlert.note || '수주 기대 및 단기 변동성 점검') + '</div>';
     }
 
     var sellDetailHtml = '';
@@ -370,10 +369,11 @@ function renderAll() {
           '<div><span class="p-tag ' + tagClass + '">' + tagText + '</span><span class="p-name">' + p.key + '</span></div>' +
           '<span class="p-score">' + p.score + '점 · ' + p.volLabel + '</span>' +
         '</div>' +
-        '<div class="p-compact-row" style="flex-wrap:wrap; gap:4px;">' +
-          '<span style="display:inline-flex; align-items:center; flex-wrap:wrap; gap:3px;"><b>' + p.pct.toFixed(1) + '%</b> / ' + p.targetPct.toFixed(0) + '% · RSI ' + p.rsi + ' · <b>' + bSign + p.retPct.toFixed(1) + '%</b>' + compactBioTag + '</span>' +
+        '<div class="p-compact-row">' +
+          '<span><b>' + p.pct.toFixed(1) + '%</b> / ' + p.targetPct.toFixed(0) + '% · RSI ' + p.rsi + ' · <b>' + bSign + p.retPct.toFixed(1) + '%</b></span>' +
           rightBadgeHtml +
         '</div>' +
+        compactBioTag +
         '<div class="p-detail-collapse">' +
           '<div class="p-rec">' +
             (sig.reason ? '<div class="p-qty-hint">' + sig.reason + '</div>' : '') +
