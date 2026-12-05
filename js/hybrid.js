@@ -14,7 +14,8 @@ var HYBRID_VOL_PROFILES = {
   HIGH_VOL:   { label: '초고변동', rsiLow: 35, rsiHigh: 75, wRsi: 1.3, wWeight: 1.0 },
   MID_VOL:    { label: '중변동',   rsiLow: 38, rsiHigh: 70, wRsi: 1.0, wWeight: 1.1 },
   LOW_VOL:    { label: '저변동',   rsiLow: 42, rsiHigh: 68, wRsi: 0.8, wWeight: 1.3 },
-  SAFE_HAVEN: { label: '안전자산', rsiLow: 45, rsiHigh: 72, wRsi: 0.6, wWeight: 1.4 }
+  SAFE_HAVEN: { label: '안전자산', rsiLow: 45, rsiHigh: 72, wRsi: 0.6, wWeight: 1.4 },
+  BIOTECH:    { label: '바이오',   rsiLow: 28, rsiHigh: 68, wRsi: 0.55, wWeight: 0.9 }
 };
 
 function renderTopJpy100Display(jpy100) {
@@ -109,10 +110,35 @@ function inferHybridVolType(asset, bucket) {
 
   var combined = ((asset && asset.ticker) || '') + ' ' + ((asset && asset.name) || '') + ' ' + ((bucket && bucket.name) || '');
   var upper = combined.toUpperCase();
+  if (/(바이오|제약|헬스케어|의료|신약|알테오젠|리가켐|유한양행|셀트리온|삼성바이오|BIOTECH|PHARMA|XBI|IBB|196170|207940|068270|000100|141080)/i.test(combined) || /(BIOTECH|PHARMA|XBI|IBB)/.test(upper)) {
+    return 'BIOTECH';
+  }
   if (/(QLD|TQQQ|SOXL|NVDA|TSLA|M7|반도체|레버리지)/.test(upper)) return 'HIGH_VOL';
   if (/(SCHD|배당다우|VIG|JEPI)/.test(upper)) return 'LOW_VOL';
   if (/(금|GOLD|KRX|SGOV|BIL|채권)/.test(upper)) return 'SAFE_HAVEN';
   return 'MID_VOL';
+}
+
+function hasBiotechAdverseNews(bucketKey, assets) {
+  if (typeof state === 'undefined' || !state || !Array.isArray(state.biotechNews) || !state.biotechNews.length) {
+    return false;
+  }
+  var terms = [String(bucketKey || '').toLowerCase()];
+  (Array.isArray(assets) ? assets : []).forEach(function(a) {
+    if (a && a.name) terms.push(String(a.name).toLowerCase());
+    if (a && a.ticker) terms.push(String(a.ticker).toLowerCase());
+  });
+  terms = terms.filter(function(t) { return t && t.length >= 2 && !/^\d{6}$/.test(t); });
+
+  return state.biotechNews.some(function(item) {
+    if (!item) return false;
+    var titleLow = String(item.title || '').toLowerCase();
+    var cat = String(item.category || '');
+    var isAdverseKeyword = /유상증자|cb|bw|공모|보류|hold|실패|중단|철회|기각|반려|독성|사망|리콜|소송/.test(titleLow);
+    var isRiskCategory = cat === '자금조달' || cat === '임상' || cat === '허가/규제';
+    if (!isAdverseKeyword && !isRiskCategory) return false;
+    return terms.some(function(term) { return titleLow.indexOf(term) !== -1; });
+  });
 }
 
 function scoreHybridAsset(asset, targetWeight, currentBucketWeight, volType) {
@@ -323,7 +349,15 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
     var ind = state.indicators[b.key] || { rsi: 50, bb: 'mid' };
     var rsi = hb ? hb.bucketRsi : (Number(ind.rsi) || 50);
     var volLabel = hb ? hb.profileLabel : '중변동';
+    var volType = hb ? hb.volType : 'MID_VOL';
     var unifiedScore = hb ? hb.finalBucketScore : 0;
+
+    var buyCandidates = hb && Array.isArray(hb.rankedAssets) ? hb.rankedAssets : [];
+    var isBio = volType === 'BIOTECH';
+    var bioAdverse = isBio && hasBiotechAdverseNews(b.key, buyCandidates);
+    if (bioAdverse) {
+      unifiedScore = Number((unifiedScore - 25).toFixed(2));
+    }
 
     var isOver30 = grandTotal > 0 && pct > OVERWEIGHT_TRIM_PCT;
     var isOverReturn = principal > 0 && retPct >= sellRetLimit;
@@ -338,8 +372,6 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
       if (isOver30) trimAmountKRW = Math.max(0, Math.round((val - grandTotal * (OVERWEIGHT_TRIM_PCT / 100)) / 1000) * 1000);
       else if (isOverReturn && val > 0) trimAmountKRW = Math.max(0, Math.round((val * 0.2) / 1000) * 1000);
     }
-
-    var buyCandidates = hb && Array.isArray(hb.rankedAssets) ? hb.rankedAssets : [];
 
     var bucketHoldings = state.holdings.filter(function(h) { return h.bucket === b.key && Number(h.qty) > 0; });
     var sellCandidates = bucketHoldings.map(function(h) {
@@ -365,15 +397,16 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
     }).sort(function(a, b) { return b.sellUrgency - a.sellUrgency; });
 
     var isOverweight = grandTotal > 0 && (pct >= targetPct || isOver30);
-    var volProfile = HYBRID_VOL_PROFILES[hb ? hb.volType : 'MID_VOL'] || HYBRID_VOL_PROFILES.MID_VOL;
-    var eligible = !isOverweight || (rsi <= volProfile.rsiLow && !isOver30);
+    var volProfile = HYBRID_VOL_PROFILES[volType] || HYBRID_VOL_PROFILES.MID_VOL;
+    var eligible = (!isOverweight || (rsi <= volProfile.rsiLow && !isOver30)) && !bioAdverse;
 
     return {
-      key: b.key, color: b.color, mainTicker: b.mainTicker || b.key, volLabel: volLabel,
+      key: b.key, color: b.color, mainTicker: b.mainTicker || b.key, volLabel: volLabel, volType: volType,
+      bioAdverse: bioAdverse,
       targetPct: targetPct, val: val, principal: principal, retPct: retPct, pct: pct, gapPct: gapPct,
       rsi: rsi, bb: ind.bb, isOver30: isOver30, isOverReturn: isOverReturn, sellReasons: sellReasons,
       sellRecommend: sellRecommend, trimAmountKRW: trimAmountKRW,
-      extremeOversold: rsi <= volProfile.rsiLow || isFearMarket,
+      extremeOversold: !bioAdverse && (rsi <= volProfile.rsiLow || isFearMarket),
       eligible: eligible, score: unifiedScore,
       buyCandidates: buyCandidates,
       sellCandidates: sellCandidates
@@ -383,14 +416,18 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
   items.sort(function(a, b) { return a.eligible !== b.eligible ? (a.eligible ? -1 : 1) : b.score - a.score; });
 
   var eligibleItems = items.filter(function(i) { return i.eligible; });
-  var totalWeight = eligibleItems.reduce(function(s, i) { return s + Math.max(5, i.score + 50); }, 0);
+  var totalWeight = eligibleItems.reduce(function(s, i) {
+    var baseW = Math.max(5, i.score + 50);
+    return s + (i.volType === 'BIOTECH' ? baseW * 0.6 : baseW);
+  }, 0);
 
   items.forEach(function(item) {
     if (!item.eligible || budgetKRW <= 0 || totalWeight <= 0) {
       item.allocKRW = 0;
       item.qtyHint = '';
     } else {
-      var w = Math.max(5, item.score + 50);
+      var rawW = Math.max(5, item.score + 50);
+      var w = item.volType === 'BIOTECH' ? rawW * 0.6 : rawW;
       item.allocKRW = Math.round((budgetKRW * (w / totalWeight)) / 1000) * 1000;
       item.qtyHint = getBucketQtyHint(item.key, item.allocKRW, fx || 1327.73);
     }
@@ -407,7 +444,7 @@ function renderRebalanceAlert(priorities, grandTotal) {
   var sellList = list.filter(function(p) { return p.sellRecommend; });
   var buyList = list.filter(function(p) { return p.eligible; }).slice(0, 2);
   var overRetOnlyList = list.filter(function(p) { return !p.sellRecommend && p.isOverReturn && p.principal > 0; });
-  var dipList = list.filter(function(p) { return p.rsi <= 30; });
+  var dipList = list.filter(function(p) { return p.rsi <= 30 && !p.bioAdverse; });
   var fng = Number(state.fearGreed);
   if (isNaN(fng)) fng = 50;
   box.className = 'alert-banner';
@@ -424,12 +461,16 @@ function renderRebalanceAlert(priorities, grandTotal) {
       var amtStr = x.trimAmountKRW > 0 ? formatKRW(x.trimAmountKRW) : '일부 축소';
       var reasonStr = x.sellReasons.join(', ');
       var targetLine = topSell
-        ? '<div style="margin-top:3px; padding-left:8px; color:#1e293b; word-break:keep-all;">• 매도 대상: <b>' + topSell.name + '</b> <span style="color:#64748b; font-size:0.75rem;">[' + topSell.account + ']</span> · 예상 정리액: <b style="color:#991b1b; white-space:nowrap;">' + amtStr + '</b></div>'
-        : '<div style="margin-top:3px; padding-left:8px; color:#1e293b;">• 예상 정리액: <b style="color:#991b1b; white-space:nowrap;">' + amtStr + '</b></div>';
+        ? '<div class="rebal-sub">• 매도 대상: <b>' + topSell.name + '</b> <span class="rebal-acct">[' + topSell.account + ']</span> · 예상 정리액: <span class="rebal-amt">' + amtStr + '</span></div>'
+        : '<div class="rebal-sub">• 예상 정리액: <span class="rebal-amt">' + amtStr + '</span></div>';
 
       lines.push(
-        '<div style="padding:8px 10px; margin-bottom:8px; border-radius:8px; background:rgba(255,255,255,0.65); border-left:3px solid #dc2626;">' +
-          '<div style="font-weight:700; color:#991b1b; word-break:keep-all;">매도 추천 · ' + x.key + ' <span style="font-weight:500; color:#475569; font-size:0.78rem;">(' + reasonStr + ')</span></div>' +
+        '<div class="rebal-item">' +
+          '<div class="rebal-top">' +
+            '<span class="rebal-badge">매도 추천 · ' + x.key + '</span>' +
+            '<span class="rebal-amt">' + amtStr + '</span>' +
+          '</div>' +
+          '<div class="rebal-reason">' + reasonStr + '</div>' +
           targetLine +
         '</div>'
       );
