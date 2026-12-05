@@ -16,9 +16,15 @@ var HYBRID_VOL_PROFILES = {
   SAFE_HAVEN: { label: '안전자산', rsiLow: 45, rsiHigh: 72, wRsi: 0.6, wWeight: 1.4 }
 };
 
-function refreshTopJpy100Krw(fxOverride) {
+function renderTopJpy100Display(jpy100) {
   var el = document.getElementById('jpy100RateDisplay');
   if (!el) return;
+  var val = Number(jpy100);
+  if (!val || isNaN(val) || val <= 0) return;
+  el.textContent = (val >= 100 ? Math.round(val).toLocaleString('ko-KR') : val.toFixed(1)) + '원';
+}
+
+function refreshTopJpy100Krw(fxOverride) {
   var jpy100 = 0;
 
   var krwPerUsd = (latestFxRates && Number(latestFxRates.KRW) > 0)
@@ -45,8 +51,38 @@ function refreshTopJpy100Krw(fxOverride) {
   }
 
   if (jpy100 > 0) {
-    el.textContent = (jpy100 >= 100 ? Math.round(jpy100).toLocaleString('ko-KR') : jpy100.toFixed(1)) + '원';
+    renderTopJpy100Display(jpy100);
   }
+}
+
+function syncJpy100Rate() {
+  var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  var timer = controller ? setTimeout(function() { controller.abort(); }, 4000) : null;
+
+  return fetch('https://open.er-api.com/v6/latest/USD', controller ? { signal: controller.signal } : {})
+    .then(function(res) { return res && res.ok ? res.json() : null; })
+    .then(function(data) {
+      if (timer) clearTimeout(timer);
+      if (data && data.rates) {
+        latestFxRates = data.rates;
+        var krw = Number(data.rates.KRW);
+        var jpy = Number(data.rates.JPY);
+        if (krw > 500 && typeof state !== 'undefined' && state) {
+          state.fxRate = krw;
+        }
+        if (krw > 0 && jpy > 0) {
+          renderTopJpy100Display((krw / jpy) * 100);
+          return (krw / jpy) * 100;
+        }
+      }
+      refreshTopJpy100Krw();
+      return null;
+    })
+    .catch(function() {
+      if (timer) clearTimeout(timer);
+      refreshTopJpy100Krw();
+      return null;
+    });
 }
 
 function inferHybridVolType(asset, bucket) {
@@ -377,9 +413,13 @@ function renderRebalanceAlert(priorities, grandTotal) {
 }
 
 if (typeof document !== 'undefined') {
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', function() { refreshTopJpy100Krw(); });
-  } else {
+  var bootJpy100 = function() {
     refreshTopJpy100Krw();
+    syncJpy100Rate();
+  };
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bootJpy100);
+  } else {
+    bootJpy100();
   }
 }
