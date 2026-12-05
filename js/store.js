@@ -1,6 +1,6 @@
 var STORAGE_KEY = 'portfolio_hybrid_state_v122';
 var OVERWEIGHT_TRIM_PCT = 30;
-var DEFAULT_FX_RATE = 1318.08;
+var DEFAULT_FX_RATE = 1327.73;
 
 var BUCKET_COLORS = [
   '#1d4ed8',
@@ -37,10 +37,10 @@ function showToast(msg) {
   var el = document.getElementById('toast');
   if (!el) return;
   el.textContent = msg;
-  el.classList.add('show');
+  el.style.display = 'block';
   clearTimeout(showToast._timer);
   showToast._timer = setTimeout(function() {
-    el.classList.remove('show');
+    el.style.display = 'none';
   }, 1800);
 }
 
