@@ -58,7 +58,7 @@ function renderAll() {
   targetSummaryEl.style.color = Math.abs(targetSum - 100) < 0.15 ? '#047857' : '#b45309';
   targetSummaryEl.textContent = '합계 ' + targetSum.toFixed(1) + '%';
 
-  recordDailySnapshot(baseSnapRes.grandTotal, baseSnapRes.totalPrincipalKRW);
+  recordDailySnapshot(baseSnapRes.grandTotal, baseSnapRes.totalPrincipalKRW, baseSnapRes.pnlTotals);
   latestPortfolioSnapshot = {
     grandTotal: grandTotal,
     totalPrincipalKRW: totalPrincipalKRW,
@@ -79,9 +79,9 @@ function renderAll() {
 
   var top = priorities[0];
   if (top) {
-    document.getElementById('kpiTopPick').textContent = grandTotal > 0 ? top.key : '준비 중';
-    document.getElementById('kpiTopGap').textContent = grandTotal > 0
-      ? '점수 ' + top.score + ' · 현재 ' + top.pct.toFixed(1) + '% (목표 ' + top.targetPct.toFixed(1) + '%)'
+    document.getElementById('kpiTopPick').textContent = (grandTotal > 0 || state.holdings.length > 0) ? top.key : '준비 중';
+    document.getElementById('kpiTopGap').textContent = (grandTotal > 0 || state.holdings.length > 0)
+      ? '점수 ' + top.score + ' · RSI ' + top.rsi + ' · 현재 ' + top.pct.toFixed(1) + '% (목표 ' + top.targetPct.toFixed(1) + '%)'
       : '비중·배당 탭에서 종목 추가';
   }
 
@@ -332,6 +332,30 @@ document.addEventListener('DOMContentLoaded', function() {
     if (!isNaN(v) && v >= 0) { state.projStep2MonthlyMan = v; saveState(); renderProjectionChart(latestPortfolioSnapshot); }
   });
 
+  var historyCard = document.getElementById('assetHistoryChart') ? document.getElementById('assetHistoryChart').parentElement : null;
+  if (historyCard) {
+    var headerEl = historyCard.querySelector('.panel-header');
+    if (headerEl && !document.getElementById('historyModeToggleBtn')) {
+      var modeBtn = document.createElement('button');
+      modeBtn.type = 'button';
+      modeBtn.id = 'historyModeToggleBtn';
+      modeBtn.className = 'btn-ghost';
+      modeBtn.textContent = '버킷별 수익선';
+      modeBtn.addEventListener('click', function() {
+        activeHistoryMode = activeHistoryMode === 'TOTAL' ? 'BUCKETS_PNL' : 'TOTAL';
+        modeBtn.textContent = activeHistoryMode === 'TOTAL' ? '버킷별 수익선' : '총평가·원금선';
+        var snapRes = getBucketTotals(true);
+        renderAssetHistoryChart(snapRes.totalPrincipalKRW);
+      });
+      headerEl.appendChild(modeBtn);
+    }
+    var legendRow = historyCard.querySelector('.chart-legend');
+    if (legendRow && !document.getElementById('assetHistoryLegend')) {
+      var spanEl = legendRow.querySelector('span');
+      if (spanEl) spanEl.id = 'assetHistoryLegend';
+    }
+  }
+
   var projChartEl = document.getElementById('projectionChart');
   projChartEl.addEventListener('mousemove', function(e) { updateProjectionCrosshair(e.clientX); });
   projChartEl.addEventListener('mouseleave', clearProjectionCrosshair);
@@ -444,4 +468,3 @@ document.addEventListener('DOMContentLoaded', function() {
   renderAll();
   syncMarketData(false);
 });
-
