@@ -4,6 +4,7 @@ const INDEX_SYMBOL_MAP = {
   NQ: 'NQ=F',
   SOX: '^SOX',
   KOSPI: '^KS11',
+  KOSDAQ: '^KQ11',
   KOSPI_NIGHT: 'EWY',
   BTC: 'BTC-USD',
   ETH: 'ETH-USD',
@@ -11,6 +12,11 @@ const INDEX_SYMBOL_MAP = {
   FX: 'USDKRW=X',
   JPY100: 'JPYKRW=X',
   USDJPY: 'USDJPY=X'
+};
+
+const NAVER_INDEX_CODE_MAP = {
+  KOSPI: 'KOSPI',
+  KOSDAQ: 'KOSDAQ'
 };
 
 const KNOWN_DIVIDEND_PROFILES = {
@@ -50,6 +56,127 @@ function calcWilderRsiSeries(closes, period) {
     out[j] = avgLoss === 0 ? 100 : 100 - 100 / (1 + avgGain / avgLoss);
   }
   return out;
+}
+
+function isKoreanStockCode(code) {
+  return /^\d{6}$/.test(String(code || '').trim());
+}
+
+function parseNaverCandleXml(xmlText) {
+  const itemMatches = String(xmlText || '').match(/<item\s+data="([^"]+)"/gi) || [];
+  const bars = [];
+  for (let i = 0; i < itemMatches.length; i++) {
+    const m = itemMatches[i].match(/data="([^"]+)"/i);
+    if (!m || !m[1]) continue;
+    const parts = m[1].split('|');
+    if (parts.length < 5) continue;
+    const ymd = parts[0];
+    const o = Number(parts[1]);
+    const h = Number(parts[2]);
+    const l = Number(parts[3]);
+    const c = Number(parts[4]);
+    if ([o, h, l, c].some((n) => isNaN(n) || n <= 0)) continue;
+    bars.push({
+      date: ymd.slice(4, 6) + '/' + ymd.slice(6, 8),
+      o,
+      h,
+      l,
+      c
+    });
+  }
+  return bars;
+}
+
+async function fetchNaverStockQuoteAndBars(code) {
+  const cleanCode = String(code || '').trim().toUpperCase();
+  if (!isKoreanStockCode(cleanCode)) return null;
+
+  try {
+    const [basicRes, candleRes] = await Promise.all([
+      fetch('https://m.stock.naver.com/api/stock/' + encodeURIComponent(cleanCode) + '/basic', {
+        headers: {
+          'User-Agent': 'Mozilla/5.0',
+          Referer: 'https://m.stock.naver.com/'
+        }
+      }),
+      fetch(
+        'https://fchart.stock.naver.com/sise.nhn?symbol=' +
+          encodeURIComponent(cleanCode) +
+          '&timeframe=day&count=90&requestType=0',
+        {
+          headers: {
+            'User-Agent': 'Mozilla/5.0',
+            Referer: 'https://finance.naver.com/'
+          }
+        }
+      )
+    ]);
+
+    const basicJson = basicRes && basicRes.ok ? await basicRes.json() : null;
+    const xmlText = candleRes && candleRes.ok ? await candleRes.text() : '';
+    const bars = parseNaverCandleXml(xmlText);
+
+    const rawClose = basicJson && basicJson.closePrice
+      ? Number(String(basicJson.closePrice).replace(/,/g, ''))
+      : NaN;
+    const regularPrice = !isNaN(rawClose) && rawClose > 0
+      ? rawClose
+      : (bars.length ? bars[bars.length - 1].c : null);
+
+    if (!regularPrice && !bars.length) return null;
+
+    const slicedBars = bars.slice(-45);
+    const rsis = calcWilderRsiSeries(slicedBars.map((b) => b.c), 14);
+    slicedBars.forEach((b, idx) => {
+      b.rsi = rsis[idx];
+    });
+
+    return {
+      bars: slicedBars,
+      regularPrice,
+      extPrice: null,
+      source: 'NAVER'
+    };
+  } catch (e) {
+    return null;
+  }
+}
+
+async function fetchNaverIndexBars(indexKey) {
+  const naverCode = NAVER_INDEX_CODE_MAP[String(indexKey || '').toUpperCase()];
+  if (!naverCode) return null;
+
+  try {
+    const res = await fetch(
+      'https://fchart.stock.naver.com/sise.nhn?symbol=' +
+        encodeURIComponent(naverCode) +
+        '&timeframe=day&count=90&requestType=0',
+      {
+        headers: {
+          'User-Agent': 'Mozilla/5.0',
+          Referer: 'https://finance.naver.com/'
+        }
+      }
+    );
+    const xmlText = res && res.ok ? await res.text() : '';
+    const bars = parseNaverCandleXml(xmlText);
+    if (!bars.length) return null;
+
+    const slicedBars = bars.slice(-45);
+    const rsis = calcWilderRsiSeries(slicedBars.map((b) => b.c), 14);
+    slicedBars.forEach((b, idx) => {
+      b.rsi = rsis[idx];
+    });
+
+    return {
+      bars: slicedBars,
+      regularPrice: slicedBars[slicedBars.length - 1].c,
+      extPrice: null,
+      source: 'NAVER_IDX'
+    };
+  } catch (e) {
+    return null;
+  }
 }
 
 function toYahooSymbol(rawCode) {
@@ -114,18 +241,30 @@ async function fetchYahooChart(yahooSym) {
     bars: rawBars.slice(-45),
     regularPrice,
     extPrice,
-    meta
+    meta,
+    source: 'YAHOO'
   };
 }
 
 async function resolveSymbolWithFallback(code) {
   const u = String(code || '').trim().toUpperCase();
   if (!u) return null;
-  if (/^\d{6}$/.test(u)) {
+
+  if (NAVER_INDEX_CODE_MAP[u]) {
+    const naverIdx = await fetchNaverIndexBars(u);
+    if (naverIdx && naverIdx.bars && naverIdx.bars.length) return naverIdx;
+  }
+
+  if (isKoreanStockCode(u)) {
+    const naverStock = await fetchNaverStockQuoteAndBars(u);
+    if (naverStock && (naverStock.regularPrice || (naverStock.bars && naverStock.bars.length))) {
+      return naverStock;
+    }
     const ks = await fetchYahooChart(u + '.KS');
     if (ks && ks.bars && ks.bars.length) return ks;
     return await fetchYahooChart(u + '.KQ');
   }
+
   return await fetchYahooChart(toYahooSymbol(u));
 }
 
@@ -391,7 +530,7 @@ export default async function handler(req, res) {
     : [];
 
   const allSymbols = Array.from(
-    new Set(['FX', 'JPY100', 'GOLD', 'SP500', 'NASDAQ', 'NQ', 'SOX', 'KOSPI', 'KOSPI_NIGHT', 'BTC', 'ETH', ...requestedTickers, ...requestedExtras])
+    new Set(['FX', 'JPY100', 'GOLD', 'SP500', 'NASDAQ', 'NQ', 'SOX', 'KOSPI', 'KOSDAQ', 'KOSPI_NIGHT', 'BTC', 'ETH', ...requestedTickers, ...requestedExtras])
   );
 
   const prices = {};
@@ -423,6 +562,7 @@ export default async function handler(req, res) {
         } else if (typeof fetched.regularPrice === 'number' && fetched.regularPrice > 0) {
           prices[sym] = fetched.regularPrice;
           if (isUsOrTicker) priceSources[sym] = '본장';
+          else if (fetched.source) priceSources[sym] = fetched.source;
         }
       } catch (e) {}
     })
