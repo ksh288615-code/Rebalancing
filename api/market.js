@@ -17,6 +17,13 @@ const INDEX_SYMBOL_MAP = {
   USDJPY: 'USDJPY=X'
 };
 
+const FUTURES_KEYS = {
+  NQ: true,
+  ES: true,
+  YM: true,
+  RTY: true
+};
+
 const NAVER_INDEX_CODE_MAP = {
   KOSPI: 'KOSPI',
   KOSDAQ: 'KOSDAQ'
@@ -191,39 +198,74 @@ function toYahooSymbol(rawCode) {
   return u;
 }
 
-async function fetchYahooQuoteSupplement(yahooSym) {
+// 5분봉(includePrePost=true)에서 금요일 애프터장 및 선물 최종 체결가 추출
+async function fetchYahooPrePostLastPrice(yahooSym) {
   try {
     const url =
-      'https://query1.finance.yahoo.com/v7/finance/quote?symbols=' +
-      encodeURIComponent(yahooSym);
+      'https://query1.finance.yahoo.com/v8/finance/chart/' +
+      encodeURIComponent(yahooSym) +
+      '?interval=5m&range=5d&includePrePost=true';
     const res = await fetch(url, {
       headers: { 'User-Agent': 'Mozilla/5.0' }
     });
     if (!res.ok) return null;
     const json = await res.json();
-    const q = json && json.quoteResponse && json.quoteResponse.result && json.quoteResponse.result[0];
-    if (!q) return null;
-    const reg = typeof q.regularMarketPrice === 'number' && q.regularMarketPrice > 0 ? q.regularMarketPrice : null;
-    const post = typeof q.postMarketPrice === 'number' && q.postMarketPrice > 0 ? q.postMarketPrice : null;
-    const pre = typeof q.preMarketPrice === 'number' && q.preMarketPrice > 0 ? q.preMarketPrice : null;
-    return { reg, ext: post || pre || null };
+    const result = json && json.chart && json.chart.result && json.chart.result[0];
+    if (!result) return null;
+
+    const meta = result.meta || {};
+    const closes =
+      (result.indicators &&
+        result.indicators.quote &&
+        result.indicators.quote[0] &&
+        result.indicators.quote[0].close) ||
+      [];
+
+    let lastValidClose = null;
+    for (let i = closes.length - 1; i >= 0; i--) {
+      const val = Number(closes[i]);
+      if (!isNaN(val) && val > 0) {
+        lastValidClose = Number(val.toFixed(4));
+        break;
+      }
+    }
+
+    const metaReg =
+      typeof meta.regularMarketPrice === 'number' && meta.regularMarketPrice > 0
+        ? Number(meta.regularMarketPrice.toFixed(4))
+        : null;
+    const metaPost =
+      typeof meta.postMarketPrice === 'number' && meta.postMarketPrice > 0
+        ? Number(meta.postMarketPrice.toFixed(4))
+        : null;
+    const metaPre =
+      typeof meta.preMarketPrice === 'number' && meta.preMarketPrice > 0
+        ? Number(meta.preMarketPrice.toFixed(4))
+        : null;
+
+    return {
+      reg: metaReg,
+      ext: metaPost || metaPre || lastValidClose || null,
+      lastIntraday: lastValidClose
+    };
   } catch (e) {
     return null;
   }
 }
 
-async function fetchYahooChart(yahooSym) {
+async function fetchYahooChart(yahooSym, allowIntradayExt) {
   if (!yahooSym) return null;
-  const url =
+  const dailyUrl =
     'https://query1.finance.yahoo.com/v8/finance/chart/' +
     encodeURIComponent(yahooSym) +
     '?interval=1d&range=3mo&includePrePost=true';
-  const [res, quoteSup] = await Promise.all([
-    fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' } }),
-    fetchYahooQuoteSupplement(yahooSym)
+
+  const [res, intradaySup] = await Promise.all([
+    fetch(dailyUrl, { headers: { 'User-Agent': 'Mozilla/5.0' } }),
+    allowIntradayExt ? fetchYahooPrePostLastPrice(yahooSym) : Promise.resolve(null)
   ]);
 
-  if (!res.ok && !quoteSup) return null;
+  if (!res.ok && !intradaySup) return null;
   const json = res.ok ? await res.json() : null;
   const result = json && json.chart && json.chart.result && json.chart.result[0];
 
@@ -257,7 +299,7 @@ async function fetchYahooChart(yahooSym) {
       ? meta.regularMarketPrice
       : null;
   const regularPrice =
-    (quoteSup && quoteSup.reg) ||
+    (intradaySup && intradaySup.reg) ||
     metaReg ||
     (rawBars.length ? rawBars[rawBars.length - 1].c : null) ||
     (typeof meta.previousClose === 'number' && meta.previousClose > 0 ? meta.previousClose : null);
@@ -268,13 +310,21 @@ async function fetchYahooChart(yahooSym) {
       : typeof meta.preMarketPrice === 'number' && meta.preMarketPrice > 0
       ? meta.preMarketPrice
       : null;
-  const extPrice = (quoteSup && quoteSup.ext) || metaExt || null;
+
+  const candidateExt = (intradaySup && intradaySup.ext) || metaExt || null;
+  // 본장가와 소수점 둘째 자리까지 다를 때 유효 장외가로 인정 (선물은 항상 최신 체결가 반영)
+  const isFutures = /=F$/i.test(yahooSym);
+  const extPrice =
+    candidateExt &&
+    (isFutures || !regularPrice || Math.abs(candidateExt - regularPrice) >= 0.005)
+      ? candidateExt
+      : null;
 
   if (!rawBars.length && !regularPrice && !extPrice) return null;
 
   return {
     bars: rawBars.slice(-45),
-    regularPrice,
+    regularPrice: isFutures && extPrice ? extPrice : regularPrice,
     extPrice,
     meta,
     source: 'YAHOO'
@@ -295,12 +345,14 @@ async function resolveSymbolWithFallback(code) {
     if (naverStock && (naverStock.regularPrice || (naverStock.bars && naverStock.bars.length))) {
       return naverStock;
     }
-    const ks = await fetchYahooChart(u + '.KS');
+    const ks = await fetchYahooChart(u + '.KS', false);
     if (ks && ks.bars && ks.bars.length) return ks;
-    return await fetchYahooChart(u + '.KQ');
+    return await fetchYahooChart(u + '.KQ', false);
   }
 
-  return await fetchYahooChart(toYahooSymbol(u));
+  const yahooSym = toYahooSymbol(u);
+  const isUsOrFutures = (!INDEX_SYMBOL_MAP[u] || !!FUTURES_KEYS[u]) && u !== 'GOLD' && u !== 'KRX_GOLD';
+  return await fetchYahooChart(yahooSym, isUsOrFutures);
 }
 
 async function searchNaverStocks(queryText) {
@@ -589,7 +641,7 @@ export default async function handler(req, res) {
         if (typeof fetched.regularPrice === 'number' && fetched.regularPrice > 0) {
           regularPrices[sym] = fetched.regularPrice;
         }
-        const isUsOrTicker = !INDEX_SYMBOL_MAP[sym] && !/^\d{6}$/.test(sym) && sym !== 'GOLD' && sym !== 'KRX_GOLD';
+        const isUsOrTicker = (!INDEX_SYMBOL_MAP[sym] || !!FUTURES_KEYS[sym]) && !/^\d{6}$/.test(sym) && sym !== 'GOLD' && sym !== 'KRX_GOLD';
         if (typeof fetched.extPrice === 'number' && fetched.extPrice > 0 && isUsOrTicker) {
           prePostPrices[sym] = fetched.extPrice;
         }
