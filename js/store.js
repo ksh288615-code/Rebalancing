@@ -1,4 +1,3 @@
-
 var STORAGE_KEY = 'quant_rebalancer_1111_v56';
 var CGT_BASIC_DEDUCTION_KRW = 2500000;
 var CGT_TAX_RATE = 0.22;
@@ -708,19 +707,26 @@ function populateBucketSelect() {
   if (cur && state.buckets.some(function(b) { return b.key === cur; })) sel.value = cur;
 }
 
-function recordDailySnapshot(grandTotal, totalPrincipalKRW) {
+function recordDailySnapshot(grandTotal, totalPrincipalKRW, bucketPnlMap) {
   if (!grandTotal || isNaN(grandTotal) || grandTotal <= 0) return;
   if (!Array.isArray(state.dailyHistory)) state.dailyHistory = [];
   var today = getTodayDateStr();
   var val = Math.round(grandTotal);
   var pVal = Math.max(0, Math.round(Number(totalPrincipalKRW) || 0));
+  var bMap = {};
+  if (bucketPnlMap && typeof bucketPnlMap === 'object') {
+    Object.keys(bucketPnlMap).forEach(function(k) {
+      bMap[k] = Math.round(Number(bucketPnlMap[k]) || 0);
+    });
+  }
   var existing = state.dailyHistory.find(function(item) { return item.date === today; });
   if (existing) {
     existing.total = val;
     if (pVal > 0) existing.principal = pVal;
     else if (typeof existing.principal !== 'number' || isNaN(existing.principal)) existing.principal = 0;
+    existing.bucketPnl = bMap;
   } else {
-    state.dailyHistory.push({ date: today, total: val, principal: pVal });
+    state.dailyHistory.push({ date: today, total: val, principal: pVal, bucketPnl: bMap });
     state.dailyHistory.sort(function(a, b) { return a.date.localeCompare(b.date); });
     if (state.dailyHistory.length > 365) state.dailyHistory = state.dailyHistory.slice(-365);
   }
