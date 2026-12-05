@@ -193,6 +193,23 @@ async function fetchCryptoFearGreed() {
   }
 }
 
+async function fetchUsFearGreed() {
+  try {
+    const res = await fetch('https://production.dataviz.cnn.io/index/fearandgreed/graphdata', {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+        Referer: 'https://www.cnn.com/markets/fear-and-greed'
+      }
+    });
+    if (!res.ok) return 50;
+    const data = await res.json();
+    const score = Number(data && data.fear_and_greed && data.fear_and_greed.score);
+    return Number.isNaN(score) ? 50 : Math.min(100, Math.max(0, Math.round(score)));
+  } catch (e) {
+    return 50;
+  }
+}
+
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store, max-age=0');
 
@@ -270,13 +287,16 @@ export default async function handler(req, res) {
     priceSources.GOLD = 'GLD환산(1g)';
   }
 
-  const cryptoFearGreed = await fetchCryptoFearGreed();
+  const [cryptoFearGreed, fearGreed] = await Promise.all([
+    fetchCryptoFearGreed(),
+    fetchUsFearGreed()
+  ]);
 
   return res.status(200).json({
     ok: true,
     fxRate,
     goldKrw1g,
-    fearGreed: 50,
+    fearGreed,
     cryptoFearGreed,
     prices,
     regularPrices,
