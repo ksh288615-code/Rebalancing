@@ -457,7 +457,7 @@ document.addEventListener('DOMContentLoaded', function() {
   });
   document.getElementById('projReturnRate').addEventListener('input', function() {
     var v = parseFloat(this.value);
-    if (!isNaN(v)) { state.projReturnPct = v; saveState(); renderProjectionChart(latestPortfolioSnapshot); }
+    if (!isNaN(v)) { state.projReturnPct = v; state.projRateManual = true; saveState(); renderProjectionChart(latestPortfolioSnapshot); }
   });
   document.getElementById('projMonthlyAdd').addEventListener('input', function() {
     var v = parseFloat(this.value);
