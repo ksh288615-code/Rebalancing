@@ -21,26 +21,27 @@ function refreshTopJpy100Krw(fxOverride) {
   if (!el) return;
   var jpy100 = 0;
 
-  if (typeof state !== 'undefined' && state) {
+  var krwPerUsd = (latestFxRates && Number(latestFxRates.KRW) > 0)
+    ? Number(latestFxRates.KRW)
+    : (Number(fxOverride) || (typeof state !== 'undefined' && state && Number(state.fxRate)) || 0);
+  var jpyPerUsd = (latestFxRates && Number(latestFxRates.JPY) > 0)
+    ? Number(latestFxRates.JPY)
+    : 0;
+
+  if (krwPerUsd > 0 && jpyPerUsd > 0) {
+    jpy100 = (krwPerUsd / jpyPerUsd) * 100;
+  } else if (typeof state !== 'undefined' && state) {
     var seriesSource = state.chartSeries || state.charts;
     if (seriesSource) {
       var jpySeries = seriesSource['JPYKRW=X'] || seriesSource['JPYKRW'] || seriesSource['CUSTOM_JPYKRW=X'] || seriesSource['CUSTOM_JPYKRW'];
       if (Array.isArray(jpySeries) && jpySeries.length) {
         var lastBar = jpySeries[jpySeries.length - 1];
         var lastVal = Number((lastBar && (lastBar.close || lastBar.price)) || 0);
-        if (lastVal > 0) jpy100 = lastVal * 100;
+        if (lastVal > 0) {
+          jpy100 = lastVal < 50 ? lastVal * 100 : lastVal;
+        }
       }
     }
-  }
-
-  var fx = Number(fxOverride) || (typeof state !== 'undefined' && state && Number(state.fxRate)) || 1327.73;
-  if (!jpy100 && latestFxRates && Number(latestFxRates.JPY) > 0 && fx > 0) {
-    jpy100 = (fx / Number(latestFxRates.JPY)) * 100;
-  }
-
-  if (!jpy100 && fx > 0) {
-    // rates.JPY가 아직 없을 때 USD/JPY 약 150엔 기준 초기 표시 후 동기화 시 실환율로 갱신
-    jpy100 = (fx / 150) * 100;
   }
 
   if (jpy100 > 0) {
