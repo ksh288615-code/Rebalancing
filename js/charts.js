@@ -1,5 +1,6 @@
 var activeChartGroup = 'ALL';
 var activeSparkSpan = '1W';
+var activeHistoryMode = 'TOTAL'; // 'TOTAL' | 'BUCKETS_PNL'
 var expandedChartKeys = { SP500: true };
 var chartMetaByKey = {};
 var assetHistoryBarsCache = [];
@@ -124,7 +125,7 @@ async function hydrateMissingIndexCharts() {
     }
   });
 
-  if (updated) { saveState(); renderAll(); }
+  if (updated) { saveState(); }
 }
 
 async function addCustomChartTicker(rawInput) {
@@ -176,7 +177,7 @@ async function syncMarketData(manual) {
   if (statusEl) statusEl.textContent = '시세·환율·일봉 차트 동기화 중...';
 
   var symbols = state.holdings.map(function(h) { return h.symbol || h.id; }).filter(Boolean);
-  var extraAll = ['SP500', 'NQ', 'SOX', 'KOSPI_NIGHT', 'BTC', 'ETH', 'GOLD'].concat(state.customChartSymbols || []);
+  var extraAll = ['SP500', 'NQ', 'SOX', 'KOSPI', 'KOSPI_NIGHT', 'BTC', 'ETH', 'GOLD'].concat(state.customChartSymbols || []);
   var controller = new AbortController();
   var timeoutId = setTimeout(function() { controller.abort(); }, 15000);
 
@@ -191,6 +192,7 @@ async function syncMarketData(manual) {
     if (typeof data.goldKrw1g === 'number' && data.goldKrw1g > 0) state.goldKrw1g = data.goldKrw1g;
     if (typeof data.fearGreed === 'number' && !isNaN(data.fearGreed)) state.fearGreed = Math.min(100, Math.max(0, Math.round(data.fearGreed)));
     if (typeof data.cryptoFearGreed === 'number' && !isNaN(data.cryptoFearGreed)) state.cryptoFearGreed = Math.min(100, Math.max(0, Math.round(data.cryptoFearGreed)));
+    if (Array.isArray(data.biotechNews)) state.biotechNews = data.biotechNews;
     if (data.priceSources) {
       state.priceSources = Object.assign({}, state.priceSources || {}, data.priceSources);
       if (data.priceSources.GOLD) state.goldSource = data.priceSources.GOLD;
@@ -241,16 +243,18 @@ async function syncMarketData(manual) {
     }
 
     processScheduledDca(false);
+    await hydrateMissingIndexCharts();
 
     var now = new Date();
     var label = (now.getMonth() + 1) + '/' + now.getDate() + ' ' + String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
     state.lastSync = label;
-    saveState(); prefillTradePrice(); renderAll(); hydrateMissingIndexCharts();
+    saveState(); prefillTradePrice(); renderAll();
     if (statusEl) statusEl.textContent = '본장·장외 시세 동기화 완료 (' + label + ')';
     if (manual) showToast('최신 시세가 반영되었습니다');
   } catch (err) {
     clearTimeout(timeoutId);
-    hydrateMissingIndexCharts();
+    await hydrateMissingIndexCharts();
+    renderAll();
     if (statusEl) statusEl.textContent = state.lastSync ? '오프라인 모드 · 마지막 갱신 ' + state.lastSync : '시세 서버 연결 대기 중';
     if (manual) showToast('시세 서버 연결에 실패했습니다');
   } finally {
@@ -274,7 +278,65 @@ function renderDividendCalendarChart(divInfo) {
   box.innerHTML = '<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%; height:92px; display:block; background:#f8fafc; border-radius:9px;" preserveAspectRatio="none">' + barsSvg + '</svg>';
 }
 
+function estimateBucketAnnualReturnPct(bucket) {
+  var key = String((bucket && bucket.key) || '').toLowerCase();
+  var sym = String((bucket && bucket.mainTicker) || '').toUpperCase();
+  var baseRate = 8.0;
+
+  if (/qld|레버리지|2x|나스닥|성장|qqq|m7/i.test(key + ' ' + sym)) {
+    baseRate = 11.5;
+  } else if (/schd|배당성장|배당/i.test(key + ' ' + sym)) {
+    baseRate = 7.5;
+  } else if (/gpiq|커버드콜|인컴|콜/i.test(key + ' ' + sym)) {
+    baseRate = 8.0;
+  } else if (/금|gold|헤지|채권|현금/i.test(key + ' ' + sym)) {
+    baseRate = 5.5;
+  } else if (/바이오|제약|헬스케어|bio|biotech|pharma/i.test(key + ' ' + sym)) {
+    baseRate = 9.0;
+  }
+
+  var heldInBucket = (state.holdings || []).filter(function(h) {
+    return h && h.bucket === bucket.key && Number(h.divYield) > 0;
+  });
+  if (heldInBucket.length) {
+    var avgDiv = heldInBucket.reduce(function(sum, h) {
+      return sum + Number(h.divYield || 0);
+    }, 0) / heldInBucket.length;
+    if (/gpiq|커버드콜|인컴|배당/i.test(key)) {
+      baseRate = Math.max(baseRate, Math.min(14, Number((avgDiv * 0.7 + 2.5).toFixed(1))));
+    }
+  }
+  return baseRate;
+}
+
+function computeAutoTargetReturnPct() {
+  var buckets = Array.isArray(state.buckets) && state.buckets.length ? state.buckets : [];
+  if (!buckets.length) return 8.0;
+
+  var weightSum = buckets.reduce(function(sum, b) {
+    return sum + Math.max(0, Number(b.targetPct) || 0);
+  }, 0);
+
+  if (weightSum <= 0) {
+    var eqSum = buckets.reduce(function(sum, b) {
+      return sum + estimateBucketAnnualReturnPct(b);
+    }, 0);
+    return Number((eqSum / buckets.length).toFixed(1));
+  }
+
+  var weighted = buckets.reduce(function(sum, b) {
+    var w = Math.max(0, Number(b.targetPct) || 0) / weightSum;
+    return sum + w * estimateBucketAnnualReturnPct(b);
+  }, 0);
+
+  return Number(weighted.toFixed(1));
+}
+
 function syncProjectionInputs() {
+  var autoRate = computeAutoTargetReturnPct();
+  if (!state.projRateManual) {
+    state.projReturnPct = autoRate;
+  }
   var yInp = document.getElementById('projYearsInput');
   var rInp = document.getElementById('projReturnRate');
   var mInp = document.getElementById('projMonthlyAdd');
@@ -292,7 +354,8 @@ function syncProjectionInputs() {
 
 function computeProjectionSeries(snap) {
   var years = Math.min(30, Math.max(1, Math.round(Number(state.projYears) || 5)));
-  var targetAnnualRate = (Number(state.projReturnPct) || 0) / 100;
+  var rateSource = state.projRateManual ? Number(state.projReturnPct) : computeAutoTargetReturnPct();
+  var targetAnnualRate = (Number(rateSource) || 0) / 100;
   var step1AddKRW = Math.max(0, Number(state.projMonthlyAddMan) || 0) * 10000;
   var step2AfterYear = Math.max(0, Number(state.projStep2AfterYear) || 0);
   var step2AddKRW = Math.max(0, Number(state.projStep2MonthlyMan) || 0) * 10000;
@@ -491,6 +554,18 @@ function updateAssetHistoryCrosshair(clientX) {
   var cx = hist.length === 1 ? (padL + plotW / 2).toFixed(1) : (padL + (idx / (hist.length - 1)) * plotW).toFixed(1);
   var vLine = document.getElementById('asset-xhair-v');
   if (vLine) { vLine.setAttribute('x1', cx); vLine.setAttribute('x2', cx); vLine.style.display = 'block'; }
+
+  if (activeHistoryMode === 'BUCKETS_PNL') {
+    var bPnl = item.bucketPnl || {};
+    var summaryParts = (state.buckets || []).map(function(b) {
+      var v = Number(bPnl[b.key]) || 0;
+      var sgn = v > 0 ? '+' : '';
+      return b.key.split(' ')[0] + ' <b>' + sgn + Math.round(v / 10000).toLocaleString('ko-KR') + '만</b>';
+    });
+    hud.innerHTML = '<span><b>' + item.date.slice(5).replace('-', '/') + '</b> · ' + summaryParts.slice(0, 2).join(' · ') + '</span><span>' + summaryParts.slice(2).join(' · ') + '</span>';
+    return;
+  }
+
   var pVal = typeof item.principal === 'number' ? item.principal : 0;
   var pnl = item.total - pVal;
   var retPct = pVal > 0 ? (pnl / pVal) * 100 : 0;
@@ -505,28 +580,116 @@ function clearAssetHistoryCrosshair() {
   if (vLine) vLine.style.display = 'none';
   var hud = document.getElementById('assetHistoryHud'), hist = assetHistoryBarsCache || [];
   var rangeTxt = hist.length ? (hist[0].date.slice(5).replace('-', '/') + ' ~ ' + hist[hist.length - 1].date.slice(5).replace('-', '/')) : '일별 마감 기록';
-  if (hud) hud.innerHTML = '<span>차트를 터치하거나 드래그하면 일자별 평가액·원금을 볼 수 있습니다</span><span id="assetHistoryRange">' + rangeTxt + '</span>';
+  if (hud) hud.innerHTML = '<span>차트를 터치하거나 드래그하면 일자별 수치를 볼 수 있습니다</span><span id="assetHistoryRange">' + rangeTxt + '</span>';
 }
 
 function renderAssetHistoryChart(currentPrincipalKRW) {
-  var container = document.getElementById('assetHistoryChart'), deltaEl = document.getElementById('assetHistoryDelta'), rangeEl = document.getElementById('assetHistoryRange'), countEl = document.getElementById('assetHistoryCount');
+  var container = document.getElementById('assetHistoryChart'), deltaEl = document.getElementById('assetHistoryDelta'), rangeEl = document.getElementById('assetHistoryRange'), countEl = document.getElementById('assetHistoryCount'), legendEl = document.getElementById('assetHistoryLegend');
   if (!container) return;
-  var fallbackP = Math.max(0, Math.round(Number(currentPrincipalKRW) || 0));
-  var hist = (state.dailyHistory || []).slice(-60).map(function(d) {
+
+  var curRes = getBucketTotals(false);
+  var liveTotal = Math.max(0, Math.round(Number(curRes.grandTotal) || 0));
+  var livePrincipal = Math.max(0, Math.round(Number(curRes.totalPrincipalKRW) || Number(currentPrincipalKRW) || 0));
+
+  var rawHist = Array.isArray(state.dailyHistory) ? state.dailyHistory.slice(-60) : [];
+  if (!rawHist.length && (liveTotal > 0 || livePrincipal > 0)) {
+    var todayStr = getTodayKey ? getTodayKey() : new Date().toISOString().slice(0, 10);
+    rawHist = [{ date: todayStr, total: liveTotal, principal: livePrincipal, bucketPnl: curRes.pnlTotals || {} }];
+  }
+
+  var hist = rawHist.map(function(d, idx, arr) {
+    var isLast = idx === arr.length - 1;
+    var bPnl = (d.bucketPnl && typeof d.bucketPnl === 'object') ? Object.assign({}, d.bucketPnl) : {};
+    if (isLast) {
+      bPnl = Object.assign({}, bPnl, curRes.pnlTotals || {});
+    }
     return {
       date: d.date,
-      total: d.total,
-      principal: (typeof d.principal === 'number' && !isNaN(d.principal) && d.principal > 0) ? d.principal : fallbackP
+      total: isLast ? liveTotal : Math.max(0, Math.round(Number(d.total) || 0)),
+      principal: isLast ? livePrincipal : ((typeof d.principal === 'number' && !isNaN(d.principal) && d.principal > 0) ? Math.round(d.principal) : livePrincipal),
+      bucketPnl: bPnl
     };
   });
+
   assetHistoryBarsCache = hist;
   if (countEl) countEl.textContent = hist.length + '일';
   if (!hist.length) {
-    container.innerHTML = '<div class="empty-state" style="height:145px; display:flex; align-items:center; justify-content:center;">보유 수량을 입력하면 일별 총평가액·원금 기준선 추이가 표시됩니다.</div>';
+    container.innerHTML = '<div class="empty-state" style="height:145px; display:flex; align-items:center; justify-content:center;">보유 수량을 입력하면 일별 추이가 표시됩니다.</div>';
     return;
   }
 
   var first = hist[0], last = hist[hist.length - 1], prev = hist.length >= 2 ? hist[hist.length - 2] : first;
+  var W = 460, H = 148, padL = 10, padR = 64, padT = 16, padB = 20, plotW = W - padL - padR, plotH = H - padT - padB;
+
+  if (activeHistoryMode === 'BUCKETS_PNL') {
+    if (legendEl) {
+      legendEl.innerHTML = (state.buckets || []).map(function(b) {
+        return '<span style="margin-right:8px;"><span class="legend-line-swatch" style="border-top:2px solid ' + (b.color || '#1d4ed8') + ';"></span>' + b.key + '</span>';
+      }).join('');
+    }
+    var lastPnlMap = last.bucketPnl || {};
+    var sumLastPnl = (state.buckets || []).reduce(function(s, b) { return s + (Number(lastPnlMap[b.key]) || 0); }, 0);
+    if (deltaEl) {
+      var pSgn = sumLastPnl > 0 ? '+' : '';
+      deltaEl.style.color = sumLastPnl >= 0 ? '#b91c1c' : '#1d4ed8';
+      deltaEl.textContent = '버킷 합계 수익 ' + pSgn + formatKRW(sumLastPnl);
+    }
+    if (rangeEl) rangeEl.textContent = first.date.slice(5).replace('-', '/') + ' ~ ' + last.date.slice(5).replace('-', '/');
+
+    var pnlVals = [];
+    hist.forEach(function(d) {
+      (state.buckets || []).forEach(function(b) {
+        pnlVals.push(Number((d.bucketPnl && d.bucketPnl[b.key]) || 0));
+      });
+    });
+    var minP = Math.min.apply(null, pnlVals.concat([0]));
+    var maxP = Math.max.apply(null, pnlVals.concat([0]));
+    if (minP === maxP) { minP = -100000; maxP = 100000; }
+    else { var pSpan = maxP - minP; minP -= pSpan * 0.12; maxP += pSpan * 0.12; }
+
+    function yPnl(v) { return padT + ((maxP - v) / (maxP - minP)) * plotH; }
+    function fmtManPnl(v) {
+      var sgn = v > 0 ? '+' : '';
+      return sgn + Math.round(v / 10000).toLocaleString('ko-KR') + '만';
+    }
+
+    var zeroLineSvg = (minP < 0 && maxP > 0)
+      ? '<line x1="' + padL + '" y1="' + yPnl(0).toFixed(1) + '" x2="' + (W - padR) + '" y2="' + yPnl(0).toFixed(1) + '" stroke="#94a3b8" stroke-width="1" stroke-dasharray="3,2" />'
+      : '';
+
+    var pGridSvg = [maxP, (maxP + minP) / 2, minP].map(function(gv) {
+      var gy = yPnl(gv).toFixed(1);
+      return '<line x1="' + padL + '" y1="' + gy + '" x2="' + (W - padR) + '" y2="' + gy + '" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="2,3" /><text x="' + (W - padR + 5) + '" y="' + (Number(gy) + 3) + '" fill="#64748b" font-size="9.5">' + fmtManPnl(gv) + '</text>';
+    }).join('');
+
+    var bucketLinesSvg = (state.buckets || []).map(function(b, bIdx) {
+      var bColor = b.color || BUCKET_PALETTE[bIdx % BUCKET_PALETTE.length];
+      var bPts = hist.map(function(d, idx) {
+        var x = hist.length === 1 ? padL + plotW / 2 : padL + (idx / (hist.length - 1)) * plotW;
+        var val = Number((d.bucketPnl && d.bucketPnl[b.key]) || 0);
+        return { x: x, y: yPnl(val), val: val };
+      });
+      if (bPts.length >= 2) {
+        var poly = bPts.map(function(p) { return p.x.toFixed(1) + ',' + p.y.toFixed(1); }).join(' ');
+        var endP = bPts[bPts.length - 1];
+        return '<polyline fill="none" stroke="' + bColor + '" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" points="' + poly + '" /><circle cx="' + endP.x.toFixed(1) + '" cy="' + endP.y.toFixed(1) + '" r="3" fill="' + bColor + '" />';
+      }
+      var onlyP = bPts[0];
+      return '<circle cx="' + onlyP.x.toFixed(1) + '" cy="' + onlyP.y.toFixed(1) + '" r="3.5" fill="' + bColor + '" />';
+    }).join('');
+
+    var pDateSvg = hist.length === 1
+      ? '<text x="' + (padL + plotW / 2 - 14) + '" y="' + (H - 4) + '" fill="#64748b" font-size="9.5">' + last.date.slice(5).replace('-', '/') + '</text>'
+      : '<text x="' + padL + '" y="' + (H - 4) + '" fill="#64748b" font-size="9.5">' + first.date.slice(5).replace('-', '/') + '</text><text x="' + (padL + plotW / 2 - 12) + '" y="' + (H - 4) + '" fill="#64748b" font-size="9.5">' + hist[Math.floor(hist.length / 2)].date.slice(5).replace('-', '/') + '</text><text x="' + (W - padR - 26) + '" y="' + (H - 4) + '" fill="#64748b" font-size="9.5">' + last.date.slice(5).replace('-', '/') + '</text>';
+
+    container.innerHTML = '<svg viewBox="0 0 ' + W + ' ' + H + '" class="plot-svg" style="height:148px;" preserveAspectRatio="none">' + pGridSvg + zeroLineSvg + bucketLinesSvg + pDateSvg + '<line id="asset-xhair-v" x1="-10" y1="' + padT + '" x2="-10" y2="' + (padT + plotH) + '" stroke="#475569" stroke-width="1" stroke-dasharray="2,2" style="display:none;" /></svg>';
+    return;
+  }
+
+  if (legendEl) {
+    legendEl.innerHTML = '<span class="legend-line-swatch" style="border-top:2px solid #047857;"></span>평가액 · <span class="legend-line-swatch" style="border-top:2px dashed #d97706;"></span>원금 기준선';
+  }
+
   var diff = last.total - prev.total, pct = prev.total > 0 ? (diff / prev.total) * 100 : 0;
   if (deltaEl) {
     if (hist.length === 1) { deltaEl.style.color = '#1d4ed8'; deltaEl.textContent = '시작 ' + formatKRW(last.total); }
@@ -534,15 +697,13 @@ function renderAssetHistoryChart(currentPrincipalKRW) {
   }
   if (rangeEl) rangeEl.textContent = first.date.slice(5).replace('-', '/') + ' ~ ' + last.date.slice(5).replace('-', '/');
 
-  var W = 460, H = 148, padL = 10, padR = 64, padT = 16, padB = 20, plotW = W - padL - padR, plotH = H - padT - padB;
   var allVals = [];
   hist.forEach(function(d) {
     allVals.push(d.total);
     if (d.principal > 0) allVals.push(d.principal);
   });
   var minV = Math.min.apply(null, allVals), maxV = Math.max.apply(null, allVals);
-  if (minV === maxV) { minV = Math.max(0, minV * 0.98); maxV = maxV * 1.02; }
-  else { var span = maxV - minV; minV = Math.max(0, minV - span * 0.12); maxV = maxV + span * 0.12; }
+  if (minV === maxV) { minV = Math.max(0, minV * 0.98); maxV = maxV * 1.02; } else { var span = maxV - minV; minV = Math.max(0, minV - span * 0.12); maxV = maxV + span * 0.12; }
   function yOf(v) { return padT + ((maxV - v) / (maxV - minV)) * plotH; }
   function fmtMan(v) { return Math.round(v / 10000).toLocaleString('ko-KR') + '만'; }
 
@@ -570,10 +731,7 @@ function renderAssetHistoryChart(currentPrincipalKRW) {
     principalLineSvg = '<line x1="' + padL + '" y1="' + singlePy + '" x2="' + (W - padR) + '" y2="' + singlePy + '" stroke="#d97706" stroke-width="1.5" stroke-dasharray="4,3" />';
   }
 
-  var dotsSvg = pts.map(function(p, idx) {
-    var r = idx === pts.length - 1 ? 3.8 : (pts.length <= 20 ? 2.4 : 0);
-    return r ? '<circle cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="' + r + '" fill="' + lineColor + '" stroke="#ffffff" stroke-width="1.2" />' : '';
-  }).join('');
+  var dotsSvg = pts.map(function(p, idx) { var r = idx === pts.length - 1 ? 3.8 : (pts.length <= 20 ? 2.4 : 0); return r ? '<circle cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="' + r + '" fill="' + lineColor + '" stroke="#ffffff" stroke-width="1.2" />' : ''; }).join('');
   var lastPt = pts[pts.length - 1];
   var calloutSvg = '<text x="' + Math.min(W - padR - 58, Math.max(padL, lastPt.x - 28)).toFixed(1) + '" y="' + Math.max(11, lastPt.y - 7).toFixed(1) + '" fill="#0f172a" font-size="9.5" font-weight="bold">' + fmtMan(lastPt.total) + '원</text>';
   var dateSvg = pts.length === 1
