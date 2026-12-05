@@ -153,7 +153,6 @@ function renderAll() {
   document.getElementById('goldRateDisplay').textContent = displayGold ? Math.round(displayGold).toLocaleString('ko-KR') + '원' : '수동입력';
 
   var res = getBucketTotals(false);
-  var baseSnapRes = getBucketTotals(true);
   var totals = res.totals, principalTotals = res.principalTotals, pnlTotals = res.pnlTotals, returnPctTotals = res.returnPctTotals;
   var grandTotal = res.grandTotal, totalPrincipalKRW = res.totalPrincipalKRW, totalPnlKRW = res.totalPnlKRW, totalReturnPct = res.totalReturnPct, fx = res.fx;
 
@@ -168,7 +167,7 @@ function renderAll() {
   targetSummaryEl.style.color = Math.abs(targetSum - 100) < 0.15 ? '#047857' : '#b45309';
   targetSummaryEl.textContent = '합계 ' + targetSum.toFixed(1) + '%';
 
-  recordDailySnapshot(baseSnapRes.grandTotal, baseSnapRes.totalPrincipalKRW, baseSnapRes.pnlTotals);
+  recordDailySnapshot(grandTotal, totalPrincipalKRW, pnlTotals);
   latestPortfolioSnapshot = {
     grandTotal: grandTotal,
     totalPrincipalKRW: totalPrincipalKRW,
@@ -332,7 +331,7 @@ function renderAll() {
   }
 
   updateSellPreview();
-  renderAssetHistoryChart(baseSnapRes.totalPrincipalKRW);
+  renderAssetHistoryChart(totalPrincipalKRW);
   renderProjectionChart(latestPortfolioSnapshot);
   renderCharts();
 }
@@ -485,7 +484,7 @@ document.addEventListener('DOMContentLoaded', function() {
       modeBtn.addEventListener('click', function() {
         activeHistoryMode = activeHistoryMode === 'TOTAL' ? 'BUCKETS_PNL' : 'TOTAL';
         modeBtn.textContent = activeHistoryMode === 'TOTAL' ? '버킷별 수익선' : '총평가·원금선';
-        var snapRes = getBucketTotals(true);
+        var snapRes = getBucketTotals(false);
         renderAssetHistoryChart(snapRes.totalPrincipalKRW);
       });
       headerEl.appendChild(modeBtn);
