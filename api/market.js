@@ -1,179 +1,250 @@
-// ============================================================================
-// [바이오 반영 전 버전] api/market.js
-// - 주요 매크로 지표(금·환율·나스닥·코스피·비트코인·이더리움·S&P500·SOX·코스피야간선물) 및 RSI 조회
-// - 요청 종목(items 또는 symbols) 시세·변동률·RSI(14) 반환
-// ============================================================================
+const INDEX_SYMBOL_MAP = {
+  SP500: '^GSPC',
+  NASDAQ: '^IXIC',
+  NQ: 'NQ=F',
+  SOX: '^SOX',
+  KOSPI: '^KS11',
+  KOSPI_NIGHT: 'EWY',
+  BTC: 'BTC-USD',
+  ETH: 'ETH-USD',
+  GOLD: 'GLD',
+  FX: 'USDKRW=X'
+};
 
-function calculateRsi(closes = [], period = 14) {
-  if (!Array.isArray(closes) || closes.length <= period) return 50;
-  let gains = 0;
-  let losses = 0;
+function calcWilderRsiSeries(closes, period) {
+  const p = period || 14;
+  const out = new Array(closes.length).fill(null);
+  if (!Array.isArray(closes) || closes.length <= p) return out;
 
-  for (let i = 1; i <= period; i++) {
+  let gainSum = 0;
+  let lossSum = 0;
+  for (let i = 1; i <= p; i++) {
     const diff = closes[i] - closes[i - 1];
-    if (diff >= 0) gains += diff;
-    else losses += Math.abs(diff);
+    if (diff >= 0) gainSum += diff;
+    else lossSum += Math.abs(diff);
   }
+  let avgGain = gainSum / p;
+  let avgLoss = lossSum / p;
+  out[p] = avgLoss === 0 ? 100 : 100 - 100 / (1 + avgGain / avgLoss);
 
-  let avgGain = gains / period;
-  let avgLoss = losses / period;
-
-  for (let i = period + 1; i < closes.length; i++) {
-    const diff = closes[i] - closes[i - 1];
-    const gain = diff > 0 ? diff : 0;
-    const loss = diff < 0 ? Math.abs(diff) : 0;
-    avgGain = ((avgGain * (period - 1)) + gain) / period;
-    avgLoss = ((avgLoss * (period - 1)) + loss) / period;
+  for (let j = p + 1; j < closes.length; j++) {
+    const d = closes[j] - closes[j - 1];
+    avgGain = (avgGain * (p - 1) + (d > 0 ? d : 0)) / p;
+    avgLoss = (avgLoss * (p - 1) + (d < 0 ? Math.abs(d) : 0)) / p;
+    out[j] = avgLoss === 0 ? 100 : 100 - 100 / (1 + avgGain / avgLoss);
   }
-
-  if (avgLoss === 0) return 100;
-  const rs = avgGain / avgLoss;
-  return Number((100 - (100 / (1 + rs))).toFixed(1));
+  return out;
 }
 
-async function fetchYahooSeries(symbol) {
-  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=3mo&interval=1d`;
-  const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' } });
-  if (!res.ok) throw new Error(`Chart HTTP ${res.status}`);
+function toYahooSymbol(rawCode) {
+  const u = String(rawCode || '').trim().toUpperCase();
+  if (!u) return '';
+  if (INDEX_SYMBOL_MAP[u]) return INDEX_SYMBOL_MAP[u];
+  if (u === 'KRX_GOLD') return 'GLD';
+  if (/^\d{6}$/.test(u)) return u + '.KS';
+  return u;
+}
+
+async function fetchYahooChart(yahooSym) {
+  if (!yahooSym) return null;
+  const url =
+    'https://query1.finance.yahoo.com/v8/finance/chart/' +
+    encodeURIComponent(yahooSym) +
+    '?interval=1d&range=3mo&includePrePost=true';
+  const res = await fetch(url, {
+    headers: { 'User-Agent': 'Mozilla/5.0' }
+  });
+  if (!res.ok) return null;
   const json = await res.json();
-  const result = json?.chart?.result?.[0];
-  if (!result) throw new Error('Empty chart result');
+  const result = json && json.chart && json.chart.result && json.chart.result[0];
+  if (!result || !result.timestamp || !result.indicators || !result.indicators.quote || !result.indicators.quote[0]) {
+    return null;
+  }
+
+  const ts = result.timestamp;
+  const q = result.indicators.quote[0];
+  const rawBars = [];
+  for (let i = 0; i < ts.length; i++) {
+    if (q.open[i] == null || q.high[i] == null || q.low[i] == null || q.close[i] == null) continue;
+    const dt = new Date(ts[i] * 1000);
+    rawBars.push({
+      date: String(dt.getMonth() + 1).padStart(2, '0') + '/' + String(dt.getDate()).padStart(2, '0'),
+      o: Number(q.open[i]),
+      h: Number(q.high[i]),
+      l: Number(q.low[i]),
+      c: Number(q.close[i])
+    });
+  }
+  if (!rawBars.length) return null;
+
+  const rsis = calcWilderRsiSeries(rawBars.map((b) => b.c), 14);
+  rawBars.forEach((b, idx) => {
+    b.rsi = rsis[idx];
+  });
 
   const meta = result.meta || {};
-  const closes = (result.indicators?.quote?.[0]?.close || []).filter(
-    (v) => typeof v === 'number' && !Number.isNaN(v)
-  );
-  const price = Number(meta.regularMarketPrice ?? closes[closes.length - 1] ?? 0);
-  const prevClose = Number(meta.chartPreviousClose ?? closes[closes.length - 2] ?? price);
-  const changePct = prevClose > 0 ? Number((((price - prevClose) / prevClose) * 100).toFixed(2)) : 0;
-  const rsi = calculateRsi(closes, 14);
+  const regularPrice =
+    typeof meta.regularMarketPrice === 'number' && meta.regularMarketPrice > 0
+      ? meta.regularMarketPrice
+      : rawBars[rawBars.length - 1].c;
+  const extPrice =
+    typeof meta.postMarketPrice === 'number' && meta.postMarketPrice > 0
+      ? meta.postMarketPrice
+      : typeof meta.preMarketPrice === 'number' && meta.preMarketPrice > 0
+      ? meta.preMarketPrice
+      : null;
 
   return {
-    symbol: meta.symbol || symbol,
-    price,
-    changePct,
-    rsi,
-    preMarketPrice: meta.preMarketPrice ?? null,
-    postMarketPrice: meta.postMarketPrice ?? null,
-    currency: meta.currency || 'USD',
-    closes
+    bars: rawBars.slice(-45),
+    regularPrice,
+    extPrice,
+    meta
   };
 }
 
-function isDomesticCode(ticker = '', name = '') {
-  const code = String(ticker).trim();
-  if (/^\d{6}(\.(KS|KQ))?$/i.test(code)) return true;
-  return /[가-힣]/.test(String(name));
-}
-
-async function fetchAssetQuote(ticker, name) {
-  const raw = String(ticker || '').trim();
-  if (!raw) return null;
-
-  if (isDomesticCode(raw, name) && /^\d{6}$/.test(raw)) {
-    for (const suffix of ['.KQ', '.KS']) {
-      try {
-        return await fetchYahooSeries(`${raw}${suffix}`);
-      } catch (_) {}
-    }
+async function resolveSymbolWithFallback(code) {
+  const u = String(code || '').trim().toUpperCase();
+  if (!u) return null;
+  if (/^\d{6}$/.test(u)) {
+    const ks = await fetchYahooChart(u + '.KS');
+    if (ks && ks.bars && ks.bars.length) return ks;
+    return await fetchYahooChart(u + '.KQ');
   }
-  const normalized = raw.endsWith('.KS') || raw.endsWith('.KQ') ? raw : raw.replace(/\./g, '-');
-  return await fetchYahooSeries(normalized);
+  return await fetchYahooChart(toYahooSymbol(u));
 }
 
-async function fetchCoreMacroIndicators() {
-  const targets = {
-    GOLD: 'GC=F',
-    FX: 'USDKRW=X',
-    NASDAQ: '^IXIC',
-    KOSPI: '^KS11',
-    BTC: 'BTC-USD',
-    ETH: 'ETH-USD',
-    SP500: '^GSPC',
-    SOX: '^SOX',
-    KOSPI_NIGHT: 'KS200'
-  };
+async function handleSearch(queryText) {
+  const q = String(queryText || '').trim();
+  if (!q) return { ok: true, items: [] };
+  try {
+    const url =
+      'https://query1.finance.yahoo.com/v1/finance/search?q=' +
+      encodeURIComponent(q) +
+      '&quotesCount=8&newsCount=0';
+    const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+    if (!res.ok) return { ok: true, items: [] };
+    const data = await res.json();
+    const quotes = Array.isArray(data && data.quotes) ? data.quotes : [];
+    const items = quotes
+      .map((item) => {
+        const rawSym = String(item.symbol || '').toUpperCase();
+        const cleanCode = rawSym.replace(/\.(KS|KQ)$/i, '');
+        return {
+          code: cleanCode || rawSym,
+          name: item.shortname || item.longname || cleanCode || rawSym,
+          market: item.exchange || item.quoteType || ''
+        };
+      })
+      .filter((it) => it.code);
+    return { ok: true, items };
+  } catch (e) {
+    return { ok: true, items: [] };
+  }
+}
 
-  const entries = await Promise.all(
-    Object.entries(targets).map(async ([key, sym]) => {
-      try {
-        const data = await fetchYahooSeries(sym);
-        return [
-          key,
-          {
-            symbol: sym,
-            price: data.price,
-            changePct: data.changePct,
-            rsi: data.rsi,
-            closes: data.closes
-          }
-        ];
-      } catch (err) {
-        return [key, { symbol: sym, price: null, changePct: null, rsi: null, error: err.message }];
-      }
-    })
-  );
-
-  return Object.fromEntries(entries);
+async function fetchCryptoFearGreed() {
+  try {
+    const res = await fetch('https://api.alternative.me/fng/?limit=1', {
+      headers: { 'User-Agent': 'Mozilla/5.0' }
+    });
+    if (!res.ok) return 50;
+    const data = await res.json();
+    const val = Number(data && data.data && data.data[0] && data.data[0].value);
+    return Number.isNaN(val) ? 50 : Math.min(100, Math.max(0, Math.round(val)));
+  } catch (e) {
+    return 50;
+  }
 }
 
 export default async function handler(req, res) {
-  try {
-    const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
-    const querySymbols = String(req.query?.symbols || '')
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const rawItems = Array.isArray(body.items) && body.items.length > 0
-      ? body.items
-      : querySymbols.map((ticker) => ({ ticker, name: ticker }));
+  res.setHeader('Cache-Control', 'no-store, max-age=0');
 
-    const nowStr = new Date().toISOString().slice(0, 16).replace('T', ' ');
-    const macro = await fetchCoreMacroIndicators();
-
-    const items = await Promise.all(
-      rawItems.map(async (item) => {
-        const ticker = item.ticker || item.symbol || '';
-        const name = item.name || ticker;
-        const domestic = isDomesticCode(ticker, name);
-
-        let quote = {
-          symbol: ticker,
-          price: Number(item.price) || 0,
-          changePct: Number(item.changePct) || 0,
-          rsi: typeof item.rsi === 'number' ? item.rsi : 50,
-          preMarketPrice: item.preMarketPrice ?? null,
-          postMarketPrice: item.postMarketPrice ?? null,
-          currency: domestic ? 'KRW' : 'USD'
-        };
-
-        try {
-          const fetched = await fetchAssetQuote(ticker, name);
-          if (fetched) quote = fetched;
-        } catch (err) {
-          quote.error = err.message;
-        }
-
-        return {
-          ...item,
-          ticker,
-          name,
-          region: domestic ? 'KR' : 'US',
-          ...quote
-        };
-      })
-    );
-
-    return res.status(200).json({
-      ok: true,
-      updatedAt: nowStr,
-      macro,
-      items
-    });
-  } catch (error) {
-    return res.status(500).json({
-      ok: false,
-      error: error.message || 'Market API error'
-    });
+  const urlObj = new URL(req.url, 'http://localhost');
+  const action = (urlObj.searchParams.get('action') || '').trim();
+  if (action === 'search') {
+    const searchPayload = await handleSearch(urlObj.searchParams.get('q') || '');
+    return res.status(200).json(searchPayload);
   }
+
+  const tickersParam = (urlObj.searchParams.get('tickers') || '').trim();
+  const extraParam = (urlObj.searchParams.get('extra') || '').trim();
+  const useExtended = urlObj.searchParams.get('extended') === '1';
+
+  const requestedTickers = tickersParam
+    ? tickersParam.split(',').map((s) => s.trim().toUpperCase()).filter(Boolean)
+    : [];
+  const requestedExtras = extraParam
+    ? extraParam.split(',').map((s) => s.trim().toUpperCase()).filter(Boolean)
+    : [];
+
+  const allSymbols = Array.from(
+    new Set(['FX', 'GOLD', 'SP500', 'NASDAQ', 'NQ', 'SOX', 'KOSPI', 'KOSPI_NIGHT', 'BTC', 'ETH', ...requestedTickers, ...requestedExtras])
+  );
+
+  const prices = {};
+  const regularPrices = {};
+  const prePostPrices = {};
+  const priceSources = {};
+  const charts = {};
+
+  await Promise.all(
+    allSymbols.map(async (sym) => {
+      try {
+        const fetched = await resolveSymbolWithFallback(sym);
+        if (!fetched) return;
+        if (Array.isArray(fetched.bars) && fetched.bars.length) {
+          charts[sym] = fetched.bars;
+        }
+        if (typeof fetched.regularPrice === 'number' && fetched.regularPrice > 0) {
+          regularPrices[sym] = fetched.regularPrice;
+        }
+        const isUsOrTicker = !INDEX_SYMBOL_MAP[sym] && !/^\d{6}$/.test(sym) && sym !== 'GOLD' && sym !== 'KRX_GOLD';
+        if (useExtended && isUsOrTicker && typeof fetched.extPrice === 'number' && fetched.extPrice > 0) {
+          prePostPrices[sym] = fetched.extPrice;
+          prices[sym] = fetched.extPrice;
+          priceSources[sym] = '장외';
+        } else if (typeof fetched.regularPrice === 'number' && fetched.regularPrice > 0) {
+          prices[sym] = fetched.regularPrice;
+          if (isUsOrTicker) priceSources[sym] = '본장';
+        }
+      } catch (e) {}
+    })
+  );
+
+  const fxRate =
+    typeof regularPrices.FX === 'number' && regularPrices.FX > 0
+      ? Number(regularPrices.FX.toFixed(2))
+      : 1327.73;
+
+  const gldUsd =
+    typeof prices.GOLD === 'number' && prices.GOLD > 0
+      ? prices.GOLD
+      : charts.GOLD && charts.GOLD.length
+      ? charts.GOLD[charts.GOLD.length - 1].c
+      : null;
+
+  const goldKrw1g =
+    typeof gldUsd === 'number' && gldUsd > 0
+      ? Math.round((gldUsd * fxRate) / 31.1034768)
+      : null;
+
+  if (goldKrw1g) {
+    prices.GOLD = goldKrw1g;
+    priceSources.GOLD = 'GLD환산(1g)';
+  }
+
+  const cryptoFearGreed = await fetchCryptoFearGreed();
+
+  return res.status(200).json({
+    ok: true,
+    fxRate,
+    goldKrw1g,
+    fearGreed: 50,
+    cryptoFearGreed,
+    prices,
+    regularPrices,
+    prePostPrices,
+    priceSources,
+    charts
+  });
 }
