@@ -144,19 +144,53 @@ async function addCustomChartTicker(rawInput) {
   expandedChartKeys['CUSTOM_' + code] = true;
   var inp = document.getElementById('customChartInput');
   if (inp) inp.value = '';
-  saveState(); renderCharts();
-  showToast((resolved.name || code) + ' 차트를 불러오는 중입니다');
+  saveState();
+  renderCharts();
+  showToast((resolved.name || code) + ' 차트를 자동으로 불러오는 중입니다');
+
+  var loaded = false;
   try {
-    var fetched = await fetchFallbackYahooBars(code);
-    if (fetched && fetched.bars && fetched.bars.length >= 2) {
-      state.charts['CUSTOM_' + code] = fetched.bars;
-      saveState(); renderCharts();
-      showToast((resolved.name || code) + ' 차트가 추가되었습니다');
-    } else {
-      showToast((resolved.name || code) + ' 일봉 데이터를 찾지 못했습니다');
+    var bioParam = typeof getUserBioSearchQueryParam === 'function' ? getUserBioSearchQueryParam() : '';
+    var apiRes = await fetch('/api/market?tickers=' + encodeURIComponent(code) + '&extra=' + encodeURIComponent(code) + '&extended=1' + bioParam + '&t=' + Date.now(), { cache: 'no-store' });
+    if (apiRes && apiRes.ok) {
+      var apiData = await apiRes.json();
+      if (apiData && apiData.ok && apiData.charts) {
+        var serverBars = apiData.charts[code] || apiData.charts['CUSTOM_' + code] || (isPhysicalGoldSymbol(code) ? apiData.charts.GOLD : null);
+        if (Array.isArray(serverBars) && serverBars.length >= 2) {
+          state.charts = state.charts || {};
+          state.charts[code] = serverBars;
+          state.charts['CUSTOM_' + code] = serverBars;
+          loaded = true;
+        }
+        if (apiData.prices && typeof apiData.prices[code] === 'number' && apiData.prices[code] > 0) {
+          state.prices = state.prices || {};
+          state.prices[code] = apiData.prices[code];
+        }
+        if (typeof apiData.fxRate === 'number' && apiData.fxRate > 0) state.fxRate = apiData.fxRate;
+        if (typeof apiData.goldKrw1g === 'number' && apiData.goldKrw1g > 0) state.goldKrw1g = apiData.goldKrw1g;
+      }
     }
-  } catch (e) {
-    showToast((resolved.name || code) + ' 차트 조회 중 오류가 발생했습니다');
+  } catch (e) {}
+
+  if (!loaded) {
+    try {
+      var fetched = await fetchFallbackYahooBars(code);
+      if (fetched && fetched.bars && fetched.bars.length >= 2) {
+        state.charts = state.charts || {};
+        state.charts['CUSTOM_' + code] = fetched.bars;
+        loaded = true;
+      }
+    } catch (e) {}
+  }
+
+  saveState();
+  renderCharts();
+  if (typeof renderAll === 'function') renderAll();
+
+  if (loaded) {
+    showToast((resolved.name || code) + ' 차트가 업데이트되었습니다');
+  } else {
+    showToast((resolved.name || code) + ' 일봉 데이터를 일시적으로 불러오지 못했습니다');
   }
 }
 
@@ -178,11 +212,12 @@ async function syncMarketData(manual) {
 
   var symbols = state.holdings.map(function(h) { return h.symbol || h.id; }).filter(Boolean);
   var extraAll = ['SP500', 'NQ', 'SOX', 'KOSPI', 'KOSPI_NIGHT', 'BTC', 'ETH', 'GOLD'].concat(state.customChartSymbols || []);
+  var bioParam = typeof getUserBioSearchQueryParam === 'function' ? getUserBioSearchQueryParam() : '';
   var controller = new AbortController();
   var timeoutId = setTimeout(function() { controller.abort(); }, 15000);
 
   try {
-    var res = await fetch('/api/market?tickers=' + encodeURIComponent(symbols.join(',')) + '&extra=' + encodeURIComponent(Array.from(new Set(extraAll)).join(',')) + '&extended=1&t=' + Date.now(), { cache: 'no-store', signal: controller.signal });
+    var res = await fetch('/api/market?tickers=' + encodeURIComponent(symbols.join(',')) + '&extra=' + encodeURIComponent(Array.from(new Set(extraAll)).join(',')) + '&extended=1' + bioParam + '&t=' + Date.now(), { cache: 'no-store', signal: controller.signal });
     clearTimeout(timeoutId);
     if (!res.ok) throw new Error('API 오류');
     var data = await res.json();
