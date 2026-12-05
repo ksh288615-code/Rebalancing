@@ -340,7 +340,7 @@ async function fetchKrxGold1gPrice() {
           return {
             price1g: Math.round(lastClose),
             bars: sliced,
-            source: 'KRX금현물(1g)'
+            source: 'KRX 금(1g)'
           };
         }
       }
@@ -964,7 +964,7 @@ export default async function handler(req, res) {
   if (goldKrw1g) {
     prices.GOLD = goldKrw1g;
     regularPrices.GOLD = goldKrw1g;
-    priceSources.GOLD = krxGoldData ? krxGoldData.source : '1g원화(GC=F)';
+    priceSources.GOLD = 'KRX 금(1g)';
 
     if (holdingSet.has('KRX_GOLD')) {
       prices.KRX_GOLD = goldKrw1g;
