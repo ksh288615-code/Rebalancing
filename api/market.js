@@ -241,7 +241,8 @@ function decodeXmlEntities(str) {
     .trim();
 }
 
-async function fetchRssBiotechFeed(feedUrl, regionLabel) {
+async function fetchRssBiotechFeed(feedUrl, regionLabel, maxItems) {
+  const limit = maxItems || 8;
   try {
     const res = await fetch(feedUrl, {
       headers: { 'User-Agent': 'Mozilla/5.0' }
@@ -250,7 +251,7 @@ async function fetchRssBiotechFeed(feedUrl, regionLabel) {
     const xml = await res.text();
     const itemMatches = xml.match(/<item>[\s\S]*?<\/item>/gi) || [];
     return itemMatches
-      .slice(0, 8)
+      .slice(0, limit)
       .map((block, idx) => {
         const titleMatch = block.match(/<title>([\s\S]*?)<\/title>/i);
         const linkMatch = block.match(/<link>([\s\S]*?)<\/link>/i);
@@ -275,7 +276,26 @@ async function fetchRssBiotechFeed(feedUrl, regionLabel) {
   }
 }
 
-async function fetchBiotechNews() {
+async function fetchBiotechNews(bioNamesList) {
+  const cleanNames = Array.isArray(bioNamesList)
+    ? bioNamesList
+        .map((n) => String(n || '').trim())
+        .filter((n) => n.length >= 2 && !/^(바이오|제약|헬스케어|의료|bio|biotech|pharma)$/i.test(n))
+        .slice(0, 6)
+    : [];
+
+  const targetFeedPromises = cleanNames.map((name) => {
+    const isAscii = /^[A-Za-z0-9\s.&-]+$/.test(name);
+    const feedUrl = isAscii
+      ? 'https://news.google.com/rss/search?q=' +
+        encodeURIComponent(name + ' (biotech OR FDA OR trial OR drug OR stock)') +
+        '&hl=en-US&gl=US&ceid=US:en'
+      : 'https://news.google.com/rss/search?q=' +
+        encodeURIComponent(name) +
+        '&hl=ko&gl=KR&ceid=KR:ko';
+    return fetchRssBiotechFeed(feedUrl, isAscii ? '해외' : '국내', 3);
+  });
+
   const krFeed =
     'https://news.google.com/rss/search?q=' +
     encodeURIComponent('바이오 임상 OR FDA OR 기술이전') +
@@ -285,13 +305,29 @@ async function fetchBiotechNews() {
     encodeURIComponent('biotech FDA OR clinical trial OR licensing') +
     '&hl=en-US&gl=US&ceid=US:en';
 
-  const [krList, usList] = await Promise.all([
-    fetchRssBiotechFeed(krFeed, '국내'),
-    fetchRssBiotechFeed(usFeed, '해외')
+  const [targetLists, krList, usList] = await Promise.all([
+    Promise.all(targetFeedPromises),
+    fetchRssBiotechFeed(krFeed, '국내', 5),
+    fetchRssBiotechFeed(usFeed, '해외', 5)
   ]);
 
-  const combined = [...krList.slice(0, 5), ...usList.slice(0, 5)];
-  if (combined.length) return combined;
+  const seenTitles = {};
+  const merged = [];
+  const pushUnique = (arr) => {
+    (Array.isArray(arr) ? arr : []).forEach((item) => {
+      if (!item || !item.title) return;
+      const key = item.title.replace(/\s+/g, ' ').trim().toLowerCase();
+      if (seenTitles[key]) return;
+      seenTitles[key] = true;
+      merged.push(item);
+    });
+  };
+
+  targetLists.forEach((list) => pushUnique(list.slice(0, 2)));
+  pushUnique(krList.slice(0, 5));
+  pushUnique(usList.slice(0, 5));
+
+  if (merged.length) return merged.slice(0, 14);
 
   return [
     {
@@ -327,6 +363,7 @@ export default async function handler(req, res) {
 
   const tickersParam = (urlObj.searchParams.get('tickers') || '').trim();
   const extraParam = (urlObj.searchParams.get('extra') || '').trim();
+  const bioNamesParam = (urlObj.searchParams.get('bioNames') || '').trim();
   const useExtended = urlObj.searchParams.get('extended') === '1';
 
   const requestedTickers = tickersParam
@@ -334,6 +371,9 @@ export default async function handler(req, res) {
     : [];
   const requestedExtras = extraParam
     ? extraParam.split(',').map((s) => s.trim().toUpperCase()).filter(Boolean)
+    : [];
+  const requestedBioNames = bioNamesParam
+    ? bioNamesParam.split(',').map((s) => s.trim()).filter(Boolean)
     : [];
 
   const allSymbols = Array.from(
@@ -411,7 +451,7 @@ export default async function handler(req, res) {
   const [cryptoFearGreed, fearGreed, biotechNews] = await Promise.all([
     fetchCryptoFearGreed(),
     fetchUsFearGreed(),
-    fetchBiotechNews()
+    fetchBiotechNews(requestedBioNames)
   ]);
 
   return res.status(200).json({
