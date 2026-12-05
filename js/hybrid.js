@@ -21,18 +21,26 @@ function refreshTopJpy100Krw(fxOverride) {
   if (!el) return;
   var jpy100 = 0;
 
-  if (typeof state !== 'undefined' && state && state.chartSeries) {
-    var jpySeries = state.chartSeries['JPYKRW=X'] || state.chartSeries['JPYKRW'];
-    if (Array.isArray(jpySeries) && jpySeries.length) {
-      var lastBar = jpySeries[jpySeries.length - 1];
-      var lastVal = Number((lastBar && (lastBar.close || lastBar.price)) || 0);
-      if (lastVal > 0) jpy100 = lastVal * 100;
+  if (typeof state !== 'undefined' && state) {
+    var seriesSource = state.chartSeries || state.charts;
+    if (seriesSource) {
+      var jpySeries = seriesSource['JPYKRW=X'] || seriesSource['JPYKRW'] || seriesSource['CUSTOM_JPYKRW=X'] || seriesSource['CUSTOM_JPYKRW'];
+      if (Array.isArray(jpySeries) && jpySeries.length) {
+        var lastBar = jpySeries[jpySeries.length - 1];
+        var lastVal = Number((lastBar && (lastBar.close || lastBar.price)) || 0);
+        if (lastVal > 0) jpy100 = lastVal * 100;
+      }
     }
   }
 
-  var fx = Number(fxOverride) || (typeof state !== 'undefined' && state && Number(state.fxRate)) || 0;
+  var fx = Number(fxOverride) || (typeof state !== 'undefined' && state && Number(state.fxRate)) || 1327.73;
   if (!jpy100 && latestFxRates && Number(latestFxRates.JPY) > 0 && fx > 0) {
     jpy100 = (fx / Number(latestFxRates.JPY)) * 100;
+  }
+
+  if (!jpy100 && fx > 0) {
+    // rates.JPY가 아직 없을 때 USD/JPY 약 150엔 기준 초기 표시 후 동기화 시 실환율로 갱신
+    jpy100 = (fx / 150) * 100;
   }
 
   if (jpy100 > 0) {
@@ -337,6 +345,7 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
 }
 
 function renderRebalanceAlert(priorities, grandTotal) {
+  refreshTopJpy100Krw();
   var box = document.getElementById('rebalAlertBox');
   if (!box) return;
   var sellList = priorities.filter(function(p) { return p.sellRecommend; });
@@ -364,4 +373,12 @@ function renderRebalanceAlert(priorities, grandTotal) {
   }
   box.classList.add(sellList.length && (dipList.length || fng <= 30) ? 'is-mix' : (sellList.length ? 'is-warn' : 'is-dip'));
   box.innerHTML = lines.join('');
+}
+
+if (typeof document !== 'undefined') {
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', function() { refreshTopJpy100Krw(); });
+  } else {
+    refreshTopJpy100Krw();
+  }
 }
