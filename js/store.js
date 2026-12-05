@@ -31,7 +31,6 @@ var activeAccountFilter = 'ALL';
 var activeChartGroup = 'ALL';
 var activeSparkSpan = '1W';
 var activeHistoryMode = 'TOTAL';
-var activeHistoryRange = '3M';
 var expandedChartKeys = {};
 
 function showToast(msg) {
@@ -275,8 +274,8 @@ function recordDailySnapshot(grandTotal, totalPrincipalKRW, pnlTotals) {
     state.history.push(entry);
   }
 
-  if (state.history.length > 1095) {
-    state.history = state.history.slice(-1095);
+  if (state.history.length > 60) {
+    state.history = state.history.slice(-60);
   }
 }
 
