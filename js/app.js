@@ -570,14 +570,8 @@ document.addEventListener('DOMContentLoaded', function() {
 
   function setManualPage(pageNum) {
     var isFirst = pageNum !== 2;
-    if (manualPage1) {
-      manualPage1.classList.toggle('is-active', isFirst);
-      manualPage1.style.display = isFirst ? 'block' : 'none';
-    }
-    if (manualPage2) {
-      manualPage2.classList.toggle('is-active', !isFirst);
-      manualPage2.style.display = !isFirst ? 'block' : 'none';
-    }
+    if (manualPage1) manualPage1.classList.toggle('is-active', isFirst);
+    if (manualPage2) manualPage2.classList.toggle('is-active', !isFirst);
     if (btnManualPage1) btnManualPage1.classList.toggle('active', isFirst);
     if (btnManualPage2) btnManualPage2.classList.toggle('active', !isFirst);
     if (manualPageIndicator) manualPageIndicator.textContent = isFirst ? '(1/2)' : '(2/2)';
