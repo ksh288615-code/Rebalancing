@@ -1,252 +1,417 @@
-// ============================================================================
-// [덮어쓰기용] 1:1:1:1 비대칭 하이브리드 차등 점수 + 바이오 이슈 사유 + 넉넉한 줄간격 UI
-// ============================================================================
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>1:1:1:1 비대칭 하이브리드 포트폴리오 추적기</title>
+  <style>
+    :root {
+      --bg-main: #0f172a;
+      --bg-card: #1e293b;
+      --bg-sub: #0b1220;
+      --text-main: #f8fafc;
+      --text-muted: #94a3b8;
+      --border-soft: rgba(148, 163, 184, 0.22);
+      --accent: #38bdf8;
+      --warn: #fbbf24;
+      --danger: #f87171;
+      --ok: #34d399;
+    }
 
-const HYBRID_VOL_PROFILES = {
-  HIGH_VOL:   { label: '초고변동', rsiLow: 35, rsiHigh: 75, wRsi: 1.3, wWeight: 1.0 }, // QLD, M7, 반도체
-  MID_VOL:    { label: '중변동',   rsiLow: 38, rsiHigh: 70, wRsi: 1.0, wWeight: 1.1 }, // GPIQ, QQQ, 타겟커버드콜
-  LOW_VOL:    { label: '저변동',   rsiLow: 42, rsiHigh: 68, wRsi: 0.8, wWeight: 1.3 }, // SCHD, 배당다우존스
-  SAFE_HAVEN: { label: '안전자산', rsiLow: 45, rsiHigh: 72, wRsi: 0.6, wWeight: 1.4 }, // KRX 금현물, SGOV
-  BIOTECH:    { label: '바이오',   rsiLow: 30, rsiHigh: 78, wRsi: 0.7, wWeight: 1.2 }  // 임상·승인·증자 이벤트 주의
-};
+    * {
+      box-sizing: border-box;
+    }
 
-const BIOTECH_ISSUE_TAGS = {
-  CLINICAL:   '임상 결과/진행',
-  REGULATORY: 'FDA·식약처 허가/심사',
-  FINANCING:  '유상증자·전환사채·자금조달',
-  DEAL:       '기술이전·파트너십·M&A',
-  GENERAL:    '공시·시장 이슈'
-};
+    body {
+      margin: 0;
+      padding: 16px;
+      background: var(--bg-main);
+      color: var(--text-main);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans KR", sans-serif;
+      line-height: 1.75;
+    }
 
-function inferHybridVolType(asset, bucket) {
-  if (asset && asset.volType && HYBRID_VOL_PROFILES[asset.volType]) return asset.volType;
-  if (bucket && bucket.volType && HYBRID_VOL_PROFILES[bucket.volType]) return bucket.volType;
+    .app-wrap {
+      max-width: 960px;
+      margin: 0 auto;
+    }
 
-  const combined = `${asset?.ticker || ''} ${asset?.name || ''} ${bucket?.name || ''}`.toUpperCase();
-  if (/(BIO|BIOTECH|PHARMA|MRNA|LLY|VRTX|바이오|제약|헬스케어)/.test(combined)) return 'BIOTECH';
-  if (/(QLD|TQQQ|SOXL|NVDA|TSLA|M7|반도체|레버리지)/.test(combined)) return 'HIGH_VOL';
-  if (/(SCHD|배당다우|VIG|JEPI)/.test(combined)) return 'LOW_VOL';
-  if (/(금|GOLD|KRX|SGOV|BIL|채권)/.test(combined)) return 'SAFE_HAVEN';
-  return 'MID_VOL';
-}
+    .hybrid-priority-box {
+      background: var(--bg-card);
+      border: 1px solid var(--border-soft);
+      border-radius: 14px;
+      padding: 18px 16px;
+      line-height: 1.85;
+    }
 
-function getBiotechIssueInfo(asset) {
-  const reason = (asset?.issueReason || asset?.reason || '').trim();
-  const catKey = asset?.issueCategory && BIOTECH_ISSUE_TAGS[asset.issueCategory]
-    ? asset.issueCategory
-    : 'GENERAL';
+    .hybrid-section {
+      margin-bottom: 22px;
+    }
 
-  return {
-    hasReason: Boolean(reason),
-    categoryLabel: BIOTECH_ISSUE_TAGS[catKey],
-    reason: reason || '사유 미입력 — 임상/공시/유증 여부 확인 필요',
-    updatedAt: asset?.issueUpdatedAt || ''
-  };
-}
+    .hybrid-section:last-child {
+      margin-bottom: 0;
+    }
 
-function scoreHybridAsset(asset, targetWeight, currentBucketWeight, volType) {
-  const profile = HYBRID_VOL_PROFILES[volType] || HYBRID_VOL_PROFILES.MID_VOL;
-  const rsi = typeof asset.rsi === 'number' && !Number.isNaN(asset.rsi) ? asset.rsi : 50;
+    .hybrid-section-title {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--accent);
+      margin-bottom: 10px;
+    }
 
-  const safeTarget = Number(targetWeight) > 0 ? Number(targetWeight) : 25;
-  const weightGapRatio = (safeTarget - currentBucketWeight) / safeTarget;
-  const weightScore = weightGapRatio * 50 * profile.wWeight;
+    .hybrid-top-card {
+      background: var(--bg-sub);
+      border: 1px solid var(--border-soft);
+      border-radius: 12px;
+      padding: 14px;
+    }
 
-  const denom = Math.max(5, 50 - profile.rsiLow);
-  const rawRsiRatio = rsi < 50 ? (50 - rsi) / denom : 0;
-  const maxRatio = volType === 'BIOTECH' ? 1.0 : 1.5;
-  const clampedRsiRatio = Math.min(maxRatio, Math.max(0, rawRsiRatio));
-  const rsiScore = clampedRsiRatio * 50 * profile.wRsi;
+    .hybrid-item-card {
+      background: var(--bg-sub);
+      border: 1px solid var(--border-soft);
+      border-radius: 10px;
+      padding: 12px 14px;
+      margin-bottom: 12px;
+    }
 
-  return {
-    volType,
-    profileLabel: profile.label,
-    rsi: Number(rsi.toFixed(1)),
-    weightScore: Number(weightScore.toFixed(2)),
-    rsiScore: Number(rsiScore.toFixed(2)),
-    totalScore: Number((weightScore + rsiScore).toFixed(2)),
-    isOversold: rsi <= profile.rsiLow,
-    isOverbought: rsi >= profile.rsiHigh,
-    isBiotech: volType === 'BIOTECH'
-  };
-}
+    .hybrid-item-card:last-child {
+      margin-bottom: 0;
+    }
 
-function computePortfolioPriority(buckets = [], totalPortfolioValue = 0) {
-  const safeTotal = Number(totalPortfolioValue) > 0 ? Number(totalPortfolioValue) : 1;
-  const defaultTarget = 100 / Math.max(1, buckets.length);
+    .hybrid-line {
+      margin-top: 4px;
+    }
 
-  const evaluatedBuckets = buckets.map((bucket, idx) => {
-    const assets = Array.isArray(bucket.assets) ? bucket.assets : [];
-    const bucketValue = assets.reduce((acc, item) => acc + (Number(item.value) || 0), 0);
-    const currentWeight = (bucketValue / safeTotal) * 100;
-    const targetWeight = Number(bucket.targetWeight) > 0 ? Number(bucket.targetWeight) : defaultTarget;
-    const bucketVolType = inferHybridVolType({ name: '' }, bucket);
-    const bucketProfile = HYBRID_VOL_PROFILES[bucketVolType] || HYBRID_VOL_PROFILES.MID_VOL;
+    .hybrid-line:first-child {
+      margin-top: 0;
+    }
 
-    let weightedRsiScore = 0;
-    let weightedRsi = 0;
+    .hybrid-muted {
+      color: var(--text-muted);
+      font-size: 13px;
+    }
 
-    const rankedAssets = assets
-      .map((asset) => {
-        const val = Number(asset.value) || 0;
-        const shareInBucket = bucketValue > 0 ? val / bucketValue : 1 / Math.max(1, assets.length);
-        const assetVolType = inferHybridVolType(asset, bucket);
-        const scored = scoreHybridAsset(asset, targetWeight, currentWeight, assetVolType);
-        const biotechIssue = assetVolType === 'BIOTECH' ? getBiotechIssueInfo(asset) : null;
+    .hybrid-warn-text {
+      color: var(--warn);
+      font-weight: 600;
+    }
 
-        weightedRsiScore += scored.rsiScore * shareInBucket;
-        weightedRsi += scored.rsi * shareInBucket;
+    .hybrid-alert-text {
+      color: var(--danger);
+      font-weight: 600;
+    }
 
-        const targetAssetShare = 1 / Math.max(1, assets.length);
-        const underweightInBucket = Math.max(0, targetAssetShare - shareInBucket);
-        const internalBuyScore = (scored.rsiScore * 0.6) + (underweightInBucket * 100 * 0.4);
+    .hybrid-ok-text {
+      color: var(--ok);
+      font-weight: 600;
+    }
+
+    .biotech-reason-box {
+      margin-top: 10px;
+      padding: 12px 14px;
+      border-radius: 8px;
+      border-left: 3px solid var(--warn);
+      background: rgba(251, 191, 36, 0.08);
+      line-height: 1.8;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-wrap">
+    <!-- 기존 앱 상단/지수/차트/계좌 영역과 함께 쓰실 때 이 컨테이너에 우선순위 패널이 렌더링됩니다 -->
+    <div id="hybrid-priority-container"></div>
+  </div>
+
+  <script>
+    (function () {
+      const HYBRID_VOL_PROFILES = {
+        HIGH_VOL:   { label: '초고변동', rsiLow: 35, rsiHigh: 75, wRsi: 1.3, wWeight: 1.0 },
+        MID_VOL:    { label: '중변동',   rsiLow: 38, rsiHigh: 70, wRsi: 1.0, wWeight: 1.1 },
+        LOW_VOL:    { label: '저변동',   rsiLow: 42, rsiHigh: 68, wRsi: 0.8, wWeight: 1.3 },
+        SAFE_HAVEN: { label: '안전자산', rsiLow: 45, rsiHigh: 72, wRsi: 0.6, wWeight: 1.4 },
+        BIOTECH:    { label: '바이오',   rsiLow: 30, rsiHigh: 78, wRsi: 0.7, wWeight: 1.2 }
+      };
+
+      const BIOTECH_ISSUE_TAGS = {
+        CLINICAL:   '임상 결과/진행',
+        REGULATORY: 'FDA·식약처 허가/심사',
+        FINANCING:  '유상증자·전환사채·자금조달',
+        DEAL:       '기술이전·파트너십·M&A',
+        GENERAL:    '공시·시장 이슈'
+      };
+
+      function inferHybridVolType(asset, bucket) {
+        if (asset && asset.volType && HYBRID_VOL_PROFILES[asset.volType]) return asset.volType;
+        if (bucket && bucket.volType && HYBRID_VOL_PROFILES[bucket.volType]) return bucket.volType;
+
+        const combined = `${asset?.ticker || ''} ${asset?.symbol || ''} ${asset?.name || ''} ${bucket?.name || ''}`.toUpperCase();
+        if (/(BIO|BIOTECH|PHARMA|THERAPEUTICS|MRNA|LLY|VRTX|XBI|IBB|바이오|제약|헬스케어|신약)/.test(combined)) {
+          return 'BIOTECH';
+        }
+        if (/(QLD|TQQQ|SOXL|NVDA|TSLA|M7|반도체|레버리지)/.test(combined)) {
+          return 'HIGH_VOL';
+        }
+        if (/(SCHD|배당다우|VIG|JEPI)/.test(combined)) {
+          return 'LOW_VOL';
+        }
+        if (/(금|GOLD|KRX|SGOV|BIL|채권)/.test(combined)) {
+          return 'SAFE_HAVEN';
+        }
+        return 'MID_VOL';
+      }
+
+      function getBiotechIssueInfo(asset) {
+        const reason = (asset?.issueReason || asset?.reason || '').trim();
+        const catKey = asset?.issueCategory && BIOTECH_ISSUE_TAGS[asset.issueCategory]
+          ? asset.issueCategory
+          : 'GENERAL';
 
         return {
-          ...asset,
-          value: val,
-          shareInBucket: Number((shareInBucket * 100).toFixed(1)),
-          ...scored,
-          biotechIssue,
-          internalBuyScore: Number(internalBuyScore.toFixed(2))
+          hasReason: Boolean(reason),
+          categoryLabel: BIOTECH_ISSUE_TAGS[catKey],
+          reason: reason || '사유 미입력 — 임상/공시/유증 여부 확인 필요',
+          updatedAt: asset?.issueUpdatedAt || ''
         };
-      })
-      .sort((a, b) => b.internalBuyScore - a.internalBuyScore);
+      }
 
-    const bucketWeightScore = ((targetWeight - currentWeight) / targetWeight) * 50 * bucketProfile.wWeight;
-    const finalBucketScore = Number((bucketWeightScore + weightedRsiScore).toFixed(2));
-    const rebalanceThreshold = Number(bucket.rebalanceThreshold) || (targetWeight + 5);
+      function scoreHybridAsset(asset, targetWeight, currentBucketWeight, volType) {
+        const profile = HYBRID_VOL_PROFILES[volType] || HYBRID_VOL_PROFILES.MID_VOL;
+        const rsi = typeof asset.rsi === 'number' && !Number.isNaN(asset.rsi) ? asset.rsi : 50;
 
-    return {
-      id: bucket.id || `bucket_${idx}`,
-      name: bucket.name || `버킷 ${idx + 1}`,
-      volType: bucketVolType,
-      profileLabel: bucketProfile.label,
-      bucketValue: Math.round(bucketValue),
-      currentWeight: Number(currentWeight.toFixed(1)),
-      targetWeight: Number(targetWeight.toFixed(1)),
-      rebalanceThreshold: Number(rebalanceThreshold.toFixed(1)),
-      bucketRsi: Number(weightedRsi.toFixed(1)),
-      weightScore: Number(bucketWeightScore.toFixed(2)),
-      rsiScore: Number(weightedRsiScore.toFixed(2)),
-      finalBucketScore,
-      rebalanceAlert: currentWeight >= rebalanceThreshold,
-      topPickAsset: rankedAssets[0] || null,
-      rankedAssets
-    };
-  });
+        const safeTarget = Number(targetWeight) > 0 ? Number(targetWeight) : 25;
+        const weightGapRatio = (safeTarget - currentBucketWeight) / safeTarget;
+        const weightScore = weightGapRatio * 50 * profile.wWeight;
 
-  const buyRanking = [...evaluatedBuckets].sort((a, b) => b.finalBucketScore - a.finalBucketScore);
-  const rebalanceAlerts = evaluatedBuckets
-    .filter((b) => b.rebalanceAlert)
-    .sort((a, b) => (b.currentWeight - b.rebalanceThreshold) - (a.currentWeight - a.rebalanceThreshold));
+        const denom = Math.max(5, 50 - profile.rsiLow);
+        const rawRsiRatio = rsi < 50 ? (50 - rsi) / denom : 0;
+        const maxRatio = volType === 'BIOTECH' ? 1.0 : 1.5;
+        const clampedRsiRatio = Math.min(maxRatio, Math.max(0, rawRsiRatio));
+        const rsiScore = clampedRsiRatio * 50 * profile.wRsi;
 
-  const primaryBucket = buyRanking[0] || null;
+        return {
+          volType,
+          profileLabel: profile.label,
+          rsi: Number(rsi.toFixed(1)),
+          weightScore: Number(weightScore.toFixed(2)),
+          rsiScore: Number(rsiScore.toFixed(2)),
+          totalScore: Number((weightScore + rsiScore).toFixed(2)),
+          isOversold: rsi <= profile.rsiLow,
+          isOverbought: rsi >= profile.rsiHigh,
+          isBiotech: volType === 'BIOTECH'
+        };
+      }
 
-  return {
-    primaryBucket,
-    primarySubPicks: primaryBucket ? primaryBucket.rankedAssets.slice(0, 2) : [],
-    buyRanking,
-    rebalanceAlerts
-  };
-}
+      function computePortfolioPriority(buckets = [], totalPortfolioValue = 0) {
+        const safeTotal = Number(totalPortfolioValue) > 0 ? Number(totalPortfolioValue) : 1;
+        const defaultTarget = 100 / Math.max(1, buckets.length);
 
-function renderBiotechReasonHtml(asset) {
-  if (!asset || !asset.isBiotech || !asset.biotechIssue) return '';
-  const info = asset.biotechIssue;
-  const timeHtml = info.updatedAt ? `<div style="margin-top:4px;">반영 시각: ${info.updatedAt}</div>` : '';
+        const evaluatedBuckets = buckets.map((bucket, idx) => {
+          const assets = Array.isArray(bucket.assets) ? bucket.assets : [];
+          const bucketValue = assets.reduce((acc, item) => acc + (Number(item.value) || 0), 0);
+          const currentWeight = (bucketValue / safeTotal) * 100;
+          const targetWeight = Number(bucket.targetWeight) > 0 ? Number(bucket.targetWeight) : defaultTarget;
+          const bucketVolType = inferHybridVolType({ name: '' }, bucket);
+          const bucketProfile = HYBRID_VOL_PROFILES[bucketVolType] || HYBRID_VOL_PROFILES.MID_VOL;
 
-  return `
-    <div style="margin-top:8px; padding:10px 12px; border-left:3px solid currentColor; line-height:1.75;">
-      <div><strong>[바이오 이슈 사유]</strong></div>
-      <div style="margin-top:4px;">구분: ${info.categoryLabel}</div>
-      <div style="margin-top:4px;">내용: ${info.reason}</div>
-      ${timeHtml}
-    </div>
-  `;
-}
+          let weightedRsiScore = 0;
+          let weightedRsi = 0;
 
-function renderPriorityPanelHtml(result) {
-  if (!result || !result.primaryBucket) {
-    return '<div class="hybrid-priority-box" style="line-height:1.8; padding:12px;">표시할 버킷 데이터가 없습니다.</div>';
-  }
+          const rankedAssets = assets
+            .map((asset) => {
+              const val = Number(asset.value) || 0;
+              const shareInBucket = bucketValue > 0 ? val / bucketValue : 1 / Math.max(1, assets.length);
+              const assetVolType = inferHybridVolType(asset, bucket);
+              const scored = scoreHybridAsset(asset, targetWeight, currentWeight, assetVolType);
+              const biotechIssue = assetVolType === 'BIOTECH' ? getBiotechIssueInfo(asset) : null;
 
-  const topBucket = result.primaryBucket;
-  const topLowRsi = HYBRID_VOL_PROFILES[topBucket.volType]?.rsiLow ?? 38;
-  const topBioNotice = topBucket.volType === 'BIOTECH'
-    ? '<div style="margin-top:8px;">※ 바이오 버킷 안내: 이벤트 갭 변동성이 크므로 RSI 수치와 함께 이슈 사유를 먼저 확인하세요.</div>'
-    : '';
+              weightedRsiScore += scored.rsiScore * shareInBucket;
+              weightedRsi += scored.rsi * shareInBucket;
 
-  const subPicksHtml = result.primarySubPicks
-    .map((asset, i) => {
-      const rankText = i === 0 ? '1순위 종목' : '2순위 종목';
-      const tickerText = asset.ticker ? ` (${asset.ticker})` : '';
-      const lowRsi = HYBRID_VOL_PROFILES[asset.volType]?.rsiLow ?? 38;
-      return `
-        <div style="margin-bottom:14px; padding-bottom:10px; border-bottom:1px dashed rgba(128,128,128,0.25);">
-          <div><strong>${rankText}: ${asset.name || '종목'}${tickerText}</strong> [${asset.profileLabel}]</div>
-          <div style="margin-top:4px;">RSI ${asset.rsi} (기준 ${lowRsi} 이하) · 버킷 내 비중 ${asset.shareInBucket}%</div>
-          ${renderBiotechReasonHtml(asset)}
-        </div>
-      `;
-    })
-    .join('');
+              const targetAssetShare = 1 / Math.max(1, assets.length);
+              const underweightInBucket = Math.max(0, targetAssetShare - shareInBucket);
+              const internalBuyScore = (scored.rsiScore * 0.6) + (underweightInBucket * 100 * 0.4);
 
-  const rankingRowsHtml = result.buyRanking
-    .map((b, idx) => {
-      const pickLine = b.topPickAsset
-        ? `<div style="margin-top:4px;">└ 버킷 내 추천: ${b.topPickAsset.name} (RSI ${b.topPickAsset.rsi})</div>`
-        : '';
-      const alertLine = b.rebalanceAlert
-        ? `<div style="margin-top:4px;">└ ⚠️ 리밸런싱 경고: 현재 ${b.currentWeight}% (기준 ${b.rebalanceThreshold}% 초과)</div>`
-        : '';
-      const topPickBio = b.topPickAsset && b.topPickAsset.isBiotech
-        ? renderBiotechReasonHtml(b.topPickAsset)
-        : '';
+              return {
+                ...asset,
+                value: val,
+                shareInBucket: Number((shareInBucket * 100).toFixed(1)),
+                ...scored,
+                biotechIssue,
+                internalBuyScore: Number(internalBuyScore.toFixed(2))
+              };
+            })
+            .sort((a, b) => b.internalBuyScore - a.internalBuyScore);
 
-      return `
-        <div style="margin-bottom:14px; padding-bottom:10px; border-bottom:1px solid rgba(128,128,128,0.2);">
-          <div><strong>${idx + 1}위. ${b.name}</strong> [${b.profileLabel}] — <strong>${b.finalBucketScore}점</strong></div>
-          <div style="margin-top:4px;">비중 ${b.currentWeight}% (목표 ${b.targetWeight}%) · 가중 RSI ${b.bucketRsi}</div>
-          ${pickLine}
-          ${alertLine}
-          ${topPickBio}
-        </div>
-      `;
-    })
-    .join('');
+          const bucketWeightScore = ((targetWeight - currentWeight) / targetWeight) * 50 * bucketProfile.wWeight;
+          const finalBucketScore = Number((bucketWeightScore + weightedRsiScore).toFixed(2));
+          const rebalanceThreshold = Number(bucket.rebalanceThreshold) || (targetWeight + 5);
 
-  const alertsHtml = result.rebalanceAlerts.length
-    ? result.rebalanceAlerts
-        .map((b) => `
-          <div style="margin-bottom:10px;">
-            <div><strong>${b.name}</strong>: 현재 ${b.currentWeight}% (목표 ${b.targetWeight}% / 경고 ${b.rebalanceThreshold}% 초과)</div>
+          return {
+            id: bucket.id || `bucket_${idx}`,
+            name: bucket.name || `버킷 ${idx + 1}`,
+            volType: bucketVolType,
+            profileLabel: bucketProfile.label,
+            bucketValue: Math.round(bucketValue),
+            currentWeight: Number(currentWeight.toFixed(1)),
+            targetWeight: Number(targetWeight.toFixed(1)),
+            rebalanceThreshold: Number(rebalanceThreshold.toFixed(1)),
+            bucketRsi: Number(weightedRsi.toFixed(1)),
+            weightScore: Number(bucketWeightScore.toFixed(2)),
+            rsiScore: Number(weightedRsiScore.toFixed(2)),
+            finalBucketScore,
+            rebalanceAlert: currentWeight >= rebalanceThreshold,
+            topPickAsset: rankedAssets[0] || null,
+            rankedAssets
+          };
+        });
+
+        const buyRanking = [...evaluatedBuckets].sort((a, b) => b.finalBucketScore - a.finalBucketScore);
+        const rebalanceAlerts = evaluatedBuckets
+          .filter((b) => b.rebalanceAlert)
+          .sort((a, b) => (b.currentWeight - b.rebalanceThreshold) - (a.currentWeight - a.rebalanceThreshold));
+
+        const primaryBucket = buyRanking[0] || null;
+
+        return {
+          primaryBucket,
+          primarySubPicks: primaryBucket ? primaryBucket.rankedAssets.slice(0, 2) : [],
+          buyRanking,
+          rebalanceAlerts
+        };
+      }
+
+      function renderBiotechReasonHtml(asset) {
+        if (!asset || !asset.isBiotech || !asset.biotechIssue) return '';
+        const info = asset.biotechIssue;
+        const timeLine = info.updatedAt
+          ? `<div class="hybrid-line hybrid-muted">반영 시각: ${info.updatedAt}</div>`
+          : '';
+
+        return `
+          <div class="biotech-reason-box">
+            <div class="hybrid-line hybrid-warn-text">[바이오 이슈 사유]</div>
+            <div class="hybrid-line">구분: ${info.categoryLabel}</div>
+            <div class="hybrid-line">내용: ${info.reason}</div>
+            ${timeLine}
           </div>
-        `)
-        .join('')
-    : '<div>현재 리밸런싱 경고 대상 버킷 없음</div>';
+        `;
+      }
 
-  return `
-    <div class="hybrid-priority-box" style="line-height:1.8; padding:12px;">
-      <div style="margin-bottom:18px;">
-        <div><strong>★ 최우선 매수 버킷: ${topBucket.name}</strong></div>
-        <div style="margin-top:4px;">[${topBucket.profileLabel}] 점수 ${topBucket.finalBucketScore}점 · 비중 ${topBucket.currentWeight}% / 목표 ${topBucket.targetWeight}% · 기준 RSI ${topLowRsi}</div>
-        ${topBioNotice}
-      </div>
+      function renderPriorityPanelHtml(result) {
+        if (!result || !result.primaryBucket) {
+          return `
+            <div class="hybrid-priority-box">
+              <div class="hybrid-line">표시할 버킷 데이터가 없습니다.</div>
+            </div>
+          `;
+        }
 
-      <div style="margin-bottom:18px;">
-        <div style="margin-bottom:8px;"><strong>[버킷 내 세부 매수 추천]</strong></div>
-        ${subPicksHtml}
-      </div>
+        const topBucket = result.primaryBucket;
+        const topLowRsi = HYBRID_VOL_PROFILES[topBucket.volType]?.rsiLow ?? 38;
+        const topBioNotice = topBucket.volType === 'BIOTECH'
+          ? `<div class="hybrid-line hybrid-warn-text">※ 바이오 버킷 안내: 이벤트 갭 변동성이 크므로 RSI 수치와 함께 이슈 사유를 먼저 확인하세요.</div>`
+          : '';
 
-      <div style="margin-bottom:18px;">
-        <div style="margin-bottom:8px;"><strong>[전체 버킷 매수 순위]</strong></div>
-        ${rankingRowsHtml}
-      </div>
+        const subPicksHtml = result.primarySubPicks
+          .map((asset, i) => {
+            const rankText = i === 0 ? '1순위 매수 종목' : '2순위 매수 종목';
+            const tickerText = asset.ticker ? ` (${asset.ticker})` : '';
+            const lowRsi = HYBRID_VOL_PROFILES[asset.volType]?.rsiLow ?? 38;
+            return `
+              <div class="hybrid-item-card">
+                <div class="hybrid-line"><strong>${rankText}: ${asset.name || '종목'}${tickerText}</strong> [${asset.profileLabel}]</div>
+                <div class="hybrid-line">RSI ${asset.rsi} (기준 ${lowRsi} 이하) · 버킷 내 비중 ${asset.shareInBucket}%</div>
+                ${renderBiotechReasonHtml(asset)}
+              </div>
+            `;
+          })
+          .join('');
 
-      <div>
-        <div style="margin-bottom:8px;"><strong>[30% 초과 리밸런싱 알림]</strong></div>
-        ${alertsHtml}
-      </div>
-    </div>
-  `;
-}
+        const rankingRowsHtml = result.buyRanking
+          .map((b, idx) => {
+            const pickLine = b.topPickAsset
+              ? `<div class="hybrid-line">└ 버킷 내 추천: ${b.topPickAsset.name} (RSI ${b.topPickAsset.rsi})</div>`
+              : '';
+            const alertLine = b.rebalanceAlert
+              ? `<div class="hybrid-line hybrid-alert-text">└ ⚠️ 리밸런싱 경고: 현재 ${b.currentWeight}% (기준 ${b.rebalanceThreshold}% 초과)</div>`
+              : '';
+            const topPickBio = b.topPickAsset && b.topPickAsset.isBiotech
+              ? renderBiotechReasonHtml(b.topPickAsset)
+              : '';
+
+            return `
+              <div class="hybrid-item-card">
+                <div class="hybrid-line"><strong>${idx + 1}위. ${b.name}</strong> [${b.profileLabel}] — <span class="hybrid-ok-text">${b.finalBucketScore}점</span></div>
+                <div class="hybrid-line">비중 ${b.currentWeight}% (목표 ${b.targetWeight}%) · 가중 RSI ${b.bucketRsi}</div>
+                ${pickLine}
+                ${alertLine}
+                ${topPickBio}
+              </div>
+            `;
+          })
+          .join('');
+
+        const alertsHtml = result.rebalanceAlerts.length
+          ? result.rebalanceAlerts
+              .map((b) => `
+                <div class="hybrid-item-card">
+                  <div class="hybrid-line hybrid-alert-text"><strong>${b.name}</strong>: 현재 ${b.currentWeight}% (목표 ${b.targetWeight}% / 경고 ${b.rebalanceThreshold}% 초과)</div>
+                </div>
+              `)
+              .join('')
+          : `
+            <div class="hybrid-item-card">
+              <div class="hybrid-line hybrid-muted">현재 리밸런싱 경고 대상 버킷 없음</div>
+            </div>
+          `;
+
+        return `
+          <div class="hybrid-priority-box">
+            <div class="hybrid-section">
+              <div class="hybrid-section-title">★ 최우선 매수 버킷</div>
+              <div class="hybrid-top-card">
+                <div class="hybrid-line"><strong>${topBucket.name}</strong> [${topBucket.profileLabel}]</div>
+                <div class="hybrid-line">우선순위 점수: <strong>${topBucket.finalBucketScore}점</strong></div>
+                <div class="hybrid-line">현재 비중 ${topBucket.currentWeight}% / 목표 비중 ${topBucket.targetWeight}% · 기준 RSI ${topLowRsi}</div>
+                ${topBioNotice}
+              </div>
+            </div>
+
+            <div class="hybrid-section">
+              <div class="hybrid-section-title">[버킷 내 세부 매수 추천]</div>
+              ${subPicksHtml}
+            </div>
+
+            <div class="hybrid-section">
+              <div class="hybrid-section-title">[전체 버킷 매수 순위]</div>
+              ${rankingRowsHtml}
+            </div>
+
+            <div class="hybrid-section">
+              <div class="hybrid-section-title">[30% 초과 리밸런싱 알림]</div>
+              ${alertsHtml}
+            </div>
+          </div>
+        `;
+      }
+
+      function renderHybridPrioritySection(buckets, totalPortfolioValue, containerId = 'hybrid-priority-container') {
+        const container = document.getElementById(containerId);
+        if (!container) return;
+        const result = computePortfolioPriority(buckets, totalPortfolioValue);
+        container.innerHTML = renderPriorityPanelHtml(result);
+      }
+
+      window.HybridPortfolioEngine = {
+        VOL_PROFILES: HYBRID_VOL_PROFILES,
+        BIOTECH_ISSUE_TAGS,
+        inferVolType: inferHybridVolType,
+        scoreAsset: scoreHybridAsset,
+        computePriority: computePortfolioPriority,
+        renderHtml: renderPriorityPanelHtml,
+        renderSection: renderHybridPrioritySection
+      };
+    })();
+  </script>
+</body>
+</html>
