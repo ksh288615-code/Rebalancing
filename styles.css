@@ -160,7 +160,49 @@ body {
 .p-name { font-size: 0.86rem; font-weight: 800; margin-left: 5px; color: var(--text); }
 .p-score { font-size: 0.72rem; font-weight: 700; color: var(--subtext); white-space: nowrap; }
 
-.p-compact-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 0.74rem; color: var(--subtext); }
+.p-compact-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 0.74rem;
+  color: var(--subtext);
+}
+.p-bio-badge-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+.p-bio-badge {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.65rem;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 4px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  line-height: 1.3;
+}
+.p-bio-badge.is-caution {
+  color: var(--negative);
+  background: var(--negative-soft);
+  border: 1px solid #fecaca;
+}
+.p-bio-badge.is-positive {
+  color: var(--positive);
+  background: var(--positive-soft);
+  border: 1px solid #a7f3d0;
+}
+.p-bio-badge.is-check {
+  color: var(--warning);
+  background: var(--warning-soft);
+  border: 1px solid #fde68a;
+}
+
 .p-alloc-pill { font-weight: 800; color: var(--positive); background: var(--positive-soft); padding: 2px 7px; border-radius: 6px; white-space: nowrap; font-size: 0.72rem; }
 .p-hold-pill { font-weight: 700; color: var(--subtext); background: var(--surface); padding: 2px 7px; border-radius: 6px; white-space: nowrap; font-size: 0.71rem; }
 
@@ -177,7 +219,38 @@ body {
 .sell-amount-strong { font-size: 0.78rem; font-weight: 900; color: var(--negative); }
 .sell-target-line { width: 100%; font-size: 0.7rem; font-weight: 800; color: var(--negative); margin-top: 2px; }
 
-.bio-caution-line { font-size: 0.69rem; font-weight: 700; color: var(--warning); background: var(--warning-soft); border: 1px solid #fde68a; border-radius: 7px; padding: 4px 8px; margin-top: 5px; line-height: 1.35; }
+.bio-caution-line {
+  font-size: 0.69rem;
+  font-weight: 700;
+  color: var(--warning);
+  background: var(--warning-soft);
+  border: 1px solid #fde68a;
+  border-radius: 7px;
+  padding: 4px 8px;
+  margin-top: 5px;
+  white-space: normal;
+  word-break: keep-all;
+  overflow: visible;
+  text-overflow: clip;
+  max-height: none;
+  line-height: 1.45;
+}
+.bio-positive-line {
+  font-size: 0.69rem;
+  font-weight: 700;
+  color: var(--positive);
+  background: var(--positive-soft);
+  border: 1px solid #a7f3d0;
+  border-radius: 7px;
+  padding: 4px 8px;
+  margin-top: 5px;
+  white-space: normal;
+  word-break: keep-all;
+  overflow: visible;
+  text-overflow: clip;
+  max-height: none;
+  line-height: 1.45;
+}
 .bio-filter-row { display: flex; gap: 5px; margin-bottom: 10px; overflow-x: auto; padding-bottom: 2px; }
 .bio-item-card { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; background: var(--card); }
 .bio-item-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 4px; flex-wrap: wrap; }
