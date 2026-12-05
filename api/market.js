@@ -645,19 +645,73 @@ async function fetchUsFearGreed() {
 
 function classifyBiotechIssue(title, summary) {
   const text = (String(title || '') + ' ' + String(summary || '')).toLowerCase();
+  const hasPositive = /수주|계약|성공|허가|승인|기각|완화|호재|성장|확대|흑자|돌파|win|wins|approved|approval|deal|partnership|boost/.test(text);
+  const hasWarning = /유상증자|신주|희석|오버행|조정|하락|파업|갈등|보류|실패|기각|소송|분쟁|리스크|주의|offering|dilution|hold|lawsuit|drop|fall/.test(text);
+
+  const signal = hasPositive && hasWarning
+    ? '호재+주의'
+    : hasPositive
+    ? '호재'
+    : hasWarning
+    ? '주의'
+    : '중립';
+
+  const tone = hasPositive && hasWarning
+    ? 'mixed'
+    : hasPositive
+    ? 'positive'
+    : hasWarning
+    ? 'caution'
+    : 'neutral';
+
   if (/임상|phase|톱라인|topline|투약|환자|코호트|trial|cohort|효능|독성|보류|hold/.test(text)) {
-    return { category: '임상', reason: '임상 단계·투약 진행 및 데이터·보류 변수 이슈' };
+    return {
+      category: '임상',
+      signal,
+      tone,
+      positivePoint: '임상 단계 진전 및 데이터·마일스톤 기대 요인',
+      warningPoint: '임상 지연·독성/유효성 변수 및 변동성 주의',
+      reason: '호재(임상/데이터 기대)와 주의(일정·변동성 변수) 동반 점검'
+    };
   }
-  if (/fda|식약처|허가|승인|신약|nda|bla|pdufa|심사|규제|approval|regulatory/.test(text)) {
-    return { category: '허가/규제', reason: '규제기관 승인·심사 일정 및 허가 요건 변동 이슈' };
+  if (/fda|식약처|허가|승인|신약|nda|bla|pdufa|심사|규제|특허|approval|regulatory|patent/.test(text)) {
+    return {
+      category: '허가/규제',
+      signal,
+      tone,
+      positivePoint: '규제 심사 진전 및 특허 불확실성 완화 모멘텀',
+      warningPoint: '심사 일정 변동·경쟁 구도 및 수급 등락 주의',
+      reason: '호재(규제·특허 완화 기대)와 주의(일정·변동성 변수) 동반 점검'
+    };
   }
-  if (/기술이전|라이선스|계약|협약|파트너|공급|판권|deal|license|partnership|royalty|milestone/.test(text)) {
-    return { category: '계약/딜', reason: '라이선스·기술이전·상업화 파트너십 조건 이슈' };
+  if (/기술이전|라이선스|계약|수주|협약|파트너|공급|판권|위탁생산|cmo|deal|license|partnership|royalty|milestone/.test(text)) {
+    return {
+      category: '계약/딜',
+      signal,
+      tone,
+      positivePoint: '위탁생산(CMO) 수주·파트너십 확대 및 매출 연결 기대',
+      warningPoint: '최종 물량·일정 확정 변수 및 신주/단기 조정 물량 주의',
+      reason: '호재(수주·계약 확대)와 주의(물량 확정·단기 조정/오버행) 동반 점검'
+    };
   }
   if (/유상증자|cb|bw|공모|투자|지분|상장|자금|조달|offering|financing|raise|ipo/.test(text)) {
-    return { category: '자금조달', reason: 'R&D 재원 확보·지분 희석 및 상장/자금 흐름 이슈' };
+    return {
+      category: '자금조달',
+      signal,
+      tone,
+      positivePoint: '설비 투자·인수 등 중장기 성장 재원 확보 요인',
+      warningPoint: '유상증자·신주 물량에 따른 희석·단기 수급 부담 주의',
+      reason: '호재(성장 재원 확보)와 주의(신주 물량·단기 수급 부담) 동반 점검'
+    };
   }
-  return { category: '일반', reason: '바이오 섹터 R&D·수급 및 시장 동향 이슈' };
+  return {
+    category: '일반',
+    signal,
+    tone,
+    positivePoint: '바이오 섹터 수급 유입 및 사업 확장 기대',
+    warningPoint: '단기 주가 변동성 및 수급 수축 가능성 주의',
+    reason: '호재(사업·수급 기대)와 주의(단기 변동성) 동반 점검'
+  };
 }
 
 function decodeXmlEntities(str) {
@@ -695,6 +749,10 @@ async function fetchRssBiotechFeed(feedUrl, regionLabel, maxItems) {
           id: regionLabel + '_' + idx + '_' + title.slice(0, 12),
           region: regionLabel,
           category: meta.category,
+          signal: meta.signal,
+          tone: meta.tone,
+          positivePoint: meta.positivePoint,
+          warningPoint: meta.warningPoint,
           reason: meta.reason,
           title: title || '바이오 주요 소식',
           link,
@@ -764,18 +822,26 @@ async function fetchBiotechNews(bioNamesList) {
     {
       id: 'fallback_kr_1',
       region: '국내',
-      category: '허가/규제',
-      reason: '국내외 허가 모멘텀 및 임상·상업화 일정 주목',
-      title: '국내 주요 신약 파이프라인 임상 및 허가 모멘텀 점검',
+      category: '계약/딜',
+      signal: '호재+주의',
+      tone: 'mixed',
+      positivePoint: '위탁생산(CMO) 수주·신약 파이프라인 모멘텀',
+      warningPoint: '유상증자 후 물량 출회 및 단기 주가 변동성 주의',
+      reason: '호재(수주·파이프라인 기대)와 주의(신주 물량·단기 변동성) 동반 점검',
+      title: '국내 바이오 수주·임상 모멘텀 및 단기 수급 변동성 점검',
       link: '',
       publishedAt: ''
     },
     {
       id: 'fallback_us_1',
       region: '해외',
-      category: '임상',
-      reason: '글로벌 학회·임상 데이터 및 FDA 심사 변수 주시',
-      title: '글로벌 바이오 주요 임상 readout 및 FDA 규제 동향',
+      category: '허가/규제',
+      signal: '호재+주의',
+      tone: 'mixed',
+      positivePoint: '글로벌 임상 진전 및 특허·규제 불확실성 완화 기대',
+      warningPoint: '최종 승인/상업화 일정 변수 및 섹터 변동성 주의',
+      reason: '호재(임상·특허 완화 기대)와 주의(일정·변동성 변수) 동반 점검',
+      title: '글로벌 바이오 임상·특허 이슈 및 규제 심사 동향',
       link: '',
       publishedAt: ''
     }
