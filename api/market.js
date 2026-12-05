@@ -8,7 +8,9 @@ const INDEX_SYMBOL_MAP = {
   BTC: 'BTC-USD',
   ETH: 'ETH-USD',
   GOLD: 'GLD',
-  FX: 'USDKRW=X'
+  FX: 'USDKRW=X',
+  JPY100: 'JPYKRW=X',
+  USDJPY: 'USDJPY=X'
 };
 
 function calcWilderRsiSeries(closes, period) {
@@ -335,7 +337,7 @@ export default async function handler(req, res) {
     : [];
 
   const allSymbols = Array.from(
-    new Set(['FX', 'GOLD', 'SP500', 'NASDAQ', 'NQ', 'SOX', 'KOSPI', 'KOSPI_NIGHT', 'BTC', 'ETH', ...requestedTickers, ...requestedExtras])
+    new Set(['FX', 'JPY100', 'GOLD', 'SP500', 'NASDAQ', 'NQ', 'SOX', 'KOSPI', 'KOSPI_NIGHT', 'BTC', 'ETH', ...requestedTickers, ...requestedExtras])
   );
 
   const prices = {};
@@ -373,6 +375,22 @@ export default async function handler(req, res) {
       ? Number(regularPrices.FX.toFixed(2))
       : 1327.73;
 
+  const rawJpy100 =
+    typeof regularPrices.JPY100 === 'number' && regularPrices.JPY100 > 0
+      ? regularPrices.JPY100
+      : charts.JPY100 && charts.JPY100.length
+      ? charts.JPY100[charts.JPY100.length - 1].c
+      : null;
+
+  const jpy100Krw =
+    typeof rawJpy100 === 'number' && rawJpy100 > 0
+      ? Number(((rawJpy100 < 50 ? rawJpy100 * 100 : rawJpy100)).toFixed(2))
+      : null;
+
+  if (jpy100Krw) {
+    prices.JPY100 = jpy100Krw;
+  }
+
   const gldUsd =
     typeof prices.GOLD === 'number' && prices.GOLD > 0
       ? prices.GOLD
@@ -399,6 +417,7 @@ export default async function handler(req, res) {
   return res.status(200).json({
     ok: true,
     fxRate,
+    jpy100Krw,
     goldKrw1g,
     fearGreed,
     cryptoFearGreed,
