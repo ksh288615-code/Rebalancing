@@ -13,6 +13,20 @@ const INDEX_SYMBOL_MAP = {
   USDJPY: 'USDJPY=X'
 };
 
+const KNOWN_DIVIDEND_PROFILES = {
+  SCHD: { divYield: 3.5, divFreq: 'quarterly' },
+  GPIQ: { divYield: 9.5, divFreq: 'monthly' },
+  JEPI: { divYield: 7.2, divFreq: 'monthly' },
+  JEPQ: { divYield: 9.0, divFreq: 'monthly' },
+  VIG:  { divYield: 1.7, divFreq: 'quarterly' },
+  VOO:  { divYield: 1.3, divFreq: 'quarterly' },
+  QQQ:  { divYield: 0.6, divFreq: 'quarterly' },
+  QQQM: { divYield: 0.6, divFreq: 'quarterly' },
+  QLD:  { divYield: 0.2, divFreq: 'annual' },
+  SGOV: { divYield: 4.8, divFreq: 'monthly' },
+  BIL:  { divYield: 4.7, divFreq: 'monthly' }
+};
+
 function calcWilderRsiSeries(closes, period) {
   const p = period || 14;
   const out = new Array(closes.length).fill(null);
@@ -385,10 +399,14 @@ export default async function handler(req, res) {
   const prePostPrices = {};
   const priceSources = {};
   const charts = {};
+  const dividends = {};
 
   await Promise.all(
     allSymbols.map(async (sym) => {
       try {
+        if (KNOWN_DIVIDEND_PROFILES[sym]) {
+          dividends[sym] = KNOWN_DIVIDEND_PROFILES[sym];
+        }
         const fetched = await resolveSymbolWithFallback(sym);
         if (!fetched) return;
         if (Array.isArray(fetched.bars) && fetched.bars.length) {
@@ -465,6 +483,7 @@ export default async function handler(req, res) {
     regularPrices,
     prePostPrices,
     priceSources,
+    dividends,
     charts,
     biotechNews
   });
