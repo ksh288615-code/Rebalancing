@@ -560,6 +560,27 @@ document.addEventListener('DOMContentLoaded', function() {
     if (!isNaN(v) && v > 0) { state.sellReturnThreshold = v; saveState(); renderAll(); }
   });
 
+  var manualModal = document.getElementById('manualModal');
+  var btnOpenManual = document.getElementById('btnOpenManual');
+  var btnCloseManual = document.getElementById('btnCloseManual');
+  if (btnOpenManual && manualModal) {
+    btnOpenManual.addEventListener('click', function() {
+      manualModal.classList.add('is-open');
+    });
+  }
+  if (btnCloseManual && manualModal) {
+    btnCloseManual.addEventListener('click', function() {
+      manualModal.classList.remove('is-open');
+    });
+  }
+  if (manualModal) {
+    manualModal.addEventListener('click', function(e) {
+      if (e.target === manualModal) {
+        manualModal.classList.remove('is-open');
+      }
+    });
+  }
+
   var prioListEl = document.getElementById('priorityList');
   if (prioListEl) {
     prioListEl.addEventListener('click', function(e) {
