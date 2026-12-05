@@ -8,6 +8,9 @@ function evaluateBuyActionSignal(p) {
   if (p.sellRecommend) {
     return { level: 'SELL', badge: '매도·비중조절', reason: '비중 초과 또는 목표 수익률 도달 — 부분 정리 검토 구간' };
   }
+  if (p.bioAdverse) {
+    return { level: 'HOLD', badge: '이슈 주의·보류', reason: '관련 바이오 임상·허가·자금조달 변수 감지 — 신규 매수 보류' };
+  }
   if (!p.eligible) {
     return { level: 'HOLD', badge: '매수 보류', reason: '현재 비중이 목표 비중을 초과해 신규 매수 보류' };
   }
@@ -272,7 +275,7 @@ function renderAll() {
     var sig = evaluateBuyActionSignal(p);
     var itemClass = p.sellRecommend ? 'trim-alert' : (!p.eligible ? 'hold-pick' : (rankNum === 1 ? 'top-pick' : ''));
     var tagClass = p.sellRecommend ? 'tag-trim' : (rankNum === 1 && p.eligible ? 'tag-top' : '');
-    var tagText = p.sellRecommend ? '매도 추천' : (!p.eligible ? '매수 보류' : rankNum + '순위 · ' + sig.badge);
+    var tagText = p.sellRecommend ? '매도 추천' : (!p.eligible ? (p.bioAdverse ? '이슈 주의·보류' : '매수 보류') : rankNum + '순위 · ' + sig.badge);
     var bSign = p.retPct > 0 ? '+' : '';
 
     var topBuy = p.buyCandidates && p.buyCandidates[0];
@@ -283,9 +286,11 @@ function renderAll() {
 
     var recMain = p.sellRecommend
       ? '부분 매도 검토 (매수·매도 탭에서 기록)'
-      : (!p.eligible
-          ? '목표 ' + p.targetPct.toFixed(1) + '% 초과 (' + p.pct.toFixed(1) + '%) — 매수 보류'
-          : (p.extremeOversold ? '역발상 매수 대상 · 권장 배분액 ' + formatKRW(p.allocKRW) : '권장 배분액 ' + formatKRW(p.allocKRW) + ' · ' + p.mainTicker));
+      : (p.bioAdverse
+          ? '바이오 관련 임상·허가·자금조달 이슈 감지 — 신규 매수 보류'
+          : (!p.eligible
+              ? '목표 ' + p.targetPct.toFixed(1) + '% 초과 (' + p.pct.toFixed(1) + '%) — 매수 보류'
+              : (p.extremeOversold ? '역발상 매수 대상 · 권장 배분액 ' + formatKRW(p.allocKRW) : '권장 배분액 ' + formatKRW(p.allocKRW) + ' · ' + p.mainTicker)));
     var sigReasonHtml = (!p.sellRecommend && sig.reason)
       ? '<div class="p-qty-hint">시그널 근거: ' + sig.reason + '</div>'
       : '';
