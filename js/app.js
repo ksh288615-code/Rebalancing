@@ -473,16 +473,98 @@ function renderAll() {
   }
 
   updateSellPreview();
-  renderAssetHistoryChart(totalPrincipalKRW);
-  renderProjectionChart(latestPortfolioSnapshot);
-  renderCharts();
+  if (typeof renderAssetHistoryChart === 'function') renderAssetHistoryChart(totalPrincipalKRW);
+  if (typeof renderProjectionChart === 'function') renderProjectionChart(latestPortfolioSnapshot);
+  if (typeof renderCharts === 'function') renderCharts();
+}
+
+async function syncMarketData(manualNotify) {
+  var btn = document.getElementById('btnSyncMarket');
+  var statusEl = document.getElementById('syncStatus');
+  if (btn) btn.disabled = true;
+  if (statusEl) statusEl.textContent = '시세·환율·장외가 동기화 중...';
+
+  try {
+    var holdingTickers = (state.holdings || []).map(function(h) {
+      return String(h.symbol || h.id || '').trim().toUpperCase();
+    }).filter(Boolean);
+    var customTickers = Array.isArray(state.customChartSymbols) ? state.customChartSymbols : [];
+    var tickersQuery = Array.from(new Set(holdingTickers.concat(customTickers))).join(',');
+    var bioQuery = getUserBioSearchQueryParam();
+    var url = '/api/market?tickers=' + encodeURIComponent(tickersQuery) + '&extended=1' + bioQuery + '&t=' + Date.now();
+
+    var res = await fetch(url, { cache: 'no-store' });
+    if (!res || !res.ok) throw new Error('HTTP ' + (res ? res.status : 'error'));
+    var data = await res.json();
+
+    if (data && typeof data.fxRate === 'number' && data.fxRate > 0) {
+      state.fxRate = data.fxRate;
+    }
+    if (data && typeof data.jpy100Krw === 'number' && data.jpy100Krw > 0) {
+      if (typeof latestJpy100Krw !== 'undefined') latestJpy100Krw = data.jpy100Krw;
+      if (typeof renderTopJpy100Display === 'function') renderTopJpy100Display(data.jpy100Krw);
+    }
+    if (data && typeof data.goldKrw1g === 'number' && data.goldKrw1g > 0) {
+      state.goldKrw1g = data.goldKrw1g;
+      state.goldSource = 'GLD환산(1g)';
+    }
+    if (data && typeof data.fearGreed === 'number') state.fearGreed = data.fearGreed;
+    if (data && typeof data.cryptoFearGreed === 'number') state.cryptoFearGreed = data.cryptoFearGreed;
+    if (data && data.regularPrices) state.regularPrices = Object.assign({}, state.regularPrices || {}, data.regularPrices);
+    if (data && data.prePostPrices) state.extPrices = Object.assign({}, state.extPrices || {}, data.prePostPrices);
+    if (data && data.priceSources) state.priceSources = Object.assign({}, state.priceSources || {}, data.priceSources);
+    if (data && data.charts) state.charts = Object.assign({}, state.charts || {}, data.charts);
+    if (data && Array.isArray(data.biotechNews)) state.biotechNews = data.biotechNews;
+
+    var priceMap = (data && data.prices) || {};
+    var divMap = (data && data.dividends) || {};
+
+    (state.holdings || []).forEach(function(h) {
+      var sym = String(h.symbol || h.id || '').toUpperCase().trim();
+      var baseSym = sym.replace(/\.(KS|KQ)$/i, '');
+      if (isPhysicalGoldSymbol(sym)) {
+        var gP = getLiveGoldKrw1g();
+        if (gP > 0) h.price = gP;
+      } else {
+        var nextP = priceMap[sym] || priceMap[baseSym];
+        if (typeof nextP === 'number' && !isNaN(nextP) && nextP > 0) {
+          h.price = nextP;
+        }
+      }
+
+      if (!h.divManual) {
+        var dInfo = divMap[sym] || divMap[baseSym];
+        if (dInfo) {
+          if (typeof dInfo.divYield === 'number' && !isNaN(dInfo.divYield) && dInfo.divYield >= 0) {
+            h.divYield = dInfo.divYield;
+          }
+          if (dInfo.divFreq) {
+            h.divFreq = dInfo.divFreq;
+          }
+        }
+      }
+    });
+
+    state.lastSync = new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
+    if (statusEl) statusEl.textContent = '최근 동기화: ' + state.lastSync;
+    saveState();
+    populateTradeSelect();
+    renderAll();
+    if (manualNotify) showToast('시세·환율·장외가 정보가 업데이트되었습니다');
+  } catch (err) {
+    if (statusEl) statusEl.textContent = '동기화 실패 · 기존 데이터 표시 중';
+    renderAll();
+    if (manualNotify) showToast('동기화 중 오류가 발생했습니다');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 
 function copyReport() {
   var res = getBucketTotals(false), pnlSign = res.totalPnlKRW > 0 ? '+' : '';
   var divInfo = computeDividends(res.grandTotal, res.fx), cgtInfo = computeCapitalGainsTax(), priorities = computeUnifiedPriorities(res, res.grandTotal, res.fx);
-  var proj = computeProjectionSeries(latestPortfolioSnapshot);
-  var lastP = proj.points[proj.points.length - 1];
+  var proj = typeof computeProjectionSeries === 'function' ? computeProjectionSeries(latestPortfolioSnapshot) : { years: state.projYears || 5, points: [] };
+  var lastP = proj.points && proj.points[proj.points.length - 1];
 
   var lines = ['[Portfolio 현황 · 평가 ' + formatKRW(res.grandTotal) + ' / 원금 ' + formatKRW(res.totalPrincipalKRW) + ' (' + pnlSign + res.totalReturnPct.toFixed(2) + '%)]'];
   lines.push('[미국증시 공포·탐욕] ' + getFearGreedLabel(state.fearGreed) + ' · [코인 공탐] ' + getFearGreedLabel(state.cryptoFearGreed));
@@ -684,27 +766,27 @@ document.addEventListener('DOMContentLoaded', function() {
     if (!chip) return;
     state.projYears = Number(chip.getAttribute('data-projyears')) || 5;
     saveState();
-    renderProjectionChart(latestPortfolioSnapshot);
+    if (typeof renderProjectionChart === 'function') renderProjectionChart(latestPortfolioSnapshot);
   });
   document.getElementById('projYearsInput').addEventListener('input', function() {
     var v = parseInt(this.value, 10);
-    if (!isNaN(v) && v >= 1 && v <= 30) { state.projYears = v; saveState(); renderProjectionChart(latestPortfolioSnapshot); }
+    if (!isNaN(v) && v >= 1 && v <= 30) { state.projYears = v; saveState(); if (typeof renderProjectionChart === 'function') renderProjectionChart(latestPortfolioSnapshot); }
   });
   document.getElementById('projReturnRate').addEventListener('input', function() {
     var v = parseFloat(this.value);
-    if (!isNaN(v)) { state.projReturnPct = v; state.projRateManual = true; saveState(); renderProjectionChart(latestPortfolioSnapshot); }
+    if (!isNaN(v)) { state.projReturnPct = v; state.projRateManual = true; saveState(); if (typeof renderProjectionChart === 'function') renderProjectionChart(latestPortfolioSnapshot); }
   });
   document.getElementById('projMonthlyAdd').addEventListener('input', function() {
     var v = parseFloat(this.value);
-    if (!isNaN(v) && v >= 0) { state.projMonthlyAddMan = v; saveState(); renderProjectionChart(latestPortfolioSnapshot); }
+    if (!isNaN(v) && v >= 0) { state.projMonthlyAddMan = v; saveState(); if (typeof renderProjectionChart === 'function') renderProjectionChart(latestPortfolioSnapshot); }
   });
   document.getElementById('projStep2AfterYear').addEventListener('input', function() {
     var v = parseInt(this.value, 10);
-    if (!isNaN(v) && v >= 0 && v <= 30) { state.projStep2AfterYear = v; saveState(); renderProjectionChart(latestPortfolioSnapshot); }
+    if (!isNaN(v) && v >= 0 && v <= 30) { state.projStep2AfterYear = v; saveState(); if (typeof renderProjectionChart === 'function') renderProjectionChart(latestPortfolioSnapshot); }
   });
   document.getElementById('projStep2MonthlyMan').addEventListener('input', function() {
     var v = parseFloat(this.value);
-    if (!isNaN(v) && v >= 0) { state.projStep2MonthlyMan = v; saveState(); renderProjectionChart(latestPortfolioSnapshot); }
+    if (!isNaN(v) && v >= 0) { state.projStep2MonthlyMan = v; saveState(); if (typeof renderProjectionChart === 'function') renderProjectionChart(latestPortfolioSnapshot); }
   });
 
   var historyCard = document.getElementById('assetHistoryChart') ? document.getElementById('assetHistoryChart').parentElement : null;
@@ -717,10 +799,12 @@ document.addEventListener('DOMContentLoaded', function() {
       modeBtn.className = 'btn-ghost';
       modeBtn.textContent = '버킷별 수익선';
       modeBtn.addEventListener('click', function() {
-        activeHistoryMode = activeHistoryMode === 'TOTAL' ? 'BUCKETS_PNL' : 'TOTAL';
-        modeBtn.textContent = activeHistoryMode === 'TOTAL' ? '버킷별 수익선' : '총평가·원금선';
+        if (typeof activeHistoryMode !== 'undefined') {
+          activeHistoryMode = activeHistoryMode === 'TOTAL' ? 'BUCKETS_PNL' : 'TOTAL';
+          modeBtn.textContent = activeHistoryMode === 'TOTAL' ? '버킷별 수익선' : '총평가·원금선';
+        }
         var snapRes = getBucketTotals(false);
-        renderAssetHistoryChart(snapRes.totalPrincipalKRW);
+        if (typeof renderAssetHistoryChart === 'function') renderAssetHistoryChart(snapRes.totalPrincipalKRW);
       });
       headerEl.appendChild(modeBtn);
     }
@@ -732,18 +816,22 @@ document.addEventListener('DOMContentLoaded', function() {
   }
 
   var projChartEl = document.getElementById('projectionChart');
-  projChartEl.addEventListener('mousemove', function(e) { updateProjectionCrosshair(e.clientX); });
-  projChartEl.addEventListener('mouseleave', clearProjectionCrosshair);
-  projChartEl.addEventListener('touchstart', function(e) { if (e.touches && e.touches[0]) updateProjectionCrosshair(e.touches[0].clientX); }, { passive: true });
-  projChartEl.addEventListener('touchmove', function(e) { if (e.touches && e.touches[0]) updateProjectionCrosshair(e.touches[0].clientX); }, { passive: true });
-  projChartEl.addEventListener('touchend', clearProjectionCrosshair, { passive: true });
+  if (projChartEl) {
+    projChartEl.addEventListener('mousemove', function(e) { if (typeof updateProjectionCrosshair === 'function') updateProjectionCrosshair(e.clientX); });
+    projChartEl.addEventListener('mouseleave', function() { if (typeof clearProjectionCrosshair === 'function') clearProjectionCrosshair(); });
+    projChartEl.addEventListener('touchstart', function(e) { if (e.touches && e.touches[0] && typeof updateProjectionCrosshair === 'function') updateProjectionCrosshair(e.touches[0].clientX); }, { passive: true });
+    projChartEl.addEventListener('touchmove', function(e) { if (e.touches && e.touches[0] && typeof updateProjectionCrosshair === 'function') updateProjectionCrosshair(e.touches[0].clientX); }, { passive: true });
+    projChartEl.addEventListener('touchend', function() { if (typeof clearProjectionCrosshair === 'function') clearProjectionCrosshair(); }, { passive: true });
+  }
 
   var assetChartEl = document.getElementById('assetHistoryChart');
-  assetChartEl.addEventListener('mousemove', function(e) { updateAssetHistoryCrosshair(e.clientX); });
-  assetChartEl.addEventListener('mouseleave', clearAssetHistoryCrosshair);
-  assetChartEl.addEventListener('touchstart', function(e) { if (e.touches && e.touches[0]) updateAssetHistoryCrosshair(e.touches[0].clientX); }, { passive: true });
-  assetChartEl.addEventListener('touchmove', function(e) { if (e.touches && e.touches[0]) updateAssetHistoryCrosshair(e.touches[0].clientX); }, { passive: true });
-  assetChartEl.addEventListener('touchend', clearAssetHistoryCrosshair, { passive: true });
+  if (assetChartEl) {
+    assetChartEl.addEventListener('mousemove', function(e) { if (typeof updateAssetHistoryCrosshair === 'function') updateAssetHistoryCrosshair(e.clientX); });
+    assetChartEl.addEventListener('mouseleave', function() { if (typeof clearAssetHistoryCrosshair === 'function') clearAssetHistoryCrosshair(); });
+    assetChartEl.addEventListener('touchstart', function(e) { if (e.touches && e.touches[0] && typeof updateAssetHistoryCrosshair === 'function') updateAssetHistoryCrosshair(e.touches[0].clientX); }, { passive: true });
+    assetChartEl.addEventListener('touchmove', function(e) { if (e.touches && e.touches[0] && typeof updateAssetHistoryCrosshair === 'function') updateAssetHistoryCrosshair(e.touches[0].clientX); }, { passive: true });
+    assetChartEl.addEventListener('touchend', function() { if (typeof clearAssetHistoryCrosshair === 'function') clearAssetHistoryCrosshair(); }, { passive: true });
+  }
 
   document.getElementById('btnGoPortfolioTab').addEventListener('click', function() {
     document.getElementById('radio-portfolio').checked = true;
@@ -775,27 +863,29 @@ document.addEventListener('DOMContentLoaded', function() {
   document.getElementById('btnExportJson').addEventListener('click', exportBackupJson);
   document.getElementById('btnImportJson').addEventListener('click', importBackupJson);
 
-  document.getElementById('btnAddCustomChart').addEventListener('click', function() { addCustomChartTicker(document.getElementById('customChartInput').value); });
-  document.getElementById('customChartInput').addEventListener('keydown', function(e) { if (e.key === 'Enter') { e.preventDefault(); addCustomChartTicker(e.target.value); } });
+  document.getElementById('btnAddCustomChart').addEventListener('click', function() { if (typeof addCustomChartTicker === 'function') addCustomChartTicker(document.getElementById('customChartInput').value); });
+  document.getElementById('customChartInput').addEventListener('keydown', function(e) { if (e.key === 'Enter') { e.preventDefault(); if (typeof addCustomChartTicker === 'function') addCustomChartTicker(e.target.value); } });
   document.getElementById('holdingsChartQuickBar').addEventListener('click', function(e) {
     var btn = e.target.closest('.quick-pick-btn');
-    if (btn && btn.getAttribute('data-quickchart')) addCustomChartTicker(btn.getAttribute('data-quickchart'));
+    if (btn && btn.getAttribute('data-quickchart') && typeof addCustomChartTicker === 'function') addCustomChartTicker(btn.getAttribute('data-quickchart'));
   });
 
   var chartsEl = document.getElementById('chartsContainer');
-  chartsEl.addEventListener('click', function(e) {
-    var spanBtn = e.target.closest('[data-sparkspan]');
-    if (spanBtn) { e.stopPropagation(); activeSparkSpan = spanBtn.getAttribute('data-sparkspan') || '1W'; renderCharts(); return; }
-    var delBtn = e.target.closest('[data-delchart]');
-    if (delBtn) { removeCustomChartTicker(delBtn.getAttribute('data-delchart')); return; }
-    var sumRow = e.target.closest('[data-togglechart]');
-    if (sumRow) { var k = sumRow.getAttribute('data-togglechart'); expandedChartKeys[k] = !expandedChartKeys[k]; renderCharts(); }
-  });
-  chartsEl.addEventListener('mousemove', function(e) { var st = e.target.closest('[data-stagekey]'); if (st) updateChartCrosshair(st.getAttribute('data-stagekey'), e.clientX); });
-  chartsEl.addEventListener('mouseleave', function(e) { var st = e.target.closest('[data-stagekey]'); if (st) clearChartCrosshair(st.getAttribute('data-stagekey')); }, true);
-  chartsEl.addEventListener('touchstart', function(e) { var st = e.target.closest('[data-stagekey]'); if (st && e.touches && e.touches[0]) updateChartCrosshair(st.getAttribute('data-stagekey'), e.touches[0].clientX); }, { passive: true });
-  chartsEl.addEventListener('touchmove', function(e) { var st = e.target.closest('[data-stagekey]'); if (st && e.touches && e.touches[0]) updateChartCrosshair(st.getAttribute('data-stagekey'), e.touches[0].clientX); }, { passive: true });
-  chartsEl.addEventListener('touchend', function(e) { var st = e.target.closest('[data-stagekey]'); if (st) clearChartCrosshair(st.getAttribute('data-stagekey')); }, { passive: true });
+  if (chartsEl) {
+    chartsEl.addEventListener('click', function(e) {
+      var spanBtn = e.target.closest('[data-sparkspan]');
+      if (spanBtn) { e.stopPropagation(); if (typeof activeSparkSpan !== 'undefined') activeSparkSpan = spanBtn.getAttribute('data-sparkspan') || '1W'; if (typeof renderCharts === 'function') renderCharts(); return; }
+      var delBtn = e.target.closest('[data-delchart]');
+      if (delBtn) { if (typeof removeCustomChartTicker === 'function') removeCustomChartTicker(delBtn.getAttribute('data-delchart')); return; }
+      var sumRow = e.target.closest('[data-togglechart]');
+      if (sumRow) { var k = sumRow.getAttribute('data-togglechart'); if (typeof expandedChartKeys !== 'undefined') expandedChartKeys[k] = !expandedChartKeys[k]; if (typeof renderCharts === 'function') renderCharts(); }
+    });
+    chartsEl.addEventListener('mousemove', function(e) { var st = e.target.closest('[data-stagekey]'); if (st && typeof updateChartCrosshair === 'function') updateChartCrosshair(st.getAttribute('data-stagekey'), e.clientX); });
+    chartsEl.addEventListener('mouseleave', function(e) { var st = e.target.closest('[data-stagekey]'); if (st && typeof clearChartCrosshair === 'function') clearChartCrosshair(st.getAttribute('data-stagekey')); }, true);
+    chartsEl.addEventListener('touchstart', function(e) { var st = e.target.closest('[data-stagekey]'); if (st && e.touches && e.touches[0] && typeof updateChartCrosshair === 'function') updateChartCrosshair(st.getAttribute('data-stagekey'), e.touches[0].clientX); }, { passive: true });
+    chartsEl.addEventListener('touchmove', function(e) { var st = e.target.closest('[data-stagekey]'); if (st && e.touches && e.touches[0] && typeof updateChartCrosshair === 'function') updateChartCrosshair(st.getAttribute('data-stagekey'), e.touches[0].clientX); }, { passive: true });
+    chartsEl.addEventListener('touchend', function(e) { var st = e.target.closest('[data-stagekey]'); if (st && typeof clearChartCrosshair === 'function') clearChartCrosshair(st.getAttribute('data-stagekey')); }, { passive: true });
+  }
 
   document.getElementById('accountFilterStrip').addEventListener('click', function(e) {
     var chip = e.target.closest('.filter-chip');
@@ -807,9 +897,9 @@ document.addEventListener('DOMContentLoaded', function() {
   document.getElementById('chartGroupStrip').addEventListener('click', function(e) {
     var chip = e.target.closest('.filter-chip');
     if (!chip) return;
-    activeChartGroup = chip.getAttribute('data-cgroup') || 'ALL';
+    if (typeof activeChartGroup !== 'undefined') activeChartGroup = chip.getAttribute('data-cgroup') || 'ALL';
     document.querySelectorAll('#chartGroupStrip .filter-chip').forEach(function(c) { c.classList.toggle('active', c === chip); });
-    renderCharts();
+    if (typeof renderCharts === 'function') renderCharts();
   });
   document.getElementById('bucketBars').addEventListener('change', function(e) {
     var inp = e.target.closest('.target-pct-input');
