@@ -1,5 +1,63 @@
 var activeBioCategory = 'ALL';
 
+function evaluateBuyActionSignal(p) {
+  if (!p) {
+    return { level: 'WAIT', badge: '대기', pillClass: 'sig-wait', reason: '' };
+  }
+  if (p.sellRecommend) {
+    return { level: 'SELL', badge: '매도·비중조절', pillClass: 'sig-sell', reason: '비중 초과 또는 목표 수익률 도달 — 부분 정리 검토 구간' };
+  }
+  if (!p.eligible) {
+    return { level: 'HOLD', badge: '매수 보류', pillClass: 'sig-wait', reason: '현재 비중이 목표 비중을 초과해 신규 매수 보류' };
+  }
+
+  var fng = Math.min(100, Math.max(0, Math.round(Number(state.fearGreed) || 50)));
+  var isFearMarket = fng <= 30;
+  var isGreedMarket = fng >= 70;
+  var score = Number(p.score) || 0;
+  var rsi = Number(p.rsi) || 50;
+  var gapPct = (Number(p.targetPct) || 0) - (Number(p.pct) || 0);
+
+  var strongScoreCut = isFearMarket ? 58 : (isGreedMarket ? 72 : 65);
+  var normalScoreCut = isFearMarket ? 35 : (isGreedMarket ? 48 : 40);
+
+  if (p.extremeOversold || score >= strongScoreCut || (rsi <= 35 && gapPct > 0.5)) {
+    var reasons = [];
+    if (rsi <= 35) reasons.push('RSI ' + rsi.toFixed(1) + ' 과매도');
+    else reasons.push('우선순위 ' + score + '점 강세');
+    if (gapPct > 0.5) reasons.push('목표 대비 -' + gapPct.toFixed(1) + '%p 부족');
+    if (isFearMarket) reasons.push('공포지수 ' + fng + '점 역발상 가산');
+    return {
+      level: 'STRONG_BUY',
+      badge: '오늘 적극 매수',
+      pillClass: 'sig-strong',
+      reason: reasons.join(' · ') + ' → 오늘 집중 배분 적기'
+    };
+  }
+
+  if (score >= normalScoreCut && rsi <= 58 && gapPct > 0) {
+    return {
+      level: 'BUY',
+      badge: '분할 매수 적합',
+      pillClass: 'sig-buy',
+      reason: 'RSI ' + rsi.toFixed(1) + ' 안정권 · 목표 대비 -' + gapPct.toFixed(1) + '%p 부족 → 계획대로 분할 적립'
+    };
+  }
+
+  var waitReasons = [];
+  if (rsi >= 60) waitReasons.push('RSI ' + rsi.toFixed(1) + ' 단기 과열권');
+  if (score < normalScoreCut) waitReasons.push('점수 ' + score + '점(기준 ' + normalScoreCut + '점 미만)');
+  if (gapPct <= 0) waitReasons.push('목표 비중 충족');
+  if (!waitReasons.length) waitReasons.push('변동성 대비 매력도 보통');
+
+  return {
+    level: 'WAIT',
+    badge: '관망 권장',
+    pillClass: 'sig-wait',
+    reason: waitReasons.join(' · ') + ' → 순서 상위여도 소액 분할·현금 대기 권장'
+  };
+}
+
 function getUserBioMatchKeywords() {
   var keywords = [];
   var bioBuckets = {};
@@ -188,8 +246,15 @@ function renderAll() {
 
   var top = priorities[0];
   if (top) {
-    document.getElementById('kpiTopPick').textContent = (grandTotal > 0 || state.holdings.length > 0) ? top.key : '준비 중';
-    document.getElementById('kpiTopGap').textContent = (grandTotal > 0 || state.holdings.length > 0)
+    var hasPortfolioData = grandTotal > 0 || state.holdings.length > 0;
+    var topSig = evaluateBuyActionSignal(top);
+    var kpiPickEl = document.getElementById('kpiTopPick');
+    if (kpiPickEl) {
+      kpiPickEl.innerHTML = hasPortfolioData
+        ? top.key + ' <span class="action-sig-pill ' + topSig.pillClass + '">' + topSig.badge + '</span>'
+        : '준비 중';
+    }
+    document.getElementById('kpiTopGap').textContent = hasPortfolioData
       ? '점수 ' + top.score + ' · RSI ' + top.rsi + ' · 현재 ' + top.pct.toFixed(1) + '% (목표 ' + top.targetPct.toFixed(1) + '%)'
       : '비중·배당 탭에서 종목 추가';
   }
@@ -199,9 +264,11 @@ function renderAll() {
 
   document.getElementById('priorityList').innerHTML = priorities.map(function(p, idx) {
     var rankNum = idx + 1;
-    var itemClass = p.sellRecommend ? 'trim-alert' : (!p.eligible ? 'hold-pick' : (rankNum === 1 ? 'top-pick' : ''));
+    var sig = evaluateBuyActionSignal(p);
+    var itemClass = p.sellRecommend ? 'trim-alert' : (!p.eligible ? 'hold-pick' : (sig.level === 'STRONG_BUY' ? 'strong-buy-pick' : (rankNum === 1 ? 'top-pick' : '')));
     var tagClass = p.sellRecommend ? 'tag-trim' : (rankNum === 1 && p.eligible ? 'tag-top' : '');
     var tagText = p.sellRecommend ? '매도 추천' : (!p.eligible ? '매수 보류' : rankNum + '순위');
+    var sigBadgeHtml = '<span class="action-sig-pill ' + sig.pillClass + '">' + sig.badge + '</span>';
     var bSign = p.retPct > 0 ? '+' : '';
 
     var topBuy = p.buyCandidates && p.buyCandidates[0];
@@ -215,6 +282,9 @@ function renderAll() {
       : (!p.eligible
           ? '목표 ' + p.targetPct.toFixed(1) + '% 초과 (' + p.pct.toFixed(1) + '%) — 매수 보류'
           : (p.extremeOversold ? '역발상 매수 대상 · 권장 배분액 ' + formatKRW(p.allocKRW) : '권장 배분액 ' + formatKRW(p.allocKRW) + ' · ' + p.mainTicker));
+    var sigReasonHtml = (!p.sellRecommend && sig.reason)
+      ? '<div class="sig-reason-line ' + sig.pillClass + '-txt">' + sig.reason + '</div>'
+      : '';
     var qtyHintHtml = (!p.sellRecommend && p.eligible && p.qtyHint) ? '<div class="p-qty-hint">' + p.qtyHint + '</div>' : '';
 
     var cardHay = (p.key + ' ' + p.mainTicker + ' ' + (p.buyCandidates || []).map(function(c) { return c.name + ' ' + c.ticker; }).join(' ')).toLowerCase();
@@ -246,7 +316,7 @@ function renderAll() {
         '</div>';
     }
 
-    return '<div class="priority-item ' + itemClass + '"><div class="p-head"><div><span class="p-tag ' + tagClass + '">' + tagText + '</span><span class="p-name">' + p.key + '</span></div><span class="p-score">' + p.score + '점 · ' + p.volLabel + '</span></div><div class="p-stats"><span>현재 <b>' + p.pct.toFixed(2) + '%</b> (' + formatKRW(p.val) + ')</span><span>원금 수익률 <b>' + bSign + p.retPct.toFixed(2) + '%</b></span></div><div class="p-indicators"><div class="ctrl-box"><span>가중 RSI</span><strong>' + getRsiStatusLabel(p.rsi) + '</strong></div><div class="ctrl-box"><span>목표/현재</span><strong>' + p.targetPct.toFixed(0) + '% / ' + p.pct.toFixed(1) + '%</strong></div></div><div class="p-rec"><div>' + recMain + '</div>' + buyPickHtml + qtyHintHtml + bioCautionHtml + sellDetailHtml + '</div></div>';
+    return '<div class="priority-item ' + itemClass + '"><div class="p-head"><div><span class="p-tag ' + tagClass + '">' + tagText + '</span><span class="p-name">' + p.key + '</span>' + sigBadgeHtml + '</div><span class="p-score">' + p.score + '점 · ' + p.volLabel + '</span></div><div class="p-stats"><span>현재 <b>' + p.pct.toFixed(2) + '%</b> (' + formatKRW(p.val) + ')</span><span>원금 수익률 <b>' + bSign + p.retPct.toFixed(2) + '%</b></span></div><div class="p-indicators"><div class="ctrl-box"><span>가중 RSI</span><strong>' + getRsiStatusLabel(p.rsi) + '</strong></div><div class="ctrl-box"><span>목표/현재</span><strong>' + p.targetPct.toFixed(0) + '% / ' + p.pct.toFixed(1) + '%</strong></div></div><div class="p-rec"><div>' + recMain + '</div>' + sigReasonHtml + buyPickHtml + qtyHintHtml + bioCautionHtml + sellDetailHtml + '</div></div>';
   }).join('');
 
   renderBucketDonut(totals, grandTotal);
@@ -344,6 +414,10 @@ function copyReport() {
 
   var lines = ['[Portfolio 현황 · 평가 ' + formatKRW(res.grandTotal) + ' / 원금 ' + formatKRW(res.totalPrincipalKRW) + ' (' + pnlSign + res.totalReturnPct.toFixed(2) + '%)]'];
   lines.push('[미국증시 공포·탐욕] ' + getFearGreedLabel(state.fearGreed) + ' · [코인 공탐] ' + getFearGreedLabel(state.cryptoFearGreed));
+  if (priorities[0]) {
+    var topS = evaluateBuyActionSignal(priorities[0]);
+    lines.push('[1순위 시그널] ' + priorities[0].key + ' · ' + topS.badge + (topS.reason ? ' (' + topS.reason + ')' : ''));
+  }
   lines.push('[' + divInfo.curMonth + '월 예상 배당금] 세후 ' + formatKRW(divInfo.thisMonthNetKRW) + ' · 세전 ' + formatKRW(divInfo.thisMonthGrossKRW));
   lines.push('[' + cgtInfo.year + '년 예상 양도세(일반계좌 해외)] ' + formatKRW(cgtInfo.estimatedTaxKRW));
   lines.push('');
