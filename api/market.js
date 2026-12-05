@@ -113,9 +113,46 @@ async function resolveSymbolWithFallback(code) {
   return await fetchYahooChart(toYahooSymbol(u));
 }
 
+async function searchNaverStocks(queryText) {
+  const q = String(queryText || '').trim();
+  if (!q) return [];
+  try {
+    const url =
+      'https://ac.stock.naver.com/ac?q=' +
+      encodeURIComponent(q) +
+      '&target=stock&st=111&r_lt=111&ng=1';
+    const res = await fetch(url, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0',
+        Referer: 'https://m.stock.naver.com/'
+      }
+    });
+    if (!res.ok) return [];
+    const data = await res.json();
+    const list = Array.isArray(data && data.items) ? data.items : [];
+    return list
+      .map((it) => {
+        const code = String(it.code || '').trim().toUpperCase();
+        const name = String(it.name || '').trim();
+        const market = String(it.typeName || it.market || '').trim();
+        if (!code || !name) return null;
+        return { code, name, market };
+      })
+      .filter(Boolean);
+  } catch (e) {
+    return [];
+  }
+}
+
 async function handleSearch(queryText) {
   const q = String(queryText || '').trim();
   if (!q) return { ok: true, items: [] };
+
+  const naverItems = await searchNaverStocks(q);
+  if (naverItems.length) {
+    return { ok: true, items: naverItems.slice(0, 8) };
+  }
+
   try {
     const url =
       'https://query1.finance.yahoo.com/v1/finance/search?q=' +
