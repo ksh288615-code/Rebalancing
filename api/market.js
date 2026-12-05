@@ -654,7 +654,7 @@ function classifyBiotechIssue(title, summary) {
     ? '호재'
     : hasWarning
     ? '주의'
-    : '중립';
+    : '호재+주의';
 
   const tone = hasPositive && hasWarning
     ? 'mixed'
@@ -662,7 +662,7 @@ function classifyBiotechIssue(title, summary) {
     ? 'positive'
     : hasWarning
     ? 'caution'
-    : 'neutral';
+    : 'mixed';
 
   if (/임상|phase|톱라인|topline|투약|환자|코호트|trial|cohort|효능|독성|보류|hold/.test(text)) {
     return {
