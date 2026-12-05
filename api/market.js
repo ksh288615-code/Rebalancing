@@ -562,7 +562,9 @@ export default async function handler(req, res) {
         } else if (typeof fetched.regularPrice === 'number' && fetched.regularPrice > 0) {
           prices[sym] = fetched.regularPrice;
           if (isUsOrTicker) priceSources[sym] = '본장';
-          else if (fetched.source) priceSources[sym] = fetched.source;
+          else if (fetched.source && fetched.source !== 'NAVER' && fetched.source !== 'NAVER_IDX') {
+            priceSources[sym] = fetched.source;
+          }
         }
       } catch (e) {}
     })
