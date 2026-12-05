@@ -37,10 +37,10 @@ function showToast(msg) {
   var el = document.getElementById('toast');
   if (!el) return;
   el.textContent = msg;
-  el.style.display = 'block';
+  el.classList.add('show');
   clearTimeout(showToast._timer);
   showToast._timer = setTimeout(function() {
-    el.style.display = 'none';
+    el.classList.remove('show');
   }, 1800);
 }
 
