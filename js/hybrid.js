@@ -213,7 +213,7 @@ function computePortfolioPriority(buckets, totalPortfolioValue) {
   var buyRanking = evaluatedBuckets.slice().sort(function(a, b) { return b.finalBucketScore - a.finalBucketScore; });
   var rebalanceAlerts = evaluatedBuckets
     .filter(function(b) { return b.rebalanceAlert; })
-    .sort(function(a, b) { return (b.currentWeight - b.rebalanceThreshold) - (a.currentWeight - b.rebalanceThreshold); });
+    .sort(function(a, b) { return (b.currentWeight - b.rebalanceThreshold) - (a.currentWeight - a.rebalanceThreshold); });
 
   var primaryBucket = buyRanking[0] || null;
 
@@ -403,10 +403,13 @@ function renderRebalanceAlert(priorities, grandTotal) {
   refreshTopJpy100Krw();
   var box = document.getElementById('rebalAlertBox');
   if (!box) return;
-  var sellList = priorities.filter(function(p) { return p.sellRecommend; });
-  var overRetOnlyList = priorities.filter(function(p) { return !p.sellRecommend && p.isOverReturn && p.principal > 0; });
-  var dipList = priorities.filter(function(p) { return p.rsi <= 30; });
-  var fng = Number(state.fearGreed) || 50;
+  var list = Array.isArray(priorities) ? priorities : [];
+  var sellList = list.filter(function(p) { return p.sellRecommend; });
+  var buyList = list.filter(function(p) { return p.eligible; }).slice(0, 2);
+  var overRetOnlyList = list.filter(function(p) { return !p.sellRecommend && p.isOverReturn && p.principal > 0; });
+  var dipList = list.filter(function(p) { return p.rsi <= 30; });
+  var fng = Number(state.fearGreed);
+  if (isNaN(fng)) fng = 50;
   box.className = 'alert-banner';
 
   if (grandTotal <= 0) {
@@ -433,6 +436,23 @@ function renderRebalanceAlert(priorities, grandTotal) {
     });
   }
 
+  if (buyList.length) {
+    buyList.forEach(function(b, idx) {
+      var topPick = b.buyCandidates && b.buyCandidates[0];
+      var pickTxt = topPick ? (' · <b>' + topPick.name + '</b>') : '';
+      var allocTxt = b.allocKRW > 0 ? ('배분 ' + formatKRW(b.allocKRW)) : ('점수 ' + b.score + '점');
+      lines.push(
+        '<div style="padding:8px 10px; margin-bottom:8px; border-radius:8px; background:rgba(255,255,255,0.72); border-left:3px solid #047857;">' +
+          '<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; word-break:keep-all;">' +
+            '<span style="font-weight:800; color:#047857;">매수 ' + (idx + 1) + '순위 · ' + b.key + '</span>' +
+            '<span style="font-weight:800; color:#047857; white-space:nowrap;">' + allocTxt + '</span>' +
+          '</div>' +
+          '<div style="margin-top:3px; padding-left:8px; color:#1e293b; font-size:0.75rem; word-break:keep-all;">• RSI ' + b.rsi + ' · 현재 ' + b.pct.toFixed(1) + '% / 목표 ' + b.targetPct + '%' + pickTxt + '</div>' +
+        '</div>'
+      );
+    });
+  }
+
   if (overRetOnlyList.length) {
     lines.push('<div class="alert-line" style="margin-top:4px; word-break:keep-all;"><b>원금 수익률 기준 도달:</b> ' + overRetOnlyList.map(function(x) { return x.key + ' (+' + x.retPct.toFixed(1) + '%)'; }).join(', ') + '</div>');
   }
@@ -444,7 +464,7 @@ function renderRebalanceAlert(priorities, grandTotal) {
     box.innerHTML = '<div class="alert-line">정상 범위 (' + getFearGreedLabel(fng) + '): 매도 기준 초과 자산군이 없으며 비대칭 하이브리드 차등 점수로 매수 우선순위를 산출 중입니다.</div>';
     return;
   }
-  box.classList.add(sellList.length && (dipList.length || fng <= 30) ? 'is-mix' : (sellList.length ? 'is-warn' : 'is-dip'));
+  box.classList.add(sellList.length && buyList.length ? 'is-mix' : (sellList.length ? 'is-warn' : 'is-dip'));
   box.innerHTML = lines.join('');
 }
 
