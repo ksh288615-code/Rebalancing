@@ -1,4 +1,3 @@
-
 var activeChartGroup = 'ALL';
 var activeSparkSpan = '1W';
 var activeHistoryMode = 'TOTAL'; // 'TOTAL' | 'BUCKETS_PNL'
@@ -279,7 +278,65 @@ function renderDividendCalendarChart(divInfo) {
   box.innerHTML = '<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%; height:92px; display:block; background:#f8fafc; border-radius:9px;" preserveAspectRatio="none">' + barsSvg + '</svg>';
 }
 
+function estimateBucketAnnualReturnPct(bucket) {
+  var key = String((bucket && bucket.key) || '').toLowerCase();
+  var sym = String((bucket && bucket.mainTicker) || '').toUpperCase();
+  var baseRate = 8.0;
+
+  if (/qld|레버리지|2x|나스닥|성장|qqq|m7/i.test(key + ' ' + sym)) {
+    baseRate = 11.5;
+  } else if (/schd|배당성장|배당/i.test(key + ' ' + sym)) {
+    baseRate = 7.5;
+  } else if (/gpiq|커버드콜|인컴|콜/i.test(key + ' ' + sym)) {
+    baseRate = 8.0;
+  } else if (/금|gold|헤지|채권|현금/i.test(key + ' ' + sym)) {
+    baseRate = 5.5;
+  } else if (/바이오|제약|헬스케어|bio|biotech|pharma/i.test(key + ' ' + sym)) {
+    baseRate = 9.0;
+  }
+
+  var heldInBucket = (state.holdings || []).filter(function(h) {
+    return h && h.bucket === bucket.key && Number(h.divYield) > 0;
+  });
+  if (heldInBucket.length) {
+    var avgDiv = heldInBucket.reduce(function(sum, h) {
+      return sum + Number(h.divYield || 0);
+    }, 0) / heldInBucket.length;
+    if (/gpiq|커버드콜|인컴|배당/i.test(key)) {
+      baseRate = Math.max(baseRate, Math.min(14, Number((avgDiv * 0.7 + 2.5).toFixed(1))));
+    }
+  }
+  return baseRate;
+}
+
+function computeAutoTargetReturnPct() {
+  var buckets = Array.isArray(state.buckets) && state.buckets.length ? state.buckets : [];
+  if (!buckets.length) return 8.0;
+
+  var weightSum = buckets.reduce(function(sum, b) {
+    return sum + Math.max(0, Number(b.targetPct) || 0);
+  }, 0);
+
+  if (weightSum <= 0) {
+    var eqSum = buckets.reduce(function(sum, b) {
+      return sum + estimateBucketAnnualReturnPct(b);
+    }, 0);
+    return Number((eqSum / buckets.length).toFixed(1));
+  }
+
+  var weighted = buckets.reduce(function(sum, b) {
+    var w = Math.max(0, Number(b.targetPct) || 0) / weightSum;
+    return sum + w * estimateBucketAnnualReturnPct(b);
+  }, 0);
+
+  return Number(weighted.toFixed(1));
+}
+
 function syncProjectionInputs() {
+  var autoRate = computeAutoTargetReturnPct();
+  if (!state.projRateManual) {
+    state.projReturnPct = autoRate;
+  }
   var yInp = document.getElementById('projYearsInput');
   var rInp = document.getElementById('projReturnRate');
   var mInp = document.getElementById('projMonthlyAdd');
@@ -297,7 +354,8 @@ function syncProjectionInputs() {
 
 function computeProjectionSeries(snap) {
   var years = Math.min(30, Math.max(1, Math.round(Number(state.projYears) || 5)));
-  var targetAnnualRate = (Number(state.projReturnPct) || 0) / 100;
+  var rateSource = state.projRateManual ? Number(state.projReturnPct) : computeAutoTargetReturnPct();
+  var targetAnnualRate = (Number(rateSource) || 0) / 100;
   var step1AddKRW = Math.max(0, Number(state.projMonthlyAddMan) || 0) * 10000;
   var step2AfterYear = Math.max(0, Number(state.projStep2AfterYear) || 0);
   var step2AddKRW = Math.max(0, Number(state.projStep2MonthlyMan) || 0) * 10000;
