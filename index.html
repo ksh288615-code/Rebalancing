@@ -467,37 +467,47 @@
   <div id="manualModal" class="manual-backdrop" role="dialog" aria-modal="true" aria-labelledby="manualModalTitle">
     <div class="manual-card">
       <div class="panel-header" style="margin-bottom:8px;">
-        <h2 class="panel-title" id="manualModalTitle">Portfolio 사용설명서</h2>
+        <h2 class="panel-title" id="manualModalTitle">Portfolio 사용설명서 <span id="manualPageIndicator" style="font-size:0.74rem; color:#64748b; font-weight:700;">(1/2)</span></h2>
         <button type="button" class="btn-ghost" id="btnCloseManual">닫기</button>
       </div>
 
-      <div class="manual-section">
-        <h3>퀵가이드 · 단계순 실행</h3>
-        <p>
-          <b>1. 초기 세팅:</b> [비중·배당]에서 버킷 정리 후 <b>100% 맞추기</b> → 계좌·수량·평단 등록<br />
-          <b>2. 매일 루틴:</b> 상단 <b>업데이트</b> → [우선순위]에서 매수 배분액·30% 초과/익절 매도·바이오 보류 확인<br />
-          <b>3. 기록·백업:</b> 체결 후 [매수·매도]에 반영 → [비중·배당] 하단에서 <b>백업 코드 복사</b> 저장
-        </p>
+      <div class="manual-pager-bar">
+        <button type="button" class="filter-chip active" id="btnManualPage1">1. 퀵가이드</button>
+        <button type="button" class="filter-chip" id="btnManualPage2">2. 상세 설명</button>
       </div>
 
-      <div class="manual-section">
-        <h3>1. 우선순위 &amp; 매도 신호</h3>
-        <p>비중 부족도와 RSI 저점, 공포·탐욕 지수를 반영해 매수 순위와 배분액을 계산합니다. 카드를 탭하면 상세 근거와 추천 종목이 펼쳐지고, 비중 30% 초과 또는 수익률 기준 도달 시 부분 매도 신호가 뜹니다.</p>
+      <div id="manualPage1" class="manual-page is-active">
+        <div class="manual-section">
+          <h3>1단계 · 초기 세팅 (1회)</h3>
+          <p><b>비중·배당</b> 탭에서 버킷을 추가·삭제한 뒤 <b>100% 맞추기</b>로 목표 비중 합계를 맞추고, 계좌·수량·평단을 입력해 종목을 등록합니다.</p>
+        </div>
+        <div class="manual-section">
+          <h3>2단계 · 매일 실행 루틴</h3>
+          <p>상단 <b>업데이트</b>로 시세·환율·차트·바이오 이슈를 동기화한 뒤, <b>우선순위</b> 탭에서 오늘 투자금 기준 1순위 배분액, 30% 초과/익절 매도 신호, 바이오 이슈 주의 여부를 확인합니다.</p>
+        </div>
+        <div class="manual-section">
+          <h3>3단계 · 체결 반영 &amp; 백업</h3>
+          <p>실제 체결 내역을 <b>매수·매도</b> 탭에 기록하거나 평일 자동적립을 관리하고, 주요 변경 후에는 <b>비중·배당</b> 하단에서 <b>백업 코드 복사</b>로 메모에 보관합니다.</p>
+        </div>
       </div>
 
-      <div class="manual-section">
-        <h3>2. 바이오 안전장치 &amp; 내 바이오</h3>
-        <p>바이오 버킷·종목은 보수적으로 평가하며, 임상·허가·자금조달 악재 감지 시 점수가 깎이고 신규 매수가 보류됩니다. <b>내 바이오</b> 탭은 실제 보유 종목명 기준으로 뉴스를 추립니다.</p>
-      </div>
-
-      <div class="manual-section">
-        <h3>3. 매수·매도 &amp; 평일 자동적립</h3>
-        <p>계좌별로 매수·매도를 기록할 수 있고, 원화(KRW)·달러(USD) 정액으로 평일(월~금) 자동적립 규칙을 등록할 수 있습니다. 해외주식 양도세는 일반계좌 실현손익 기준으로 계산됩니다.</p>
-      </div>
-
-      <div class="manual-section">
-        <h3>4. 비중·배당 &amp; 일봉차트</h3>
-        <p>버킷을 삭제해도 목표 비중은 자동 변경되지 않으며, 필요할 때 <b>100% 맞추기</b> 버튼을 누릅니다. 종목 카드의 <b>편집</b> 버튼으로 수량·배당·계좌를 조정할 수 있고, 차트 추가 시 최신 봉과 시세를 자동 조회합니다.</p>
+      <div id="manualPage2" class="manual-page">
+        <div class="manual-section">
+          <h3>1. 우선순위 &amp; 매도 신호</h3>
+          <p>비중 부족도와 RSI 저점, 공포·탐욕 지수를 반영해 매수 순위와 배분액을 계산합니다. 카드를 탭하면 상세 근거와 추천 종목이 펼쳐지고, 비중 30% 초과 또는 수익률 기준 도달 시 부분 매도 신호가 뜹니다.</p>
+        </div>
+        <div class="manual-section">
+          <h3>2. 바이오 안전장치 &amp; 내 바이오</h3>
+          <p>바이오 버킷·종목은 보수적으로 평가하며, 임상·허가·자금조달 악재 감지 시 점수가 깎이고 신규 매수가 보류됩니다. <b>내 바이오</b> 탭은 실제 보유 종목명 기준으로 뉴스를 추립니다.</p>
+        </div>
+        <div class="manual-section">
+          <h3>3. 매수·매도 &amp; 평일 자동적립</h3>
+          <p>계좌별로 매수·매도를 기록할 수 있고, 원화(KRW)·달러(USD) 정액으로 평일(월~금) 자동적립 규칙을 등록할 수 있습니다. 해외주식 양도세는 일반계좌 실현손익 기준으로 계산됩니다.</p>
+        </div>
+        <div class="manual-section">
+          <h3>4. 비중·배당 &amp; 일봉차트</h3>
+          <p>버킷을 삭제해도 목표 비중은 자동 변경되지 않으며, 필요할 때 <b>100% 맞추기</b> 버튼을 누릅니다. 종목 카드의 <b>편집</b> 버튼으로 수량·배당·계좌를 조정할 수 있고, 차트 추가 시 최신 봉과 시세를 자동 조회합니다.</p>
+        </div>
       </div>
     </div>
   </div>
