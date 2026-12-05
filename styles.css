@@ -158,6 +158,10 @@ body {
   font-weight: 800;
   margin-top: 2px;
   letter-spacing: -0.02em;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .kpi-sub {
@@ -165,6 +169,63 @@ body {
   margin-top: 2px;
   color: var(--accent);
   font-weight: 700;
+}
+
+.action-sig-pill {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.68rem;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  vertical-align: middle;
+}
+
+.action-sig-pill.sig-strong {
+  background: #dcfce7;
+  color: #15803d;
+  border: 1px solid #86efac;
+}
+
+.action-sig-pill.sig-buy {
+  background: #dbeafe;
+  color: #1d4ed8;
+  border: 1px solid #93c5fd;
+}
+
+.action-sig-pill.sig-wait {
+  background: #f1f5f9;
+  color: #475569;
+  border: 1px solid #cbd5e1;
+}
+
+.action-sig-pill.sig-sell {
+  background: #fee2e2;
+  color: #b91c1c;
+  border: 1px solid #fca5a5;
+}
+
+.sig-reason-line {
+  font-size: 0.73rem;
+  font-weight: 700;
+  margin-top: 4px;
+  padding: 4px 7px;
+  border-radius: 6px;
+}
+
+.sig-strong-txt {
+  background: #f0fdf4;
+  color: #15803d;
+}
+
+.sig-buy-txt {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.sig-wait-txt {
+  background: #f8fafc;
+  color: #475569;
 }
 
 .tab-radio {
@@ -428,6 +489,11 @@ body {
   background: #fff;
 }
 
+.priority-item.strong-buy-pick {
+  border: 2px solid #047857;
+  background: #f0fdf4;
+}
+
 .priority-item.top-pick {
   border: 2px solid var(--primary);
   background: #f8fbff;
@@ -448,6 +514,8 @@ body {
   justify-content: space-between;
   align-items: center;
   margin-bottom: 5px;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 
 .p-tag {
@@ -472,7 +540,7 @@ body {
 .p-name {
   font-weight: 800;
   font-size: 0.93rem;
-  margin-left: 6px;
+  margin: 0 5px;
 }
 
 .p-score {
