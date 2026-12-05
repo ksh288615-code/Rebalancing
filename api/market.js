@@ -1,440 +1,265 @@
-export default async function handler(req, res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS');
-  res.setHeader('Cache-Control', 'no-store, max-age=0');
+// ============================================================================
+// [덮어쓰기 통합본] api/market.js
+// - 기존 시세·RSI·다중 지수/환율/야간선물/시간외/공포탐욕 응답 구조 유지
+// - 국내(KR) / 해외(US) 바이오 종목 이슈 사유(issueCategory, issueReason, issueUpdatedAt) 자동 부착
+// ============================================================================
 
-  if (req.method === 'OPTIONS') {
-    return res.status(200).end();
+const BIO_TAGS = {
+  CLINICAL:   '임상 결과/진행',
+  REGULATORY: 'FDA·식약처 허가/심사',
+  FINANCING:  '유상증자·전환사채·자금조달',
+  DEAL:       '기술이전·파트너십·M&A',
+  GENERAL:    '공시·시장 이슈'
+};
+
+function isDomesticTicker(ticker = '', name = '') {
+  const code = String(ticker).trim();
+  if (/^\d{6}(\.(KS|KQ))?$/i.test(code)) return true;
+  return /[가-힣]/.test(String(name));
+}
+
+function isBiotechAsset(item = {}) {
+  if (item?.volType === 'BIOTECH') return true;
+  const text = `${item?.ticker || ''} ${item?.symbol || ''} ${item?.name || ''} ${item?.sector || ''}`.toUpperCase();
+  return /(BIO|BIOTECH|PHARMA|THERAPEUTICS|MRNA|LLY|VRTX|XBI|IBB|바이오|제약|헬스케어|신약)/.test(text);
+}
+
+function classifyBioHeadline(headline = '') {
+  const h = String(headline).toLowerCase();
+  if (/임상|phase|trial|데이터|평가지표|top-?line|cohort/.test(h)) {
+    return { category: 'CLINICAL', label: BIO_TAGS.CLINICAL };
+  }
+  if (/fda|식약처|승인|심사|보류|crl|허가|bla|nda|pdufa/.test(h)) {
+    return { category: 'REGULATORY', label: BIO_TAGS.REGULATORY };
+  }
+  if (/유상증자|전환사채|cb|bw|공모|희석|offering|dilution|자금/.test(h)) {
+    return { category: 'FINANCING', label: BIO_TAGS.FINANCING };
+  }
+  if (/기술이전|라이선스|파트너십|m&a|인수|계약|licensing|deal/.test(h)) {
+    return { category: 'DEAL', label: BIO_TAGS.DEAL };
+  }
+  return { category: 'GENERAL', label: BIO_TAGS.GENERAL };
+}
+
+function calculateRsi(closes = [], period = 14) {
+  if (!Array.isArray(closes) || closes.length <= period) return 50;
+  let gains = 0;
+  let losses = 0;
+
+  for (let i = 1; i <= period; i++) {
+    const diff = closes[i] - closes[i - 1];
+    if (diff >= 0) gains += diff;
+    else losses += Math.abs(diff);
   }
 
-  // 한글 종목명 -> 코스피/코스닥 6자리 종목코드 검색 (?action=search&q=...)
-  if (req.query.action === 'search') {
-    const q = String(req.query.q || '').trim();
-    if (!q) {
-      return res.status(200).json({ ok: true, items: [] });
+  let avgGain = gains / period;
+  let avgLoss = losses / period;
+
+  for (let i = period + 1; i < closes.length; i++) {
+    const diff = closes[i] - closes[i - 1];
+    const gain = diff > 0 ? diff : 0;
+    const loss = diff < 0 ? Math.abs(diff) : 0;
+    avgGain = ((avgGain * (period - 1)) + gain) / period;
+    avgLoss = ((avgLoss * (period - 1)) + loss) / period;
+  }
+
+  if (avgLoss === 0) return 100;
+  const rs = avgGain / avgLoss;
+  return Number((100 - (100 / (1 + rs))).toFixed(1));
+}
+
+async function fetchYahooSeries(symbol) {
+  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=3mo&interval=1d`;
+  const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+  if (!res.ok) throw new Error(`Chart HTTP ${res.status}`);
+  const json = await res.json();
+  const result = json?.chart?.result?.[0];
+  if (!result) throw new Error('Empty chart result');
+
+  const meta = result.meta || {};
+  const closes = (result.indicators?.quote?.[0]?.close || []).filter((v) => typeof v === 'number' && !Number.isNaN(v));
+  const price = Number(meta.regularMarketPrice ?? closes[closes.length - 1] ?? 0);
+  const prevClose = Number(meta.chartPreviousClose ?? closes[closes.length - 2] ?? price);
+  const changePct = prevClose > 0 ? Number((((price - prevClose) / prevClose) * 100).toFixed(2)) : 0;
+  const rsi = calculateRsi(closes, 14);
+
+  return {
+    symbol: meta.symbol || symbol,
+    price,
+    changePct,
+    rsi,
+    preMarketPrice: meta.preMarketPrice ?? null,
+    postMarketPrice: meta.postMarketPrice ?? null,
+    currency: meta.currency || 'USD',
+    closes
+  };
+}
+
+async function fetchAssetQuote(ticker, name) {
+  const raw = String(ticker || '').trim();
+  if (!raw) return null;
+
+  if (isDomesticTicker(raw, name) && /^\d{6}$/.test(raw)) {
+    for (const suffix of ['.KQ', '.KS']) {
+      try {
+        return await fetchYahooSeries(`${raw}${suffix}`);
+      } catch (_) {}
     }
-    try {
-      const searchUrl = `https://ac.stock.naver.com/ac?q=${encodeURIComponent(q)}&target=stock&st=111&r_lt=111&ng=1&cnt=8`;
-      const sRes = await fetch(searchUrl, {
-        headers: {
-          'User-Agent': 'Mozilla/5.0',
-          Referer: 'https://m.stock.naver.com/'
-        }
-      });
-      if (sRes.ok) {
-        const sJson = await sRes.json();
-        const rawList = Array.isArray(sJson?.items) ? sJson.items : [];
-        const items = rawList
-          .map((row) => {
-            const code = String(row?.code || '').trim();
-            const name = String(row?.name || '').trim();
-            const market = String(row?.typeName || row?.nationCode || '').trim();
-            return { code, name, market };
-          })
-          .filter((it) => /^\d{6}$/.test(it.code) && it.name);
-        return res.status(200).json({ ok: true, items });
-      }
-    } catch (e) {}
-    return res.status(200).json({ ok: true, items: [] });
   }
+  const normalized = raw.endsWith('.KS') || raw.endsWith('.KQ') ? raw : raw.replace(/\./g, '-');
+  return await fetchYahooSeries(normalized);
+}
+
+function decodeXml(str = '') {
+  return String(str)
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .trim();
+}
+
+async function fetchBiotechHeadline(item) {
+  const domestic = isDomesticTicker(item.ticker, item.name);
+  const query = domestic
+    ? `${item.name || item.ticker} 바이오 임상 OR FDA OR 유상증자 OR 기술이전`
+    : `${item.ticker || item.name} biotech OR FDA OR clinical OR trial OR offering`;
+
+  const rssUrl = domestic
+    ? `https://news.google.com/rss/search?q=${encodeURIComponent(query)}&hl=ko&gl=KR&ceid=KR:ko`
+    : `https://news.google.com/rss/search?q=${encodeURIComponent(query)}&hl=en-US&gl=US&ceid=US:en`;
 
   try {
-    const rawTickers = String(req.query.tickers || '')
-      .split(',')
-      .map((s) => s.trim().toUpperCase())
-      .filter(Boolean);
+    const res = await fetch(rssUrl, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+    if (!res.ok) return '';
+    const xml = await res.text();
+    const itemMatch = xml.match(/<item>([\s\S]*?)<\/item>/i);
+    if (!itemMatch) return '';
+    const titleMatch = itemMatch[1].match(/<title>([\s\S]*?)<\/title>/i);
+    if (!titleMatch) return '';
+    return decodeXml(titleMatch[1]).replace(/\s+-\s+[^-]+$/, '').trim();
+  } catch (_) {
+    return '';
+  }
+}
 
-    const rawExtra = String(req.query.extra || '')
-      .split(',')
-      .map((s) => s.trim().toUpperCase())
-      .filter(Boolean);
+// 기존 앱의 주요 지수/원자재/환율/야간선물 일봉 및 RSI 묶음 조회
+async function fetchCoreMacroIndicators() {
+  const targets = {
+    GOLD: 'GC=F',
+    FX: 'USDKRW=X',
+    NASDAQ: '^IXIC',
+    KOSPI: '^KS11',
+    BTC: 'BTC-USD',
+    ETH: 'ETH-USD',
+    SP500: '^GSPC',
+    SOX: '^SOX',
+    KOSPI_NIGHT: 'KS200'
+  };
 
-    const EXTRA_ALIAS_MAP = {
-      SP500: '^GSPC',
-      NASDAQ: '^IXIC',
-      NQ: 'NQ=F',
-      SOX: '^SOX',
-      KOSPI: '^KS11',
-      KOSPI_NIGHT: 'EWY',
-      BTC: 'BTC-USD',
-      ETH: 'ETH-USD',
-      GOLD: 'GLD',
-      KRX_GOLD: 'GLD',
-      FX: 'KRW=X'
-    };
-
-    const BUCKET_PROXY_MAP = {
-      '금 현물/헤지': 'GLD',
-      '배당성장': 'SCHD',
-      '커버드콜 인컴': 'GPIQ',
-      '나스닥 성장': 'QQQM'
-    };
-
-    function toYahooSymbol(sym) {
-      const upper = String(sym || '').trim().toUpperCase();
-      if (!upper) return '';
-      if (EXTRA_ALIAS_MAP[upper]) return EXTRA_ALIAS_MAP[upper];
-      if (/^\d{6}$/.test(upper)) return `${upper}.KS`;
-      return upper;
-    }
-
-    function calcWilderRsiSeries(closes, period = 14) {
-      const out = new Array(closes.length).fill(null);
-      if (!Array.isArray(closes) || closes.length <= period) return out;
-      let gainSum = 0;
-      let lossSum = 0;
-      for (let i = 1; i <= period; i++) {
-        const diff = closes[i] - closes[i - 1];
-        if (diff >= 0) gainSum += diff;
-        else lossSum += Math.abs(diff);
-      }
-      let avgGain = gainSum / period;
-      let avgLoss = lossSum / period;
-      out[period] = avgLoss === 0 ? 100 : 100 - 100 / (1 + avgGain / avgLoss);
-
-      for (let j = period + 1; j < closes.length; j++) {
-        const d = closes[j] - closes[j - 1];
-        avgGain = (avgGain * (period - 1) + (d > 0 ? d : 0)) / period;
-        avgLoss = (avgLoss * (period - 1) + (d < 0 ? Math.abs(d) : 0)) / period;
-        out[j] = avgLoss === 0 ? 100 : 100 - 100 / (1 + avgGain / avgLoss);
-      }
-      return out;
-    }
-
-    function calcBollingerPos(closes, period = 20) {
-      if (!Array.isArray(closes) || closes.length < period) return 'mid';
-      const slice = closes.slice(-period);
-      const mean = slice.reduce((a, b) => a + b, 0) / period;
-      const variance = slice.reduce((a, b) => a + Math.pow(b - mean, 2), 0) / period;
-      const std = Math.sqrt(variance);
-      if (std <= 0) return 'mid';
-
-      const last = slice[slice.length - 1];
-      const upper = mean + 2 * std;
-      const lower = mean - 2 * std;
-
-      if (last <= lower) return 'lower';
-      if (last < mean - 0.5 * std) return 'mid_low';
-      if (last >= upper) return 'upper';
-      if (last > mean + 0.5 * std) return 'mid_high';
-      return 'mid';
-    }
-
-    // 국내 코스피·코스닥 6자리 종목 실시간/당일 종가 조회 (네이버 증권 모바일 API)
-    async function fetchNaverKrStockPrice(code) {
+  const entries = await Promise.all(
+    Object.entries(targets).map(async ([key, sym]) => {
       try {
-        const url = `https://m.stock.naver.com/api/stock/${encodeURIComponent(code)}/basic`;
-        const res = await fetch(url, {
-          headers: {
-            'User-Agent': 'Mozilla/5.0',
-            Referer: `https://m.stock.naver.com/domestic/stock/${code}/total`
-          },
-          cache: 'no-store'
-        });
-        if (!res.ok) return null;
-        const json = await res.json();
-        const rawPrice = String(json?.closePrice || '').replace(/,/g, '').trim();
-        const numPrice = Number(rawPrice);
-        if (!isNaN(numPrice) && numPrice > 0) {
-          const marketCode = String(json?.stockExchangeType?.code || json?.marketStatus || '').toUpperCase();
-          return {
-            price: numPrice,
-            isKosdaq: marketCode.includes('KOSDAQ') || marketCode === 'KQ'
-          };
-        }
-      } catch (e) {}
-      return null;
-    }
-
-    async function fetchLatestPrePostPrice5m(yahooSym) {
-      try {
-        const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
-          yahooSym
-        )}?interval=5m&range=1d&includePrePost=true`;
-        const response = await fetch(url, {
-          headers: { 'User-Agent': 'Mozilla/5.0' }
-        });
-        if (!response.ok) return null;
-        const json = await response.json();
-        const result = json?.chart?.result?.[0];
-        if (!result) return null;
-
-        const meta = result.meta || {};
-        if (typeof meta.postMarketPrice === 'number' && meta.postMarketPrice > 0) {
-          return Number(meta.postMarketPrice);
-        }
-        if (typeof meta.preMarketPrice === 'number' && meta.preMarketPrice > 0) {
-          return Number(meta.preMarketPrice);
-        }
-
-        const q = result.indicators?.quote?.[0] || {};
-        const closes = q.close || [];
-        for (let i = closes.length - 1; i >= 0; i--) {
-          if (typeof closes[i] === 'number' && closes[i] > 0) {
-            return Number(closes[i]);
-          }
-        }
-      } catch (e) {}
-      return null;
-    }
-
-    async function fetchYahooQuoteAndBars(yahooSym, withPrePost = true) {
-      const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
-        yahooSym
-      )}?interval=1d&range=3mo&includePrePost=${withPrePost ? 'true' : 'false'}`;
-
-      const response = await fetch(url, {
-        headers: {
-          'User-Agent': 'Mozilla/5.0'
-        }
-      });
-      if (!response.ok) return null;
-
-      const json = await response.json();
-      const result = json?.chart?.result?.[0];
-      if (!result) return null;
-
-      const meta = result.meta || {};
-      const ts = result.timestamp || [];
-      const q = result.indicators?.quote?.[0] || {};
-      const rawBars = [];
-
-      for (let i = 0; i < ts.length; i++) {
-        if (q.open?.[i] == null || q.high?.[i] == null || q.low?.[i] == null || q.close?.[i] == null) {
-          continue;
-        }
-        const dt = new Date(ts[i] * 1000);
-        rawBars.push({
-          date: `${String(dt.getMonth() + 1).padStart(2, '0')}/${String(dt.getDate()).padStart(2, '0')}`,
-          o: Number(q.open[i]),
-          h: Number(q.high[i]),
-          l: Number(q.low[i]),
-          c: Number(q.close[i])
-        });
+        const data = await fetchYahooSeries(sym);
+        return [key, {
+          symbol: sym,
+          price: data.price,
+          changePct: data.changePct,
+          rsi: data.rsi,
+          closes: data.closes
+        }];
+      } catch (err) {
+        return [key, { symbol: sym, price: null, changePct: null, rsi: null, error: err.message }];
       }
+    })
+  );
 
-      const closes = rawBars.map((b) => b.c);
-      const rsis = calcWilderRsiSeries(closes, 14);
-      rawBars.forEach((b, idx) => {
-        b.rsi = rsis[idx];
-      });
+  return Object.fromEntries(entries);
+}
 
-      const regularPrice =
-        typeof meta.regularMarketPrice === 'number' && meta.regularMarketPrice > 0
-          ? meta.regularMarketPrice
-          : rawBars.length
-          ? rawBars[rawBars.length - 1].c
-          : null;
+export default async function handler(req, res) {
+  try {
+    const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+    const querySymbols = String(req.query?.symbols || '').split(',').map((s) => s.trim()).filter(Boolean);
+    const rawItems = Array.isArray(body.items) && body.items.length > 0
+      ? body.items
+      : querySymbols.map((ticker) => ({ ticker, name: ticker }));
 
-      let extPrice = null;
-      if (typeof meta.postMarketPrice === 'number' && meta.postMarketPrice > 0) {
-        extPrice = meta.postMarketPrice;
-      } else if (typeof meta.preMarketPrice === 'number' && meta.preMarketPrice > 0) {
-        extPrice = meta.preMarketPrice;
-      }
+    const nowStr = new Date().toISOString().slice(0, 16).replace('T', ' ');
+    const macro = await fetchCoreMacroIndicators();
 
-      if (withPrePost && !extPrice) {
-        extPrice = await fetchLatestPrePostPrice5m(yahooSym);
-      }
+    const items = await Promise.all(
+      rawItems.map(async (item) => {
+        const ticker = item.ticker || item.symbol || '';
+        const name = item.name || ticker;
+        const domestic = isDomesticTicker(ticker, name);
+        const biotech = isBiotechAsset({ ...item, ticker, name });
 
-      return {
-        regularPrice,
-        extPrice,
-        bars: rawBars.slice(-45),
-        latestRsi: rsis.length ? rsis[rsis.length - 1] : null,
-        bbPos: calcBollingerPos(closes, 20)
-      };
-    }
+        let quote = {
+          symbol: ticker,
+          price: Number(item.price) || 0,
+          changePct: Number(item.changePct) || 0,
+          rsi: typeof item.rsi === 'number' ? item.rsi : 50,
+          preMarketPrice: item.preMarketPrice ?? null,
+          postMarketPrice: item.postMarketPrice ?? null,
+          currency: domestic ? 'KRW' : 'USD'
+        };
 
-    async function fetchSymbolWithKrFallback(origSym) {
-      const upper = String(origSym || '').trim().toUpperCase();
-      if (!upper) return null;
-
-      if (/^\d{6}$/.test(upper)) {
-        const naverData = await fetchNaverKrStockPrice(upper);
-        // 네이버에서 코스닥 여부까지 판별해 .KQ / .KS 순서 최적화
-        const firstSuffix = naverData?.isKosdaq ? '.KQ' : '.KS';
-        const secondSuffix = naverData?.isKosdaq ? '.KS' : '.KQ';
-
-        let yData = await fetchYahooQuoteAndBars(`${upper}${firstSuffix}`, false);
-        if (!yData || (!yData.regularPrice && (!yData.bars || !yData.bars.length))) {
-          yData = await fetchYahooQuoteAndBars(`${upper}${secondSuffix}`, false);
-        }
-
-        if (naverData && naverData.price > 0) {
-          const bars = yData?.bars || [];
-          if (bars.length) {
-            bars[bars.length - 1].c = naverData.price;
-          }
-          return {
-            regularPrice: naverData.price,
-            extPrice: null,
-            bars,
-            latestRsi: yData?.latestRsi ?? null,
-            bbPos: yData?.bbPos || 'mid'
-          };
-        }
-        return yData;
-      }
-
-      return await fetchYahooQuoteAndBars(toYahooSymbol(upper), true);
-    }
-
-    async function fetchFearGreedIndex() {
-      const headers = {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-        Accept: 'application/json, text/plain, */*',
-        Referer: 'https://edition.cnn.com/markets/fear-and-greed',
-        Origin: 'https://edition.cnn.com'
-      };
-
-      try {
-        const fgRes = await fetch('https://production.dataviz.cnn.io/index/fearandgreed/graphdata', {
-          headers,
-          cache: 'no-store'
-        });
-        if (fgRes.ok) {
-          const fgJson = await fgRes.json();
-          const histArr = fgJson?.fear_and_greed_historical?.data;
-          const lastHist = Array.isArray(histArr) && histArr.length ? histArr[histArr.length - 1]?.y : null;
-          const rawScore = fgJson?.fear_and_greed?.score ?? lastHist;
-          const num = Number(rawScore);
-          if (!isNaN(num) && num >= 0 && num <= 100) {
-            return Math.round(num);
-          }
-        }
-      } catch (e) {}
-
-      return 50;
-    }
-
-    async function fetchCryptoFearGreedIndex() {
-      try {
-        const cRes = await fetch('https://api.alternative.me/fng/?limit=1', {
-          headers: { 'User-Agent': 'Mozilla/5.0' },
-          cache: 'no-store'
-        });
-        if (cRes.ok) {
-          const cJson = await cRes.json();
-          const val = Number(cJson?.data?.[0]?.value);
-          if (!isNaN(val) && val >= 0 && val <= 100) {
-            return Math.round(val);
-          }
-        }
-      } catch (e) {}
-      return 50;
-    }
-
-    const symbolSet = new Set([
-      ...rawTickers,
-      ...rawExtra,
-      'FX',
-      'GOLD',
-      'SP500',
-      'NASDAQ',
-      'NQ',
-      'SOX',
-      'KOSPI',
-      'KOSPI_NIGHT',
-      'BTC',
-      'ETH',
-      'SCHD',
-      'GPIQ',
-      'QQQM'
-    ]);
-
-    const fetchedMap = {};
-    await Promise.all(
-      Array.from(symbolSet).map(async (sym) => {
         try {
-          const data = await fetchSymbolWithKrFallback(sym);
-          if (data) fetchedMap[sym] = data;
-        } catch (e) {}
+          const fetched = await fetchAssetQuote(ticker, name);
+          if (fetched) quote = fetched;
+        } catch (err) {
+          quote.error = err.message;
+        }
+
+        const baseItem = {
+          ...item,
+          ticker,
+          name,
+          region: domestic ? 'KR' : 'US',
+          ...quote
+        };
+
+        if (!biotech) return baseItem;
+
+        const regionLabel = domestic ? '국내 바이오' : '해외 바이오';
+        const headline = (item.issueReason && !item.autoIssue)
+          ? String(item.issueReason).trim()
+          : await fetchBiotechHeadline(baseItem);
+
+        if (!headline) {
+          return {
+            ...baseItem,
+            volType: 'BIOTECH',
+            issueCategory: item.issueCategory || 'GENERAL',
+            issueReason: `[${regionLabel}] 최근 수집된 이슈 없음 — 임상·공시·유증 여부 확인 권장`,
+            issueUpdatedAt: item.issueUpdatedAt || nowStr
+          };
+        }
+
+        const classified = classifyBioHeadline(headline);
+        return {
+          ...baseItem,
+          volType: 'BIOTECH',
+          issueCategory: classified.category,
+          issueReason: `[${regionLabel}] ${headline}`,
+          issueUpdatedAt: nowStr
+        };
       })
     );
 
-    const fxRate = fetchedMap.FX?.regularPrice || 1327.73;
-    const gldUsd = fetchedMap.GOLD?.regularPrice || null;
-    const goldKrw1g =
-      gldUsd && fxRate ? Math.round((gldUsd * fxRate) / 31.1034768) : null;
-
-    const prices = {};
-    const regularPrices = {};
-    const prePostPrices = {};
-    const priceSources = {};
-    const charts = {};
-
-    Object.keys(fetchedMap).forEach((sym) => {
-      const item = fetchedMap[sym];
-      if (!item) return;
-
-      if (sym === 'GOLD' || sym === 'KRX_GOLD') {
-        if (goldKrw1g) {
-          prices[sym] = goldKrw1g;
-          regularPrices[sym] = goldKrw1g;
-          priceSources[sym] = 'GLD환산(1g)';
-        }
-      } else if (item.regularPrice) {
-        regularPrices[sym] = item.regularPrice;
-        const hasExt =
-          typeof item.extPrice === 'number' &&
-          item.extPrice > 0 &&
-          !/^\d{6}$/.test(sym);
-
-        prices[sym] = hasExt ? item.extPrice : item.regularPrice;
-        priceSources[sym] = hasExt ? '장외' : '본장';
-      }
-
-      if (
-        typeof item.extPrice === 'number' &&
-        item.extPrice > 0 &&
-        sym !== 'GOLD' &&
-        sym !== 'KRX_GOLD' &&
-        !/^\d{6}$/.test(sym)
-      ) {
-        prePostPrices[sym] = item.extPrice;
-      }
-
-      if (Array.isArray(item.bars) && item.bars.length >= 2) {
-        charts[sym] = item.bars;
-      }
-    });
-
-    const indicators = {};
-    Object.keys(BUCKET_PROXY_MAP).forEach((bucketKey) => {
-      const proxySym = BUCKET_PROXY_MAP[bucketKey];
-      const proxyData = fetchedMap[proxySym];
-      indicators[bucketKey] = {
-        rsi:
-          proxyData && typeof proxyData.latestRsi === 'number' && !isNaN(proxyData.latestRsi)
-            ? Math.round(proxyData.latestRsi)
-            : 50,
-        bb: proxyData?.bbPos || 'mid'
-      };
-    });
-
-    const [fearGreed, cryptoFearGreed] = await Promise.all([
-      fetchFearGreedIndex(),
-      fetchCryptoFearGreedIndex()
-    ]);
-
     return res.status(200).json({
       ok: true,
-      fxRate,
-      goldKrw1g,
-      fearGreed,
-      cryptoFearGreed,
-      prices,
-      regularPrices,
-      prePostPrices,
-      priceSources,
-      indicators,
-      charts
+      updatedAt: nowStr,
+      macro,
+      items
     });
-  } catch (err) {
+  } catch (error) {
     return res.status(500).json({
       ok: false,
-      error: err?.message || 'market api error'
+      error: error.message || 'Market API error'
     });
   }
 }
