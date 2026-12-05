@@ -104,8 +104,20 @@ function syncJpy100Rate() {
     });
 }
 
+function isBiotechAssetItem(asset) {
+  if (!asset) return false;
+  if (asset.volType === 'BIOTECH') return true;
+  var combined = ((asset.ticker || '') + ' ' + (asset.name || '')).trim();
+  var upper = combined.toUpperCase();
+  return (
+    /(바이오|제약|헬스케어|의료|신약|알테오젠|리가켐|유한양행|셀트리온|삼성바이오|한미약품|삼천당|에이비엘|BIOTECH|PHARMA|THERAPEUTICS|BIOSCIENCES|MODERNA|PFIZER|LILLY|NOVO|XBI|IBB)/i.test(combined) ||
+    /(196170|207940|068270|000100|141080)/.test(upper)
+  );
+}
+
 function inferHybridVolType(asset, bucket) {
   if (asset && asset.volType && HYBRID_VOL_PROFILES[asset.volType]) return asset.volType;
+  if (isBiotechAssetItem(asset)) return 'BIOTECH';
   if (bucket && bucket.volType && HYBRID_VOL_PROFILES[bucket.volType]) return bucket.volType;
 
   var combined = ((asset && asset.ticker) || '') + ' ' + ((asset && asset.name) || '') + ' ' + ((bucket && bucket.name) || '');
@@ -119,8 +131,84 @@ function inferHybridVolType(asset, bucket) {
   return 'MID_VOL';
 }
 
+function evaluateSingleAssetBiotechImpact(asset) {
+  var res = { isBio: false, adverse: false, positive: false, note: '', title: '' };
+  if (!isBiotechAssetItem(asset)) return res;
+  res.isBio = true;
+  if (typeof state === 'undefined' || !state || !Array.isArray(state.biotechNews) || !state.biotechNews.length) {
+    return res;
+  }
+
+  var terms = [];
+  if (asset.name) {
+    terms.push(String(asset.name).toLowerCase());
+    var cleanKor = String(asset.name).replace(/\s*\(.*?\)\s*/g, '').trim().toLowerCase();
+    if (cleanKor.length >= 2) terms.push(cleanKor);
+  }
+  if (asset.ticker) terms.push(String(asset.ticker).toLowerCase());
+  terms = terms.filter(function(t) { return t && t.length >= 2 && !/^\d{6}$/.test(t); });
+  if (!terms.length) return res;
+
+  for (var i = 0; i < state.biotechNews.length; i++) {
+    var item = state.biotechNews[i];
+    if (!item) continue;
+    var hay = ((item.title || '') + ' ' + (item.reason || '') + ' ' + (item.warningPoint || '') + ' ' + (item.positivePoint || '')).toLowerCase();
+    var matched = terms.some(function(term) { return hay.indexOf(term) !== -1; });
+    if (!matched) continue;
+
+    var cat = String(item.category || '');
+    var tone = String(item.tone || '');
+    var signal = String(item.signal || '');
+    var isAdverseKeyword = /유상증자|cb|bw|공모|보류|hold|실패|중단|철회|기각|반려|독성|사망|리콜|소송|파업|조정/.test(hay);
+    var isRiskCategory = cat === '자금조달' || cat === '임상' || cat === '허가/규제';
+
+    if (tone === 'caution' || tone === 'mixed' || signal.indexOf('주의') !== -1 || (isAdverseKeyword && isRiskCategory)) {
+      res.adverse = true;
+      res.note = item.warningPoint || item.reason || '바이오 주의 이슈';
+      res.title = item.title || '';
+    } else if (tone === 'positive' || signal === '호재') {
+      res.positive = true;
+      if (!res.note) {
+        res.note = item.positivePoint || item.reason || '바이오 호재 이슈';
+        res.title = item.title || '';
+      }
+    }
+  }
+  return res;
+}
+
+function getBucketBiotechStockAlerts(bucketKey, assets) {
+  var list = Array.isArray(assets) ? assets : [];
+  var alerts = [];
+  list.forEach(function(a) {
+    var imp = evaluateSingleAssetBiotechImpact(a);
+    if (!imp.isBio || (!imp.adverse && !imp.positive)) return;
+    alerts.push({
+      bucketName: bucketKey,
+      assetName: (a && (a.name || a.ticker)) || '바이오 종목',
+      isCaution: !!imp.adverse,
+      isPositive: !!imp.positive && !imp.adverse,
+      note: imp.note || '',
+      title: imp.title || ''
+    });
+  });
+  return alerts;
+}
+
 function evaluateBiotechNewsImpact(bucketKey, assets) {
-  var result = { adverse: false, positive: false, note: '' };
+  var result = { adverse: false, positive: false, note: '', stockAlerts: [] };
+  var stockAlerts = getBucketBiotechStockAlerts(bucketKey, assets);
+  result.stockAlerts = stockAlerts;
+  if (stockAlerts.some(function(s) { return s.isCaution; })) {
+    result.adverse = true;
+    var firstWarn = stockAlerts.find(function(s) { return s.isCaution; });
+    result.note = firstWarn ? (firstWarn.assetName + ': ' + firstWarn.note) : '바이오 주의 변수 감지';
+  } else if (stockAlerts.some(function(s) { return s.isPositive; })) {
+    result.positive = true;
+    var firstPos = stockAlerts.find(function(s) { return s.isPositive; });
+    result.note = firstPos ? (firstPos.assetName + ': ' + firstPos.note) : '바이오 호재 감지';
+  }
+
   if (typeof state === 'undefined' || !state || !Array.isArray(state.biotechNews) || !state.biotechNews.length) {
     return result;
   }
@@ -146,8 +234,8 @@ function evaluateBiotechNewsImpact(bucketKey, assets) {
 
     if (tone === 'caution' || tone === 'mixed' || signal.indexOf('주의') !== -1 || (isAdverseKeyword && isRiskCategory)) {
       result.adverse = true;
-      result.note = item.warningPoint || item.reason || '바이오 주의 변수 감지';
-    } else if (tone === 'positive' || signal === '호재') {
+      if (!result.note) result.note = item.warningPoint || item.reason || '바이오 주의 변수 감지';
+    } else if ((tone === 'positive' || signal === '호재') && !result.adverse) {
       result.positive = true;
       if (!result.note) result.note = item.positivePoint || item.reason || '바이오 호재 감지';
     }
@@ -208,22 +296,31 @@ function computePortfolioPriority(buckets, totalPortfolioValue) {
         var weightForRsi = bucketValue > 0 ? shareInBucket : equalShare;
         var assetVolType = inferHybridVolType(asset, bucket);
         var scored = scoreHybridAsset(asset, targetWeight, currentWeight, assetVolType);
+        var bioItemImp = evaluateSingleAssetBiotechImpact(asset);
 
         weightedRsiScore += scored.rsiScore * weightForRsi;
         weightedRsi += scored.rsi * weightForRsi;
 
         var targetAssetShare = equalShare;
         var underweightInBucket = bucketValue > 0 ? Math.max(0, targetAssetShare - shareInBucket) : 0.25;
-        var internalBuyScore = (scored.rsiScore * 0.65) + (underweightInBucket * 100 * 0.35);
+        var bioAdj = bioItemImp.adverse ? -20 : (bioItemImp.positive ? 6 : 0);
+        var internalBuyScore = (scored.rsiScore * 0.65) + (underweightInBucket * 100 * 0.35) + bioAdj;
 
         return Object.assign({}, asset, {
           value: val,
-          shareInBucket: Number((shareInBucket * 100).toFixed(1))
+          shareInBucket: Number((shareInBucket * 100).toFixed(1)),
+          isBioAsset: bioItemImp.isBio,
+          bioAssetCaution: !!bioItemImp.adverse,
+          bioAssetPositive: !!bioItemImp.positive && !bioItemImp.adverse,
+          bioAssetNote: bioItemImp.note || ''
         }, scored, {
           internalBuyScore: Number(internalBuyScore.toFixed(2))
         });
       })
-      .sort(function(a, b) { return b.internalBuyScore - a.internalBuyScore; });
+      .sort(function(a, b) {
+        if (a.bioAssetCaution !== b.bioAssetCaution) return a.bioAssetCaution ? 1 : -1;
+        return b.internalBuyScore - a.internalBuyScore;
+      });
 
     if (!assets.length) {
       weightedRsi = typeof bucket.fallbackRsi === 'number' && !isNaN(bucket.fallbackRsi) ? bucket.fallbackRsi : 50;
@@ -371,15 +468,20 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
     var unifiedScore = hb ? hb.finalBucketScore : 0;
 
     var buyCandidates = hb && Array.isArray(hb.rankedAssets) ? hb.rankedAssets : [];
-    var isBio = volType === 'BIOTECH';
-    var bioImpact = isBio ? evaluateBiotechNewsImpact(b.key, buyCandidates) : { adverse: false, positive: false, note: '' };
-    var bioAdverse = !!bioImpact.adverse;
+    var isBioBucket = volType === 'BIOTECH';
+    var bioImpact = evaluateBiotechNewsImpact(b.key, buyCandidates);
+    var bioStockAlerts = bioImpact.stockAlerts || [];
+    var bioAdverse = isBioBucket && !!bioImpact.adverse;
     var bioPositive = !!bioImpact.positive && !bioAdverse;
 
     if (bioAdverse) {
       unifiedScore = Number((unifiedScore - 25).toFixed(2));
-    } else if (bioPositive) {
+    } else if (isBioBucket && bioPositive) {
       unifiedScore = Number((unifiedScore + 10).toFixed(2));
+    } else if (!isBioBucket && bioStockAlerts.some(function(s) { return s.isCaution; })) {
+      unifiedScore = Number((unifiedScore - 5).toFixed(2));
+    } else if (!isBioBucket && bioStockAlerts.some(function(s) { return s.isPositive; })) {
+      unifiedScore = Number((unifiedScore + 3).toFixed(2));
     }
 
     var isOver30 = grandTotal > 0 && pct > OVERWEIGHT_TRIM_PCT;
@@ -428,6 +530,7 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
       bioAdverse: bioAdverse,
       bioPositive: bioPositive,
       bioNote: bioImpact.note || '',
+      bioStockAlerts: bioStockAlerts,
       targetPct: targetPct, val: val, principal: principal, retPct: retPct, pct: pct, gapPct: gapPct,
       rsi: rsi, bb: ind.bb, isOver30: isOver30, isOverReturn: isOverReturn, sellReasons: sellReasons,
       sellRecommend: sellRecommend, trimAmountKRW: trimAmountKRW,
