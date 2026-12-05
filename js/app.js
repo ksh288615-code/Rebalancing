@@ -76,7 +76,9 @@ function getUserBioMatchKeywords() {
     var inBioBucket = !!(h.bucket && bioBuckets[h.bucket]);
     var nameStr = String(h.name || '').trim();
     var symStr = String(h.symbol || h.id || '').trim();
-    var looksBio = inBioBucket || /바이오|제약|헬스케어|셀트리온|삼성바이오|알테오젠|유한양행|한미약품|삼천당|리가켐|에이비엘|bio|biotech|pharma|therapeutics|biosciences|moderna|pfizer|lilly|novo/i.test(nameStr + ' ' + symStr);
+    var looksBio = inBioBucket || (typeof isBiotechAssetItem === 'function'
+      ? isBiotechAssetItem({ name: nameStr, ticker: symStr })
+      : /바이오|제약|헬스케어|셀트리온|삼성바이오|알테오젠|유한양행|한미약품|삼천당|리가켐|에이비엘|bio|biotech|pharma|therapeutics|biosciences|moderna|pfizer|lilly|novo/i.test(nameStr + ' ' + symStr));
 
     if (looksBio) {
       if (nameStr.length >= 2) {
@@ -107,7 +109,7 @@ function getUserBioSearchQueryParam() {
 
 function findMatchedBioKeywords(item, keywords) {
   if (!item || !Array.isArray(keywords) || !keywords.length) return [];
-  var hay = ((item.title || '') + ' ' + (item.reason || '')).toLowerCase();
+  var hay = ((item.title || '') + ' ' + (item.reason || '') + ' ' + (item.positivePoint || '') + ' ' + (item.warningPoint || '')).toLowerCase();
   return keywords.filter(function(kw) {
     return hay.indexOf(String(kw).toLowerCase()) !== -1;
   });
@@ -299,9 +301,6 @@ function renderAll() {
       : '종목 추가 필요';
   }
 
-  var bioKeywordsForCard = getUserBioMatchKeywords();
-  var bioItemsForCard = Array.isArray(state.biotechNews) ? state.biotechNews : [];
-
   document.getElementById('priorityList').innerHTML = priorities.map(function(p, idx) {
     var rankNum = idx + 1;
     var sig = evaluateBuyActionSignal(p);
@@ -327,20 +326,15 @@ function renderAll() {
       ? '<div class="p-qty-hint">' + p.qtyHint + '</div>'
       : '';
 
-    var cardHay = (p.key + ' ' + p.mainTicker + ' ' + (p.buyCandidates || []).map(function(c) { return c.name + ' ' + c.ticker; }).join(' ')).toLowerCase();
-    var matchedBioItems = bioItemsForCard.filter(function(it) {
-      if (!it || !bioKeywordsForCard.length) return false;
-      var isCautionCat = it.category === '임상' || it.category === '허가/규제' || it.category === '자금조달';
-      if (!isCautionCat) return false;
-      var hay = ((it.title || '') + ' ' + (it.reason || '')).toLowerCase();
-      return bioKeywordsForCard.some(function(kw) {
-        var kLow = String(kw).toLowerCase();
-        return hay.indexOf(kLow) !== -1 && (cardHay.indexOf(kLow) !== -1 || /바이오|제약|헬스케어|bio|biotech|pharma/i.test(p.key + ' ' + p.mainTicker));
-      });
-    });
-    var bioCautionHtml = matchedBioItems.length
-      ? '<div class="bio-caution-line line-clamp-1">주의(' + matchedBioItems[0].category + '): ' + matchedBioItems[0].title + '</div>'
-      : '';
+    var stockAlerts = Array.isArray(p.bioStockAlerts) ? p.bioStockAlerts : [];
+    var firstWarnAlert = stockAlerts.find(function(s) { return s.isCaution; });
+    var firstPosAlert = stockAlerts.find(function(s) { return s.isPositive; });
+    var bioCautionHtml = '';
+    if (firstWarnAlert) {
+      bioCautionHtml = '<div class="bio-caution-line line-clamp-1">' + p.key + ' 내 바이오 [' + firstWarnAlert.assetName + '] 주의: ' + firstWarnAlert.note + '</div>';
+    } else if (firstPosAlert) {
+      bioCautionHtml = '<div style="font-size:0.69rem; color:#047857; margin-top:2px;" class="line-clamp-1">' + p.key + ' 내 바이오 [' + firstPosAlert.assetName + '] 호재: ' + firstPosAlert.note + '</div>';
+    }
 
     var sellDetailHtml = '';
     if (p.sellRecommend) {
