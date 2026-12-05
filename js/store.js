@@ -6,6 +6,16 @@ var activeTradeSide = 'BUY';
 
 var BUCKET_PALETTE = ['#1d4ed8', '#047857', '#d97706', '#6d28d9', '#0284c7', '#db2777', '#0f766e', '#4338ca'];
 
+var DCA_WEEKDAY_LABELS = {
+  0: '일요일',
+  1: '월요일',
+  2: '화요일',
+  3: '수요일',
+  4: '목요일',
+  5: '금요일',
+  6: '토요일'
+};
+
 var NAME_TO_SYMBOL_MAP = {
   '삼성전자': { symbol: '005930', name: '삼성전자' },
   'SK하이닉스': { symbol: '000660', name: 'SK하이닉스' },
@@ -470,32 +480,70 @@ function parseLocalYmd(ymdStr) {
   return new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
 }
 
-function countWeekdaysBetween(lastAppliedYmd, todayYmd) {
+function normalizeDcaFrequency(freq) {
+  if (freq === 'weekly' || freq === 'monthly' || freq === 'daily') return freq;
+  return 'daily';
+}
+
+function getDcaFrequencyLabel(rule) {
+  var freq = normalizeDcaFrequency(rule && rule.frequency);
+  if (freq === 'weekly') {
+    var wd = Number(rule && rule.weekday);
+    if (isNaN(wd) || wd < 0 || wd > 6) wd = 1;
+    return '매주 ' + DCA_WEEKDAY_LABELS[wd];
+  }
+  if (freq === 'monthly') {
+    var md = Number(rule && rule.monthDay);
+    if (isNaN(md) || md < 1 || md > 28) md = 1;
+    return '매월 ' + md + '일';
+  }
+  return '평일 매일';
+}
+
+function countDueDcaOccurrences(rule, lastAppliedYmd, todayYmd) {
   var start = parseLocalYmd(lastAppliedYmd);
   var end = parseLocalYmd(todayYmd);
   if (!start || !end || end <= start) return 0;
+
+  var freq = normalizeDcaFrequency(rule && rule.frequency);
+  var targetWeekday = Number(rule && rule.weekday);
+  if (isNaN(targetWeekday) || targetWeekday < 0 || targetWeekday > 6) targetWeekday = 1;
+
+  var targetMonthDay = Number(rule && rule.monthDay);
+  if (isNaN(targetMonthDay) || targetMonthDay < 1 || targetMonthDay > 28) targetMonthDay = 1;
+
   var cur = new Date(start.getFullYear(), start.getMonth(), start.getDate());
   var count = 0;
-  while (cur < end) {
+  var guard = 0;
+
+  while (cur < end && guard < 730) {
     cur.setDate(cur.getDate() + 1);
-    var day = cur.getDay();
-    if (day !== 0 && day !== 6) count++;
-    if (count > 260) break;
+    guard++;
+    var dayOfWeek = cur.getDay();
+    var dayOfMonth = cur.getDate();
+
+    if (freq === 'daily') {
+      if (dayOfWeek !== 0 && dayOfWeek !== 6) count++;
+    } else if (freq === 'weekly') {
+      if (dayOfWeek === targetWeekday) count++;
+    } else if (freq === 'monthly') {
+      if (dayOfMonth === targetMonthDay) count++;
+    }
   }
   return count;
 }
 
-function executeDcaForRule(rule, businessDaysCount, customLabel) {
-  if (!rule || businessDaysCount <= 0) return false;
+function executeDcaForRule(rule, occurrencesCount, customLabel) {
+  if (!rule || occurrencesCount <= 0) return false;
   var h = state.holdings.find(function(x) { return x.id === rule.tickerId; });
   if (!h) return false;
   var unitPrice = Number(h.price) || 0;
   if (unitPrice <= 0) return false;
   var fx = Number(state.fxRate) || 1327.73;
-  var dailyAmt = Number(rule.amount) || 0;
-  if (dailyAmt <= 0) return false;
+  var unitAmt = Number(rule.amount) || 0;
+  if (unitAmt <= 0) return false;
 
-  var totalAmt = dailyAmt * businessDaysCount;
+  var totalAmt = unitAmt * occurrencesCount;
   var addedQty = 0, addedPrincipalKRW = 0;
   if (h.currency === 'USD') {
     var totalUsd = rule.currency === 'USD' ? totalAmt : (totalAmt / fx);
@@ -519,12 +567,13 @@ function executeDcaForRule(rule, businessDaysCount, customLabel) {
   var now = new Date();
   var dateStr = (now.getMonth() + 1) + '/' + now.getDate() + ' ' + String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
   var amtLabel = rule.currency === 'USD'
-    ? '$' + dailyAmt.toLocaleString('en-US', { maximumFractionDigits: 2 })
-    : Math.round(dailyAmt).toLocaleString('ko-KR') + '원';
+    ? '$' + unitAmt.toLocaleString('en-US', { maximumFractionDigits: 2 })
+    : Math.round(unitAmt).toLocaleString('ko-KR') + '원';
+  var freqLabel = getDcaFrequencyLabel(rule);
 
   state.logs.unshift({
     logId: Date.now() + Math.floor(Math.random() * 1000), side: 'BUY', year: now.getFullYear(),
-    date: dateStr + ' (' + (customLabel || ('자동적립 ' + businessDaysCount + '일 · 일 ' + amtLabel)) + ')',
+    date: dateStr + ' (' + (customLabel || ('자동적립 ' + freqLabel + ' ' + occurrencesCount + '회 · 회당 ' + amtLabel)) + ')',
     tickerId: h.id, name: h.name, account: h.account || '일반계좌', currency: h.currency,
     qty: addedQty, price: unitPrice, prevAvgBuyPrice: prevAvg, deltaPrincipalKRW: addedPrincipalKRW
   });
@@ -534,54 +583,83 @@ function executeDcaForRule(rule, businessDaysCount, customLabel) {
 function processScheduledDca(manualNotify) {
   ensureBucketsAndIndicators(state);
   if (!state.dcaRules.length) {
-    if (manualNotify) showToast('등록된 매일 자동 적립 규칙이 없습니다');
+    if (manualNotify) showToast('등록된 자동 적립 규칙이 없습니다');
     return 0;
   }
   var todayStr = getTodayDateStr();
-  var appliedRulesCount = 0, totalDaysApplied = 0;
+  var appliedRulesCount = 0, totalOccurrencesApplied = 0;
 
   state.dcaRules.forEach(function(rule) {
     if (!rule || rule.paused) return;
+    rule.frequency = normalizeDcaFrequency(rule.frequency);
     if (!rule.lastAppliedDate) { rule.lastAppliedDate = todayStr; return; }
-    var days = countWeekdaysBetween(rule.lastAppliedDate, todayStr);
-    if (days > 0 && executeDcaForRule(rule, days)) {
+    var dueCount = countDueDcaOccurrences(rule, rule.lastAppliedDate, todayStr);
+    if (dueCount > 0 && executeDcaForRule(rule, dueCount)) {
       rule.lastAppliedDate = todayStr;
       appliedRulesCount++;
-      totalDaysApplied += days;
+      totalOccurrencesApplied += dueCount;
     }
   });
 
   if (appliedRulesCount > 0) {
     saveState(); populateTradeSelect(); renderAll();
-    showToast('평일 자동 적립 ' + appliedRulesCount + '건(' + totalDaysApplied + '영업일분)이 반영되었습니다');
+    showToast('자동 적립 ' + appliedRulesCount + '건(' + totalOccurrencesApplied + '회분)이 반영되었습니다');
   } else if (manualNotify) {
-    showToast('새로 정산할 미반영 영업일이 없습니다');
+    showToast('새로 정산할 미반영 적립 회차가 없습니다');
   }
   return appliedRulesCount;
 }
 
 function addDcaRule() {
   var sel = document.getElementById('dcaTickerSelect');
+  var freqSel = document.getElementById('dcaFrequencySelect');
+  var wdSel = document.getElementById('dcaWeekdaySelect');
+  var mdInp = document.getElementById('dcaMonthDayInput');
   var curSel = document.getElementById('dcaCurrencySelect');
   var amtInp = document.getElementById('dcaAmountInput');
+
   var tickerId = sel ? sel.value : '';
+  var frequency = normalizeDcaFrequency(freqSel ? freqSel.value : 'daily');
+  var weekday = wdSel ? parseInt(wdSel.value, 10) : 1;
+  if (isNaN(weekday) || weekday < 0 || weekday > 6) weekday = 1;
+  var monthDay = mdInp ? parseInt(mdInp.value, 10) : 1;
+  if (isNaN(monthDay) || monthDay < 1 || monthDay > 28) monthDay = 1;
+
   var currency = curSel ? curSel.value : 'KRW';
   var amount = amtInp ? parseFloat(amtInp.value) : 0;
+
   if (!tickerId) { showToast('먼저 비중·배당 탭에서 종목을 등록해 주세요'); return; }
-  if (!amount || isNaN(amount) || amount <= 0) { showToast('일일 적립 금액을 입력해 주세요'); return; }
+  if (!amount || isNaN(amount) || amount <= 0) { showToast('적립 금액을 입력해 주세요'); return; }
   var h = state.holdings.find(function(x) { return x.id === tickerId; });
   if (!h) return;
 
   var todayStr = getTodayDateStr();
   var existing = state.dcaRules.find(function(r) { return r.tickerId === tickerId; });
   if (existing) {
-    existing.currency = currency; existing.amount = amount; existing.paused = false; existing.lastAppliedDate = todayStr;
+    existing.frequency = frequency;
+    existing.weekday = weekday;
+    existing.monthDay = monthDay;
+    existing.currency = currency;
+    existing.amount = amount;
+    existing.paused = false;
+    existing.lastAppliedDate = todayStr;
   } else {
-    state.dcaRules.push({ ruleId: 'DCA_' + Date.now(), tickerId: tickerId, name: h.name, currency: currency, amount: amount, paused: false, lastAppliedDate: todayStr });
+    state.dcaRules.push({
+      ruleId: 'DCA_' + Date.now(),
+      tickerId: tickerId,
+      name: h.name,
+      frequency: frequency,
+      weekday: weekday,
+      monthDay: monthDay,
+      currency: currency,
+      amount: amount,
+      paused: false,
+      lastAppliedDate: todayStr
+    });
   }
   if (amtInp) amtInp.value = '';
   saveState(); renderDcaRules();
-  showToast(h.name + ' 평일 매일 자동 적립이 등록되었습니다');
+  showToast(h.name + ' 자동 적립 규칙이 등록되었습니다');
 }
 
 function toggleDcaRulePause(ruleId) {
@@ -596,10 +674,11 @@ function toggleDcaRulePause(ruleId) {
 function runSingleDcaToday(ruleId) {
   var r = state.dcaRules.find(function(x) { return x.ruleId === ruleId; });
   if (!r) return;
-  if (executeDcaForRule(r, 1, '매일모으기 1회 즉시반영')) {
+  var label = getDcaFrequencyLabel(r) + ' 1회 즉시반영';
+  if (executeDcaForRule(r, 1, label)) {
     r.lastAppliedDate = getTodayDateStr();
     saveState(); populateTradeSelect(); renderAll();
-    showToast(r.name + ' 1일 치 적립이 즉시 반영되었습니다');
+    showToast(r.name + ' 1회 적립이 즉시 반영되었습니다');
   } else {
     showToast('현재가 확인 후 다시 시도해 주세요');
   }
@@ -615,7 +694,7 @@ function renderDcaRules() {
   var listEl = document.getElementById('dcaRuleList');
   if (!listEl) return;
   if (!state.dcaRules.length) {
-    listEl.innerHTML = '<div class="empty-state">등록된 평일 매일 자동 적립 규칙이 없습니다.</div>';
+    listEl.innerHTML = '<div class="empty-state">등록된 자동 적립 규칙이 없습니다.</div>';
     return;
   }
   var fx = Number(state.fxRate) || 1327.73;
@@ -623,10 +702,11 @@ function renderDcaRules() {
     var h = state.holdings.find(function(x) { return x.id === r.tickerId; });
     var title = h ? (h.name + ' (' + (h.account || '일반계좌') + ')') : (r.name || '삭제된 종목');
     var badge = r.currency === 'USD' ? '<span class="dca-badge-usd">USD 정액</span>' : '<span class="dca-badge-krw">KRW 정액</span>';
+    var freqText = getDcaFrequencyLabel(r);
     var amtTxt = r.currency === 'USD'
       ? '$' + Number(r.amount).toLocaleString('en-US', { maximumFractionDigits: 2 }) + ' (약 ' + Math.round(Number(r.amount) * fx).toLocaleString('ko-KR') + '원)'
       : Math.round(Number(r.amount)).toLocaleString('ko-KR') + '원';
-    return '<div class="dca-rule-row' + (r.paused ? ' is-paused' : '') + '"><div><div>' + badge + '<b>' + title + '</b> · 평일 매일 <b>' + amtTxt + '</b></div><div style="font-size:0.68rem; color:#64748b; margin-top:2px;">최근 기준일: ' + (r.lastAppliedDate || '-') + (r.paused ? ' · 일시정지됨' : ' · 다음 영업일 자동 합산') + '</div></div><div class="dca-actions"><button type="button" class="quick-pick-btn" data-dcarun="' + r.ruleId + '">1일 반영</button><button type="button" class="btn-ghost" style="padding:3px 7px; font-size:0.69rem;" data-dcapause="' + r.ruleId + '">' + (r.paused ? '재개' : '정지') + '</button><button type="button" class="btn-del-sm" data-dcadel="' + r.ruleId + '">삭제</button></div></div>';
+    return '<div class="dca-rule-row' + (r.paused ? ' is-paused' : '') + '"><div><div>' + badge + '<b>' + title + '</b> · ' + freqText + ' <b>' + amtTxt + '</b></div><div style="font-size:0.68rem; color:#64748b; margin-top:2px;">최근 기준일: ' + (r.lastAppliedDate || '-') + (r.paused ? ' · 일시정지됨' : ' · 도래 회차 자동 합산') + '</div></div><div class="dca-actions"><button type="button" class="quick-pick-btn" data-dcarun="' + r.ruleId + '">1회 반영</button><button type="button" class="btn-ghost" style="padding:3px 7px; font-size:0.69rem;" data-dcapause="' + r.ruleId + '">' + (r.paused ? '재개' : '정지') + '</button><button type="button" class="btn-del-sm" data-dcadel="' + r.ruleId + '">삭제</button></div></div>';
   }).join('');
 }
 
@@ -913,7 +993,7 @@ function renderDividendSection(divInfo, grandTotal) {
   document.getElementById('bannerDivSub').textContent = '연간 예상 세후 ' + formatKRW(divInfo.annualNetKRW) + ' · 세전 ' + formatKRW(divInfo.annualGrossKRW);
   document.getElementById('divCardTitle').textContent = m + '월 예상 배당금 상세';
   document.getElementById('divYieldBadge').textContent = '연배당률 ' + divInfo.portfolioYieldPct.toFixed(2) + '%';
-  if (typeof renderDividendCalendarChart === 'function') renderDividendCalendarChart(divInfo);
+  renderDividendCalendarChart(divInfo);
 
   var detailBox = document.getElementById('dividendDetailBox');
   if (!detailBox) return;
@@ -996,13 +1076,11 @@ async function verifyTickerAvailability(rawCode, matchedKnown) {
   } catch (e) {}
 
   try {
-    if (typeof fetchFallbackYahooBars === 'function') {
-      var fb = await fetchFallbackYahooBars(code);
-      var lastBar = fb && fb.bars && fb.bars.length ? fb.bars[fb.bars.length - 1] : null;
-      var metaReg = fb && fb.meta && typeof fb.meta.regularMarketPrice === 'number' && fb.meta.regularMarketPrice > 0 ? fb.meta.regularMarketPrice : null;
-      var resolvedPrice = metaReg || (lastBar && typeof lastBar.c === 'number' && lastBar.c > 0 ? lastBar.c : null);
-      if (resolvedPrice) return { ok: true, price: resolvedPrice, reason: '' };
-    }
+    var fb = await fetchFallbackYahooBars(code);
+    var lastBar = fb && fb.bars && fb.bars.length ? fb.bars[fb.bars.length - 1] : null;
+    var metaReg = fb && fb.meta && typeof fb.meta.regularMarketPrice === 'number' && fb.meta.regularMarketPrice > 0 ? fb.meta.regularMarketPrice : null;
+    var resolvedPrice = metaReg || (lastBar && typeof lastBar.c === 'number' && lastBar.c > 0 ? lastBar.c : null);
+    if (resolvedPrice) return { ok: true, price: resolvedPrice, reason: '' };
   } catch (e) {}
 
   if (!matchedKnown && !/^[A-Z0-9.\-^=]{1,12}$/.test(code)) {
