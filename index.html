@@ -136,6 +136,10 @@
     .budget-bar input { width: 112px; background: var(--card); border: 1px solid var(--border-strong); border-radius: 7px; padding: 6px 9px; font-size: 0.9rem; font-weight: 800; text-align: right; color: var(--text); }
     .budget-bar input:focus { outline: none; border-color: var(--accent); }
 
+    .hybrid-priority-box { background: var(--surface); border: 1px solid var(--border); border-radius: 11px; padding: 12px 13px; margin-bottom: 12px; font-size: 0.76rem; color: var(--text); line-height: 1.5; }
+    .hybrid-priority-box ul, .hybrid-priority-box ol { padding-left: 18px; margin: 6px 0 10px; display: grid; gap: 4px; }
+    .hybrid-priority-box li { color: var(--subtext); }
+
     .priority-item { border: 1px solid var(--border); border-radius: 11px; padding: 12px 13px; margin-bottom: 10px; background: var(--card); }
     .priority-item.top-pick { border-left: 3px solid var(--positive); }
     .priority-item.trim-alert { border-left: 3px solid var(--negative); background: #fffafa; }
@@ -351,7 +355,7 @@
       <div class="panel-header">
         <h2 class="panel-title">매수 우선순위 &amp; 매도 신호</h2>
       </div>
-      <p class="panel-desc">목표 비중 격차, RSI(14)·볼린저밴드, 미국증시·코인 공포·탐욕지수를 함께 반영해 매수 우선순위와 원금 수익률·비중 기준 매도 추천을 계산합니다.</p>
+      <p class="panel-desc">변동성 프로파일별 차등 점수(비중 격차 + RSI 저점)와 버킷 내 종목 추천, 리밸런싱 경고를 함께 계산합니다.</p>
 
       <div id="starterGuideBox" class="onboarding-box">
         <div class="ob-title">처음 사용하는 분을 위한 3단계 안내</div>
@@ -392,6 +396,8 @@
           </label>
         </div>
       </div>
+
+      <div id="priority-panel"></div>
 
       <div id="rebalAlertBox" class="alert-banner">
         비중 30% 초과 또는 원금 기준 수익률 초과 시 매도 추천이 표시되며, 공포·RSI 30 이하 구간에서는 역발상 매수 신호가 반영됩니다.
@@ -729,7 +735,7 @@
       }).catch(function() {});
     }
 
-    var STORAGE_KEY = 'quant_rebalancer_1111_v54';
+    var STORAGE_KEY = 'quant_rebalancer_1111_v55';
     var OVERWEIGHT_TRIM_PCT = 30.0;
     var CGT_BASIC_DEDUCTION_KRW = 2500000;
     var CGT_TAX_RATE = 0.22;
@@ -752,6 +758,211 @@
       mid_high: '중단 상회 (-5)',
       upper: '상단 (-20)'
     };
+
+    // ============================================================================
+    // 1:1:1:1 비대칭 하이브리드 차등 점수 & 버킷 내 종목 추천 모듈
+    // ============================================================================
+    var HYBRID_VOL_PROFILES = {
+      HIGH_VOL:   { label: '초고변동', rsiLow: 35, rsiHigh: 75, wRsi: 1.3, wWeight: 1.0 },
+      MID_VOL:    { label: '중변동',   rsiLow: 38, rsiHigh: 70, wRsi: 1.0, wWeight: 1.1 },
+      LOW_VOL:    { label: '저변동',   rsiLow: 42, rsiHigh: 68, wRsi: 0.8, wWeight: 1.3 },
+      SAFE_HAVEN: { label: '안전자산', rsiLow: 45, rsiHigh: 72, wRsi: 0.6, wWeight: 1.4 }
+    };
+
+    function inferHybridVolType(asset, bucket) {
+      if (asset && asset.volType && HYBRID_VOL_PROFILES[asset.volType]) return asset.volType;
+      if (bucket && bucket.volType && HYBRID_VOL_PROFILES[bucket.volType]) return bucket.volType;
+
+      var combined = ((asset && asset.ticker) || '') + ' ' + ((asset && asset.name) || '') + ' ' + ((bucket && bucket.name) || '');
+      var upper = combined.toUpperCase();
+      if (/(QLD|TQQQ|SOXL|NVDA|TSLA|M7|반도체|레버리지)/.test(upper)) return 'HIGH_VOL';
+      if (/(SCHD|배당다우|VIG|JEPI)/.test(upper)) return 'LOW_VOL';
+      if (/(금|GOLD|KRX|SGOV|BIL|채권)/.test(upper)) return 'SAFE_HAVEN';
+      return 'MID_VOL';
+    }
+
+    function scoreHybridAsset(asset, targetWeight, currentBucketWeight, volType) {
+      var profile = HYBRID_VOL_PROFILES[volType] || HYBRID_VOL_PROFILES.MID_VOL;
+      var rsi = typeof asset.rsi === 'number' && !isNaN(asset.rsi) ? asset.rsi : 50;
+
+      var safeTarget = Number(targetWeight) > 0 ? Number(targetWeight) : 25;
+      var weightGapRatio = (safeTarget - currentBucketWeight) / safeTarget;
+      var weightScore = weightGapRatio * 50 * profile.wWeight;
+
+      var denom = Math.max(5, 50 - profile.rsiLow);
+      var rawRsiRatio = rsi < 50 ? (50 - rsi) / denom : 0;
+      var clampedRsiRatio = Math.min(1.5, Math.max(0, rawRsiRatio));
+      var rsiScore = clampedRsiRatio * 50 * profile.wRsi;
+
+      return {
+        volType: volType,
+        profileLabel: profile.label,
+        rsi: Number(rsi.toFixed(1)),
+        weightScore: Number(weightScore.toFixed(2)),
+        rsiScore: Number(rsiScore.toFixed(2)),
+        totalScore: Number((weightScore + rsiScore).toFixed(2)),
+        isOversold: rsi <= profile.rsiLow,
+        isOverbought: rsi >= profile.rsiHigh
+      };
+    }
+
+    function computePortfolioPriority(buckets, totalPortfolioValue) {
+      var list = Array.isArray(buckets) ? buckets : [];
+      var safeTotal = Number(totalPortfolioValue) > 0 ? Number(totalPortfolioValue) : 1;
+      var defaultTarget = 100 / Math.max(1, list.length);
+
+      var evaluatedBuckets = list.map(function(bucket, idx) {
+        var assets = Array.isArray(bucket.assets) ? bucket.assets : [];
+        var bucketValue = assets.reduce(function(acc, item) { return acc + (Number(item.value) || 0); }, 0);
+        var currentWeight = (bucketValue / safeTotal) * 100;
+        var targetWeight = Number(bucket.targetWeight) > 0 ? Number(bucket.targetWeight) : defaultTarget;
+        var bucketVolType = inferHybridVolType({ name: '' }, bucket);
+        var bucketProfile = HYBRID_VOL_PROFILES[bucketVolType] || HYBRID_VOL_PROFILES.MID_VOL;
+
+        var weightedRsiScore = 0;
+        var weightedRsi = 0;
+
+        var rankedAssets = assets
+          .map(function(asset) {
+            var val = Number(asset.value) || 0;
+            var shareInBucket = bucketValue > 0 ? val / bucketValue : 1 / Math.max(1, assets.length);
+            var assetVolType = inferHybridVolType(asset, bucket);
+            var scored = scoreHybridAsset(asset, targetWeight, currentWeight, assetVolType);
+
+            weightedRsiScore += scored.rsiScore * shareInBucket;
+            weightedRsi += scored.rsi * shareInBucket;
+
+            var targetAssetShare = 1 / Math.max(1, assets.length);
+            var underweightInBucket = Math.max(0, targetAssetShare - shareInBucket);
+            var internalBuyScore = (scored.rsiScore * 0.6) + (underweightInBucket * 100 * 0.4);
+
+            return Object.assign({}, asset, {
+              value: val,
+              shareInBucket: Number((shareInBucket * 100).toFixed(1))
+            }, scored, {
+              internalBuyScore: Number(internalBuyScore.toFixed(2))
+            });
+          })
+          .sort(function(a, b) { return b.internalBuyScore - a.internalBuyScore; });
+
+        var bucketWeightScore = ((targetWeight - currentWeight) / targetWeight) * 50 * bucketProfile.wWeight;
+        var finalBucketScore = Number((bucketWeightScore + weightedRsiScore).toFixed(2));
+        var rebalanceThreshold = Number(bucket.rebalanceThreshold) || (targetWeight + 5);
+
+        return {
+          id: bucket.id || ('bucket_' + idx),
+          name: bucket.name || ('버킷 ' + (idx + 1)),
+          volType: bucketVolType,
+          profileLabel: bucketProfile.label,
+          bucketValue: Math.round(bucketValue),
+          currentWeight: Number(currentWeight.toFixed(1)),
+          targetWeight: Number(targetWeight.toFixed(1)),
+          rebalanceThreshold: Number(rebalanceThreshold.toFixed(1)),
+          bucketRsi: Number(weightedRsi.toFixed(1)),
+          weightScore: Number(bucketWeightScore.toFixed(2)),
+          rsiScore: Number(weightedRsiScore.toFixed(2)),
+          finalBucketScore: finalBucketScore,
+          rebalanceAlert: currentWeight >= rebalanceThreshold,
+          topPickAsset: rankedAssets[0] || null,
+          rankedAssets: rankedAssets
+        };
+      });
+
+      var buyRanking = evaluatedBuckets.slice().sort(function(a, b) { return b.finalBucketScore - a.finalBucketScore; });
+      var rebalanceAlerts = evaluatedBuckets
+        .filter(function(b) { return b.rebalanceAlert; })
+        .sort(function(a, b) { return (b.currentWeight - b.rebalanceThreshold) - (a.currentWeight - a.rebalanceThreshold); });
+
+      var primaryBucket = buyRanking[0] || null;
+
+      return {
+        primaryBucket: primaryBucket,
+        primarySubPicks: primaryBucket ? primaryBucket.rankedAssets.slice(0, 2) : [],
+        buyRanking: buyRanking,
+        rebalanceAlerts: rebalanceAlerts
+      };
+    }
+
+    function renderPriorityPanelHtml(result) {
+      if (!result || !result.primaryBucket) {
+        return '<div class="hybrid-priority-box">종목이나 버킷을 추가하면 비대칭 하이브리드 차등 점수와 추천 종목이 표시됩니다.</div>';
+      }
+
+      var topBucket = result.primaryBucket;
+      var subPicksHtml = result.primarySubPicks
+        .map(function(asset, i) {
+          var tag = i === 0 ? '최우선 종목' : '차순위 종목';
+          var tickerText = asset.ticker ? (' (' + asset.ticker + ')') : '';
+          var lowBound = (HYBRID_VOL_PROFILES[asset.volType] && HYBRID_VOL_PROFILES[asset.volType].rsiLow) || 38;
+          return '<li><strong>[' + tag + '] ' + (asset.name || '종목') + tickerText + '</strong> — RSI ' + asset.rsi + ' (기준 ' + lowBound + ' 이하 과매도) · 버킷 내 비중 ' + asset.shareInBucket + '%</li>';
+        })
+        .join('');
+
+      var rankingRowsHtml = result.buyRanking
+        .map(function(b, idx) {
+          var alertBadge = b.rebalanceAlert ? (' · ⚠️ 리밸런싱 경고 (' + b.currentWeight + '% ≥ ' + b.rebalanceThreshold + '%)') : '';
+          var pickName = b.topPickAsset ? (' / 내 추천: ' + b.topPickAsset.name) : '';
+          return '<li>#' + (idx + 1) + ' <strong>' + b.name + '</strong> [' + b.profileLabel + '] — 점수 <strong>' + b.finalBucketScore + '</strong> (비중 ' + b.currentWeight + '%/목표 ' + b.targetWeight + '%, 가중RSI ' + b.bucketRsi + ')' + pickName + alertBadge + '</li>';
+        })
+        .join('');
+
+      var alertsHtml = result.rebalanceAlerts.length
+        ? result.rebalanceAlerts
+            .map(function(b) { return '<li><strong>' + b.name + '</strong>: 현재 ' + b.currentWeight + '% (경고 기준 ' + b.rebalanceThreshold + '% 초과)</li>'; })
+            .join('')
+        : '<li>현재 리밸런싱 임계치 초과 버킷 없음</li>';
+
+      return (
+        '<div class="hybrid-priority-box">' +
+          '<div><strong>1순위 매수 버킷: ' + topBucket.name + '</strong> (' + topBucket.profileLabel + ' · 총점 ' + topBucket.finalBucketScore + '점 · 현재 ' + topBucket.currentWeight + '% / 목표 ' + topBucket.targetWeight + '%)</div>' +
+          '<ul>' + (subPicksHtml || '<li>버킷 내 보유 종목이 없습니다</li>') + '</ul>' +
+          '<div><strong>전체 버킷 매수 순위</strong></div>' +
+          '<ol>' + rankingRowsHtml + '</ol>' +
+          '<div><strong>비중 초과 리밸런싱 알림</strong></div>' +
+          '<ul>' + alertsHtml + '</ul>' +
+        '</div>'
+      );
+    }
+
+    function buildHybridBucketsInput(fx) {
+      ensureBucketsAndIndicators(state);
+      var rate = Number(fx) || 1327.73;
+      return state.buckets.map(function(b, idx) {
+        var ind = state.indicators[b.key] || { rsi: 50 };
+        var bucketRsi = typeof ind.rsi === 'number' && !isNaN(ind.rsi) ? ind.rsi : 50;
+        var matchedHoldings = state.holdings.filter(function(h) { return h.bucket === b.key; });
+
+        var assets = matchedHoldings.map(function(h) {
+          var sym = String(h.symbol || h.id || '').toUpperCase().trim();
+          var valKRW = (Number(h.qty) || 0) * (Number(h.price) || 0) * (h.currency === 'USD' ? rate : 1);
+          var cData = state.charts && (state.charts['CUSTOM_' + sym] || state.charts[sym] || (isPhysicalGoldSymbol(sym) ? state.charts.GOLD : null));
+          var lastRsi = null;
+          if (Array.isArray(cData)) {
+            for (var i = cData.length - 1; i >= 0; i--) {
+              if (typeof cData[i].rsi === 'number' && !isNaN(cData[i].rsi)) {
+                lastRsi = cData[i].rsi;
+                break;
+              }
+            }
+          }
+          return {
+            ticker: sym,
+            name: h.name || sym,
+            value: Math.round(valKRW),
+            rsi: lastRsi !== null ? lastRsi : bucketRsi
+          };
+        });
+
+        var tPct = typeof b.targetPct === 'number' ? b.targetPct : getEqualTargetPct(state.buckets.length);
+        return {
+          id: 'bucket_' + idx,
+          name: b.key,
+          targetWeight: tPct,
+          rebalanceThreshold: Math.min(OVERWEIGHT_TRIM_PCT, tPct + 5),
+          assets: assets
+        };
+      });
+    }
 
     var NAME_TO_SYMBOL_MAP = {
       '삼성전자': { symbol: '005930', name: '삼성전자' },
@@ -1038,6 +1249,7 @@
         }
 
         var fallbackKeys = [
+          'quant_rebalancer_1111_v54',
           'quant_rebalancer_1111_v53',
           'quant_rebalancer_1111_v52',
           'quant_rebalancer_1111_v51',
@@ -2991,6 +3203,13 @@
       var baseSnapRes = getBucketTotals(true);
       var totals = res.totals, principalTotals = res.principalTotals, pnlTotals = res.pnlTotals, returnPctTotals = res.returnPctTotals;
       var grandTotal = res.grandTotal, totalPrincipalKRW = res.totalPrincipalKRW, totalPnlKRW = res.totalPnlKRW, totalReturnPct = res.totalReturnPct, fx = res.fx;
+
+      var hybridInputBuckets = buildHybridBucketsInput(fx);
+      var priorityResult = computePortfolioPriority(hybridInputBuckets, grandTotal);
+      var priorityPanelEl = document.getElementById('priority-panel');
+      if (priorityPanelEl) {
+        priorityPanelEl.innerHTML = renderPriorityPanelHtml(priorityResult);
+      }
 
       document.getElementById('starterGuideBox').style.display = (state.holdings.length === 0 && state.logs.length === 0) ? 'block' : 'none';
       var divInfo = computeDividends(grandTotal, fx);
