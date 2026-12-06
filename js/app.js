@@ -581,6 +581,9 @@ async function syncMarketData(manualNotify) {
       state.goldKrw1g = data.goldKrw1g;
       state.goldSource = (data.priceSources && data.priceSources.GOLD) || 'KRX 금(1g)';
     }
+    if (data && typeof data.nasdaqDrawdownPct === 'number' && !isNaN(data.nasdaqDrawdownPct)) {
+      state.nasdaqDrawdownPct = data.nasdaqDrawdownPct;
+    }
     if (data && typeof data.fearGreed === 'number') state.fearGreed = data.fearGreed;
     if (data && typeof data.cryptoFearGreed === 'number') state.cryptoFearGreed = data.cryptoFearGreed;
     if (data && data.regularPrices) state.regularPrices = Object.assign({}, state.regularPrices || {}, data.regularPrices);
