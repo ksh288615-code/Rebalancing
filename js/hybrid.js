@@ -108,7 +108,7 @@ function syncJpy100Rate() {
 
 function getIsaLimitStatus(fx, budgetKRW) {
   var rate = Number(fx) || 1327.73;
-  var usedPrincipalKRW = 0;
+  var holdingsPrincipalKRW = 0;
   (state.holdings || []).forEach(function(h) {
     if (!h) return;
     var acct = String(h.account || '').trim();
@@ -116,22 +116,112 @@ function getIsaLimitStatus(fx, budgetKRW) {
       var pVal = typeof getHoldingPrincipalKRW === 'function'
         ? getHoldingPrincipalKRW(h, rate)
         : (Number(h.qty) || 0) * (Number(h.price) || 0) * (h.currency === 'USD' ? rate : 1);
-      usedPrincipalKRW += Math.max(0, Number(pVal) || 0);
+      holdingsPrincipalKRW += Math.max(0, Number(pVal) || 0);
     }
   });
+  var annualUsedKRW = Math.max(0, Number(state.isaAnnualUsedKRW) || 0);
+  var totalUsedKRW = Math.max(holdingsPrincipalKRW, annualUsedKRW);
   var addKRW = Math.max(0, Number(budgetKRW) || 0);
-  var annualRemainingKRW = Math.max(0, ISA_ANNUAL_LIMIT_KRW - usedPrincipalKRW);
-  var totalRemainingKRW = Math.max(0, ISA_TOTAL_LIMIT_KRW - usedPrincipalKRW);
+  var annualRemainingKRW = Math.max(0, ISA_ANNUAL_LIMIT_KRW - annualUsedKRW);
+  var totalRemainingKRW = Math.max(0, ISA_TOTAL_LIMIT_KRW - totalUsedKRW);
   var effectiveRemainingKRW = Math.min(annualRemainingKRW, totalRemainingKRW);
   var exceedsLimit = addKRW > effectiveRemainingKRW;
   var nearLimit = !exceedsLimit && effectiveRemainingKRW <= 3000000;
   return {
-    usedPrincipalKRW: usedPrincipalKRW,
+    annualUsedKRW: annualUsedKRW,
+    holdingsPrincipalKRW: holdingsPrincipalKRW,
+    totalUsedKRW: totalUsedKRW,
     annualRemainingKRW: annualRemainingKRW,
     totalRemainingKRW: totalRemainingKRW,
     effectiveRemainingKRW: effectiveRemainingKRW,
     exceedsLimit: exceedsLimit,
     nearLimit: nearLimit
+  };
+}
+
+function analyzeUnderlyingConcentration(fx) {
+  var rate = Number(fx) || 1327.73;
+  var holdings = Array.isArray(state.holdings) ? state.holdings : [];
+  var totalVal = holdings.reduce(function(s, h) {
+    return s + Math.max(0, (Number(h.qty) || 0) * (Number(h.price) || 0) * (h.currency === 'USD' ? rate : 1));
+  }, 0);
+  if (totalVal <= 0) {
+    return { nasdaqEffectivePct: 0, leverageSharePct: 0, hasConcentrationWarning: false, summary: '' };
+  }
+
+  var nasdaqEffVal = 0;
+  var leverageVal = 0;
+
+  holdings.forEach(function(h) {
+    if (!h) return;
+    var sym = String(h.symbol || h.id || '').toUpperCase().trim();
+    var nm = String(h.name || '').toUpperCase();
+    var comb = sym + ' ' + nm;
+    var val = Math.max(0, (Number(h.qty) || 0) * (Number(h.price) || 0) * (h.currency === 'USD' ? rate : 1));
+    var isLev2 = /(QLD|2X|레버리지)/.test(comb);
+    var isLev3 = /(TQQQ|SOXL|3X)/.test(comb);
+    if (isLev2 || isLev3) leverageVal += val;
+
+    if (/(QQQ|QQQM|QLD|TQQQ|GPIQ|JEPQ|441680|나스닥|NASDAQ)/.test(comb)) {
+      var mult = isLev3 ? 3 : (isLev2 ? 2 : 1);
+      nasdaqEffVal += val * mult;
+    }
+  });
+
+  var nasdaqEffectivePct = Number(((nasdaqEffVal / totalVal) * 100).toFixed(1));
+  var leverageSharePct = Number(((leverageVal / totalVal) * 100).toFixed(1));
+  var hasConcentrationWarning = nasdaqEffectivePct >= 80 || leverageSharePct >= 35;
+
+  var parts = [];
+  if (nasdaqEffectivePct >= 80) parts.push('나스닥100 실질노출 ' + nasdaqEffectivePct + '%');
+  if (leverageSharePct >= 35) parts.push('레버리지 비중 ' + leverageSharePct + '%');
+
+  return {
+    nasdaqEffectivePct: nasdaqEffectivePct,
+    leverageSharePct: leverageSharePct,
+    hasConcentrationWarning: hasConcentrationWarning,
+    summary: parts.length ? ('기초자산·레버리지 편중 주의: ' + parts.join(' · ')) : ''
+  };
+}
+
+function evaluateGoldNasdaqSwitching(bucketStats, grandTotal, fx) {
+  var drawdownPct = Number(state.nasdaqDrawdownPct) || 0;
+  var goldBucket = (state.buckets || []).find(function(b) {
+    return b && /(금|GOLD|헤지|방어|안전)/i.test(String(b.key || ''));
+  });
+  var goldKey = goldBucket ? goldBucket.key : '금 현물/헤지';
+  var goldTargetPct = goldBucket ? (Number(goldBucket.targetPct) || 25) : 25;
+  var goldVal = (bucketStats && bucketStats.totals && bucketStats.totals[goldKey]) || 0;
+  var goldPct = grandTotal > 0 ? (goldVal / grandTotal) * 100 : 0;
+  var halfTargetPct = goldTargetPct * 0.5;
+  var halfTargetKRW = Math.round(grandTotal * (halfTargetPct / 100));
+  var goldReachedHalf = goldPct >= halfTargetPct;
+  var isNasdaqDeepDip = drawdownPct <= -15;
+  var isNasdaqStrongDip = drawdownPct <= -20;
+
+  var activeSwitch = isNasdaqDeepDip && goldReachedHalf;
+  var deferredSwitch = isNasdaqDeepDip && !goldReachedHalf;
+
+  var message = '';
+  if (activeSwitch) {
+    message = '금 비중 ' + goldPct.toFixed(1) + '%(목표 절반 ' + halfTargetPct.toFixed(1) + '% 이상) 확보 + 나스닥 낙폭 ' + drawdownPct.toFixed(1) + '% → ' +
+      (isNasdaqStrongDip ? '금→나스닥 성장 단계적 스위칭 실행 구간' : '금→나스닥 성장 분할 스위칭 검토 구간');
+  } else if (deferredSwitch) {
+    message = '나스닥 낙폭 ' + drawdownPct.toFixed(1) + '%이나 금 비중 ' + goldPct.toFixed(1) + '%로 목표의 50%(' + halfTargetPct.toFixed(1) + '%, 약 ' + formatKRW(halfTargetKRW) + ') 미만 → 스위칭 보류 및 적립 집중';
+  }
+
+  return {
+    goldKey: goldKey,
+    goldPct: Number(goldPct.toFixed(1)),
+    goldTargetPct: goldTargetPct,
+    halfTargetPct: halfTargetPct,
+    halfTargetKRW: halfTargetKRW,
+    goldReachedHalf: goldReachedHalf,
+    drawdownPct: drawdownPct,
+    isNasdaqDeepDip: isNasdaqDeepDip,
+    activeSwitch: activeSwitch,
+    deferredSwitch: deferredSwitch,
+    message: message
   };
 }
 
@@ -338,7 +428,7 @@ function scoreHybridAsset(asset, targetWeight, currentBucketWeight, volType) {
   };
 }
 
-function computePortfolioPriority(buckets, totalPortfolioValue, isaStatus) {
+function computePortfolioPriority(buckets, totalPortfolioValue, isaStatus, concentrationInfo, switchInfo) {
   var list = Array.isArray(buckets) ? buckets : [];
   var safeTotal = Number(totalPortfolioValue) > 0 ? Number(totalPortfolioValue) : 1;
   var defaultTarget = 100 / Math.max(1, list.length);
@@ -376,13 +466,17 @@ function computePortfolioPriority(buckets, totalPortfolioValue, isaStatus) {
           }
         }
 
+        var symUpper = String(asset.ticker || asset.name || '').toUpperCase();
+        var isLevSym = /(QLD|TQQQ|SOXL|2X|3X|레버리지)/.test(symUpper);
+        var concPenalty = (concentrationInfo && concentrationInfo.hasConcentrationWarning && isLevSym) ? -12 : 0;
+
         weightedRsiScore += scored.rsiScore * weightForRsi;
         weightedRsi += scored.rsi * weightForRsi;
 
         var targetAssetShare = equalShare;
         var underweightInBucket = bucketValue > 0 ? Math.max(0, targetAssetShare - shareInBucket) : 0.25;
         var bioAdj = bioItemImp.adverse ? -20 : (bioItemImp.positive ? 6 : 0);
-        var internalBuyScore = (scored.rsiScore * 0.65) + (underweightInBucket * 100 * 0.35) + bioAdj + isaPenalty;
+        var internalBuyScore = (scored.rsiScore * 0.65) + (underweightInBucket * 100 * 0.35) + bioAdj + isaPenalty + concPenalty;
 
         return Object.assign({}, asset, {
           value: val,
@@ -411,7 +505,13 @@ function computePortfolioPriority(buckets, totalPortfolioValue, isaStatus) {
     var bucketWeightScore = ((targetWeight - currentWeight) / targetWeight) * 50 * bucketProfile.wWeight;
     var isaAllBlocked = assets.length > 0 && rankedAssets.every(function(ra) { return !!ra.isaBlockedByLimit; });
     var bucketIsaAdj = (isaStatus && isaStatus.exceedsLimit && isaAllBlocked) ? -12 : 0;
-    var finalBucketScore = Number((bucketWeightScore + weightedRsiScore + bucketIsaAdj).toFixed(2));
+    var switchAdj = 0;
+    var bName = String(bucket.name || '');
+    if (switchInfo && switchInfo.activeSwitch) {
+      if (bName === switchInfo.goldKey) switchAdj = -15;
+      else if (/나스닥|성장|QLD|QQQ/i.test(bName)) switchAdj = 15;
+    }
+    var finalBucketScore = Number((bucketWeightScore + weightedRsiScore + bucketIsaAdj + switchAdj).toFixed(2));
     var rebalanceThreshold = Number(bucket.rebalanceThreshold) || (targetWeight + 5);
 
     return {
@@ -537,9 +637,11 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
   var effectiveTotalForStage = Math.max(0, Number(grandTotal) || 0) + budgetKRW;
   var isEarlyStage = effectiveTotalForStage > 0 && effectiveTotalForStage < 10000000;
   var isaStatus = getIsaLimitStatus(fx, budgetKRW);
+  var concentrationInfo = analyzeUnderlyingConcentration(fx);
+  var switchInfo = evaluateGoldNasdaqSwitching(bucketStats, grandTotal, fx);
 
   var hybridBuckets = buildHybridBucketsInput(fx);
-  var hybridResult = computePortfolioPriority(hybridBuckets, grandTotal, isaStatus);
+  var hybridResult = computePortfolioPriority(hybridBuckets, grandTotal, isaStatus, concentrationInfo, switchInfo);
   var hybridMap = {};
   (hybridResult.buyRanking || []).forEach(function(hb) { hybridMap[hb.name] = hb; });
 
@@ -631,6 +733,8 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
       bioStockAlerts: bioStockAlerts,
       isaNote: isaNote,
       isaStatus: isaStatus,
+      concentrationInfo: concentrationInfo,
+      switchInfo: switchInfo,
       targetPct: targetPct, val: val, principal: principal, retPct: retPct, pct: pct, gapPct: gapPct,
       rsi: rsi, bb: ind.bb, isOver30: isOver30, isOverReturn: isOverReturn, sellReasons: sellReasons,
       sellRecommend: sellRecommend, suppressSellForDilution: suppressSellForDilution, trimAmountKRW: trimAmountKRW,
@@ -686,6 +790,14 @@ function renderRebalanceAlert(priorities, grandTotal) {
   }
 
   var lines = [];
+  var firstItem = list[0];
+  if (firstItem && firstItem.switchInfo && (firstItem.switchInfo.activeSwitch || firstItem.switchInfo.deferredSwitch)) {
+    lines.push('<div class="alert-line" style="margin-bottom:6px; word-break:keep-all;"><b>스위칭 점검:</b> ' + firstItem.switchInfo.message + '</div>');
+  }
+  if (firstItem && firstItem.concentrationInfo && firstItem.concentrationInfo.hasConcentrationWarning) {
+    lines.push('<div class="alert-line" style="margin-bottom:6px; word-break:keep-all;"><b>중복·레버리지 점검:</b> ' + firstItem.concentrationInfo.summary + '</div>');
+  }
+
   if (sellList.length) {
     sellList.forEach(function(x) {
       var topSell = x.sellCandidates && x.sellCandidates[0];
