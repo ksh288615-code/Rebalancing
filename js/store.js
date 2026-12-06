@@ -678,17 +678,16 @@ function creditProceedsToCashHolding(accountName, currencyCode, proceedsUnitAmou
 
   var missingIsaCashWarning = '';
   if (!targetCashHolding && isIsaSell) {
-    var generalCashFallback = state.holdings.find(function(item) {
+    targetCashHolding = state.holdings.find(function(item) {
       if (!item) return false;
       var s = String(item.symbol || item.id || '').toUpperCase().trim();
       var itemAcctCompact = String(item.account || '일반계좌').trim().replace(/\s+/g, '');
       return s === cashSym && itemAcctCompact === '일반계좌';
     });
-    if (generalCashFallback) {
-      targetCashHolding = generalCashFallback;
-      missingIsaCashWarning = '중개형 ISA 현금 항목이 없어 일반계좌 현금에 합산됨 (ISA 현금 항목 별도 등록 권장)';
+    if (targetCashHolding) {
+      missingIsaCashWarning = '중개형 ISA ' + (isUsd ? '달러' : '원화') + ' 현금 미등록 → 일반계좌 현금에 합산됨';
     } else {
-      missingIsaCashWarning = '중개형 ISA 현금 항목 미등록 상태라 일반계좌 현금 항목으로 생성·합산됨';
+      missingIsaCashWarning = '중개형 ISA ' + (isUsd ? '달러' : '원화') + ' 현금 미등록 → 일반계좌 현금 항목 생성 후 합산됨';
     }
   }
 
@@ -2088,6 +2087,14 @@ function updateHoldingDirect(id, field, val) {
     h[field] = num;
   }
   saveState(); populateTradeSelect(); renderAll();
+}
+
+function clearTradeLogs() {
+  if (!confirm('체결 이력을 모두 지울까요?')) return;
+  state.logs = [];
+  saveState();
+  renderAll();
+  showToast('체결 이력이 초기화되었습니다');
 }
 
 function resetAllData() {
