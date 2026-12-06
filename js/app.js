@@ -1517,5 +1517,6 @@ document.addEventListener('DOMContentLoaded', function() {
   populateBucketSelect();
   populateTradeSelect();
   renderAll();
+  setTradeSide('BUY');
   syncMarketData(false);
 });
