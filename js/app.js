@@ -608,31 +608,55 @@ function renderAll() {
       var sym = String(h.symbol || h.id || '').toUpperCase().trim();
       var isCashItem = isCashSymbol(sym);
       var effPrice = isCashItem ? getCashUnitPrice(sym) : (Number(h.price) || 0);
-      var mult = h.currency === 'USD' ? fx : 1, valKRW = h.qty * effPrice * mult, pKRW = getHoldingPrincipalKRW(h, fx);
-      var itemPnlKRW = valKRW - pKRW, itemRetPct = pKRW > 0 ? (itemPnlKRW / pKRW) * 100 : 0;
-      var pnlClass = itemPnlKRW > 0 ? 'pnl-up' : (itemPnlKRW < 0 ? 'pnl-dn' : 'pnl-flat'), pnlSign = itemPnlKRW > 0 ? '+' : '';
-      var isGold1g = isPhysicalGoldSymbol(sym), unitLabel = getHoldingUnitLabel(h);
+      var mult = h.currency === 'USD' ? fx : 1;
+      var valKRW = h.qty * effPrice * mult;
+      var pKRW = getHoldingPrincipalKRW(h, fx);
+
+      var itemPnlKRW = valKRW - pKRW;
+      var itemRetPct = pKRW > 0 ? (itemPnlKRW / pKRW) * 100 : 0;
+
+      var cashDeltaQty = isCashItem ? (Number(h.lastCashDeltaQty) || 0) : 0;
+      var cashDeltaKRW = isCashItem ? (cashDeltaQty * mult) : 0;
+      var baseBeforeCashKRW = isCashItem ? Math.max(0, valKRW - cashDeltaKRW) : pKRW;
+      var cashChangePct = (isCashItem && cashDeltaKRW !== 0 && baseBeforeCashKRW > 0)
+        ? ((cashDeltaKRW / baseBeforeCashKRW) * 100)
+        : 0;
+
+      var displayPnlKRW = isCashItem ? cashDeltaKRW : itemPnlKRW;
+      var displayRetPct = isCashItem ? cashChangePct : itemRetPct;
+
+      var pnlClass = displayPnlKRW > 0 ? 'pnl-up' : (displayPnlKRW < 0 ? 'pnl-dn' : 'pnl-flat');
+      var pnlSign = displayPnlKRW > 0 ? '+' : '';
+      var pctText = (isCashItem && cashDeltaKRW !== 0 && baseBeforeCashKRW <= 0)
+        ? '신규'
+        : (pnlSign + displayRetPct.toFixed(1) + '%');
+
+      var isGold1g = isPhysicalGoldSymbol(sym);
+      var unitLabel = getHoldingUnitLabel(h);
       var extActive = isExtendedConnectedForHolding(h);
-      var sessionTag = isCashItem ? '<span class="src-tag">현금</span>' : (isGold1g ? '' : (extActive ? '<span class="ext-tag">장외</span>' : '<span class="src-tag">본장</span>'));
+      var sessionTag = isCashItem
+        ? '<span class="src-tag">현금</span>'
+        : (isGold1g ? '' : (extActive ? '<span class="ext-tag">장외</span>' : '<span class="src-tag">본장</span>'));
       var srcBadge = '';
 
       var cashChangeBadge = '';
       var cashChangeDetailHtml = '';
-      if (isCashItem && h.lastCashChangeText) {
+      if (isCashItem && valKRW > 0 && h.lastCashChangeText) {
         var isPositiveCash = String(h.lastCashChangeText).indexOf('+') === 0;
-        var badgeBg = isPositiveCash ? '#ecfdf5' : '#fef3c7';
-        var badgeColor = isPositiveCash ? '#047857' : '#b45309';
-        var badgeBorder = isPositiveCash ? '#6ee7b7' : '#fcd34d';
-        cashChangeBadge = '<span style="margin-left:5px; font-size:0.65rem; font-weight:800; padding:1px 6px; border-radius:4px; background:' + badgeBg + '; color:' + badgeColor + '; border:1px solid ' + badgeBorder + ';">변동 ' + h.lastCashChangeText + '</span>';
+        var badgeBg = isPositiveCash ? '#fef2f2' : '#eff6ff';
+        var badgeColor = isPositiveCash ? '#b91c1c' : '#1d4ed8';
+        var badgeBorder = isPositiveCash ? '#fecaca' : '#bfdbfe';
+        cashChangeBadge = '<span style="display:inline-flex; align-items:center; white-space:nowrap; margin-left:5px; font-size:0.65rem; font-weight:800; padding:1px 6px; border-radius:4px; background:' + badgeBg + '; color:' + badgeColor + '; border:1px solid ' + badgeBorder + ';">' + h.lastCashChangeText + '</span>';
         var subParts = [];
         if (h.lastCashChangeReason) subParts.push(h.lastCashChangeReason + (h.lastCashUpdatedAt ? ' (' + h.lastCashUpdatedAt + ')' : ''));
         if (h.lastCashWarningText) subParts.push('⚠️ ' + h.lastCashWarningText);
         if (subParts.length) {
-          cashChangeDetailHtml = '<div style="font-size:0.68rem; color:' + (h.lastCashWarningText ? '#b45309' : '#047857') + '; font-weight:700; margin-top:3px;">' + subParts.join(' · ') + '</div>';
+          cashChangeDetailHtml = '<div style="font-size:0.68rem; color:' + (h.lastCashWarningText ? '#b45309' : '#b91c1c') + '; font-weight:700; margin-top:3px;">' + subParts.join(' · ') + '</div>';
         }
       }
 
-      var freq = h.divFreq || 'quarterly', acct = h.account || '일반계좌';
+      var freq = h.divFreq || 'quarterly';
+      var acct = h.account || '일반계좌';
       var avgTxt = isCashItem
         ? (h.currency === 'USD' ? '단가 $1' : '단가 1원')
         : (h.currency === 'USD'
@@ -641,7 +665,9 @@ function renderAll() {
       var priceTxt = isCashItem
         ? (h.currency === 'USD' ? '$1.00 (≈' + Math.round(fx).toLocaleString('ko-KR') + '원)' : '1원')
         : (h.currency === 'USD' ? '$' + effPrice.toFixed(2) : Math.round(effPrice).toLocaleString('ko-KR') + '원');
-      var bucketOpts = state.buckets.map(function(b) { return '<option value="' + b.key + '"' + (h.bucket === b.key ? ' selected' : '') + '>' + b.key + '</option>'; }).join('');
+      var bucketOpts = state.buckets.map(function(b) {
+        return '<option value="' + b.key + '"' + (h.bucket === b.key ? ' selected' : '') + '>' + b.key + '</option>';
+      }).join('');
 
       var acctOptionsList = ['중개형 ISA', '연금저축', '일반계좌', '기타'];
       if (acct && acctOptionsList.indexOf(acct) === -1) {
@@ -664,8 +690,8 @@ function renderAll() {
       }
       actionBtns.push('<button type="button" class="btn-del-sm" data-removeid="' + h.id + '">삭제</button>');
 
-      var cardHighlightStyle = (isCashItem && h.lastCashChangeText)
-        ? ' style="border-left:3px solid ' + (String(h.lastCashChangeText).indexOf('+') === 0 ? '#047857' : '#d97706') + ';"'
+      var cardHighlightStyle = (isCashItem && valKRW > 0 && h.lastCashChangeText)
+        ? ' style="border-left:3px solid ' + (String(h.lastCashChangeText).indexOf('+') === 0 ? '#b91c1c' : '#1d4ed8') + ';"'
         : '';
 
       return (
@@ -678,7 +704,7 @@ function renderAll() {
             '</div>' +
             '<div class="h-amount">' +
               '<div>' + formatKRW(valKRW) + '</div>' +
-              '<div class="h-pnl ' + pnlClass + '">' + pnlSign + formatKRW(itemPnlKRW) + ' (' + pnlSign + itemRetPct.toFixed(1) + '%)</div>' +
+              '<div class="h-pnl ' + pnlClass + '">' + pnlSign + formatKRW(displayPnlKRW) + ' (' + pctText + ')</div>' +
             '</div>' +
           '</div>' +
           '<div class="h-footer-mini">' +
