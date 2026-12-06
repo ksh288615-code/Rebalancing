@@ -1205,33 +1205,49 @@ function updateBuyPreview() {
 
   var sel = document.getElementById('tradeTicker');
   var h = sel ? state.holdings.find(function(x) { return x.id === sel.value; }) : null;
-  if (!h) { box.style.display = 'none'; return; }
-
-  var qty = parseFloat(document.getElementById('tradeQty').value) || 0;
-  var symU = String(h.symbol || h.id || '').toUpperCase().trim();
-  var buyPrice = isCashSymbol(symU) ? getCashUnitPrice(symU) : (parseFloat(document.getElementById('tradePrice').value) || 0);
-  var fx = Number(state.fxRate) || 1327.73;
-  if (!isFinite(fx) || fx <= 0) fx = 1327.73;
-  var totalUnitAmt = qty * buyPrice;
-
-  if (!isFinite(totalUnitAmt) || totalUnitAmt <= 0) {
+  if (!h) {
     box.style.display = 'none';
     return;
   }
 
-  var usdAmt = h.currency === 'USD' ? totalUnitAmt : (totalUnitAmt / fx);
-  var krwAmt = h.currency === 'USD' ? (totalUnitAmt * fx) : totalUnitAmt;
-  var usdText = '$' + usdAmt.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  var krwText = formatKRW(krwAmt);
+  var rawQty = parseFloat(document.getElementById('tradeQty').value);
+  var hasQtyInput = isFinite(rawQty) && rawQty > 0;
+  var qty = hasQtyInput ? rawQty : 0;
 
-  var mainText = h.currency === 'USD'
-    ? (usdText + ' <span style="color:#047857;">(약 ' + krwText + ')</span>')
-    : (krwText + ' <span style="color:#047857;">(약 ' + usdText + ')</span>');
+  var symU = String(h.symbol || h.id || '').toUpperCase().trim();
+  var buyPrice = isCashSymbol(symU)
+    ? getCashUnitPrice(symU)
+    : (parseFloat(document.getElementById('tradePrice').value) || Number(h.price) || 0);
+
+  var fx = Number(state.fxRate) || 1327.73;
+  if (!isFinite(fx) || fx <= 0) fx = 1327.73;
+
+  var totalUnitAmt = qty * buyPrice;
+  var unitPriceUsd = h.currency === 'USD' ? buyPrice : (buyPrice / fx);
+  var unitPriceKrw = h.currency === 'USD' ? (buyPrice * fx) : buyPrice;
+
+  var usdAmt = hasQtyInput ? (h.currency === 'USD' ? totalUnitAmt : (totalUnitAmt / fx)) : unitPriceUsd;
+  var krwAmt = hasQtyInput ? (h.currency === 'USD' ? (totalUnitAmt * fx) : totalUnitAmt) : unitPriceKrw;
+
+  var usdText = (isFinite(usdAmt) && usdAmt > 0)
+    ? ('$' + usdAmt.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
+    : '$0.00';
+  var krwText = (isFinite(krwAmt) && krwAmt > 0)
+    ? formatKRW(krwAmt)
+    : '0원';
+
+  var amountLine = hasQtyInput
+    ? (h.currency === 'USD'
+        ? ('예상 매수 금액: <b>' + usdText + ' <span style="color:#047857;">(약 ' + krwText + ')</span></b>')
+        : ('예상 매수 금액: <b>' + krwText + ' <span style="color:#047857;">(약 ' + usdText + ')</span></b>'))
+    : (h.currency === 'USD'
+        ? ('1단위 기준: <b>' + usdText + ' <span style="color:#64748b;">(약 ' + krwText + ')</span></b> · 수량 입력 시 합산')
+        : ('1단위 기준: <b>' + krwText + ' <span style="color:#64748b;">(약 ' + usdText + ')</span></b> · 수량 입력 시 합산'));
 
   box.style.display = 'block';
   box.innerHTML =
-    '<div>계좌: <b>' + (h.account || '일반계좌') + '</b> · 현재 보유 <b>' + (Number(h.qty) || 0) + '</b></div>' +
-    '<div>예상 매수 금액: <b>' + mainText + '</b></div>';
+    '<div>계좌: <b>' + (h.account || '일반계좌') + '</b> · 보유 <b>' + (Number(h.qty) || 0) + '</b></div>' +
+    '<div>' + amountLine + '</div>';
 }
 
 function setTradeSide(side) {
