@@ -431,12 +431,7 @@ function renderAll() {
   targetSummaryEl.style.color = Math.abs(targetSum - 100) < 0.15 ? '#047857' : '#b45309';
   targetSummaryEl.textContent = '합계 ' + targetSum.toFixed(1) + '%';
 
-  var prevHist = Array.isArray(state.dailyHistory) && state.dailyHistory.length > 1
-    ? state.dailyHistory[state.dailyHistory.length - 2]
-    : null;
-  var prevBucketPctMap = (prevHist && prevHist.bucketPct) || {};
-
-  recordDailySnapshot(grandTotal, totalPrincipalKRW, pnlTotals, totals);
+  recordDailySnapshot(grandTotal, totalPrincipalKRW, pnlTotals);
   latestPortfolioSnapshot = {
     grandTotal: grandTotal,
     totalPrincipalKRW: totalPrincipalKRW,
@@ -583,20 +578,7 @@ function renderAll() {
     var overBadge = (grandTotal > 0 && pct > OVERWEIGHT_TRIM_PCT) ? '<span style="margin-left:5px; font-size:0.64rem; background:#fef2f2; color:#b91c1c; padding:1px 5px; border-radius:4px;">30% 초과</span>' : '';
     var pnlSign = pnl > 0 ? '+' : '', pnlColor = pnl > 0 ? '#b91c1c' : (pnl < 0 ? '#1d4ed8' : '#64748b');
     var delBtnHtml = canDeleteBucket ? '<button type="button" class="btn-del-sm" data-delbucket="' + encodeURIComponent(b.key) + '">삭제</button>' : '';
-
-    var rawPrevPct = prevBucketPctMap.hasOwnProperty(b.key) ? Number(prevBucketPctMap[b.key]) : null;
-    if (rawPrevPct === null && prevHist && prevHist.total > 0 && prevHist.bucketPnl && typeof prevHist.bucketPnl[b.key] === 'number') {
-      var approxPrevBucketVal = Math.max(0, Number(prevHist.bucketPnl[b.key]) || 0);
-      if (approxPrevBucketVal > 0) {
-        rawPrevPct = (approxPrevBucketVal / prevHist.total) * 100;
-      }
-    }
-    var pctDiff = (typeof rawPrevPct === 'number' && !isNaN(rawPrevPct) && grandTotal > 0) ? (pct - rawPrevPct) : 0;
-    var pctDiffHtml = Math.abs(pctDiff) >= 0.05
-      ? ' <span style="color:' + (pctDiff > 0 ? '#b91c1c' : '#1d4ed8') + '; font-size:0.72rem; font-weight:800;">(' + (pctDiff > 0 ? '+' : '') + pctDiff.toFixed(1) + '%p)</span>'
-      : '';
-
-    return '<div class="bucket-row-card"><div class="b-top"><span>' + b.key + overBadge + '</span><div class="b-right"><span class="target-box">목표 <input type="number" class="target-pct-input" data-bucket="' + b.key + '" value="' + tPct + '" min="0" max="100" step="0.5" />%</span>' + delBtnHtml + '</div></div><div class="progress-track"><div class="progress-fill" style="width:' + Math.min(100, pct) + '%; background:' + b.color + ';"></div><div class="progress-pin" style="left:' + Math.min(98, Math.max(2, tPct)).toFixed(1) + '%;"></div></div><div class="b-meta"><span><b>' + pct.toFixed(1) + '%</b>' + pctDiffHtml + ' · ' + formatKRW(val) + '</span><span style="color:' + pnlColor + '; font-weight:700;">' + pnlSign + formatKRW(pnl) + ' (' + pnlSign + retPct.toFixed(1) + '%)</span></div><div class="b-meta" style="margin-top:2px;"><span>원금 ' + formatKRW(principal) + '</span><span>부족 ' + formatKRW(gapVal) + '</span></div></div>';
+    return '<div class="bucket-row-card"><div class="b-top"><span>' + b.key + overBadge + '</span><div class="b-right"><span class="target-box">목표 <input type="number" class="target-pct-input" data-bucket="' + b.key + '" value="' + tPct + '" min="0" max="100" step="0.5" />%</span>' + delBtnHtml + '</div></div><div class="progress-track"><div class="progress-fill" style="width:' + Math.min(100, pct) + '%; background:' + b.color + ';"></div><div class="progress-pin" style="left:' + Math.min(98, Math.max(2, tPct)).toFixed(1) + '%;"></div></div><div class="b-meta"><span><b>' + pct.toFixed(1) + '%</b> · ' + formatKRW(val) + '</span><span style="color:' + pnlColor + '; font-weight:700;">' + pnlSign + formatKRW(pnl) + ' (' + pnlSign + retPct.toFixed(1) + '%)</span></div><div class="b-meta" style="margin-top:2px;"><span>원금 ' + formatKRW(principal) + '</span><span>부족 ' + formatKRW(gapVal) + '</span></div></div>';
   }).join('');
 
   var symbolCountMap = {};
@@ -609,8 +591,8 @@ function renderAll() {
   var filtered = state.holdings.filter(function(h) {
     if (activeAccountFilter === 'ALL') return true;
     var acct = h.account || '일반계좌';
-    var cat = getHoldingAccountCategory(h);
-    return cat === activeAccountFilter || acct === activeAccountFilter;
+    var cat = h.accountCategory || resolveAccountCategory(acct);
+    return acct === activeAccountFilter || cat === activeAccountFilter || acct.indexOf(activeAccountFilter) !== -1;
   });
   var filteredSum = filtered.reduce(function(acc, h) {
     var symU = String(h.symbol || h.id || '').toUpperCase().trim();
@@ -676,7 +658,6 @@ function renderAll() {
 
       var freq = h.divFreq || 'quarterly';
       var acct = h.account || '일반계좌';
-      var acctCat = getHoldingAccountCategory(h);
       var avgTxt = isCashItem
         ? (h.currency === 'USD' ? '단가 $1' : '단가 1원')
         : (h.currency === 'USD'
@@ -690,11 +671,11 @@ function renderAll() {
       }).join('');
 
       var acctOptionsList = ['중개형 ISA', '연금저축', '일반계좌', '기타'];
-      if (acctCat && acctOptionsList.indexOf(acctCat) === -1) {
-        acctOptionsList.unshift(acctCat);
+      if (acct && acctOptionsList.indexOf(acct) === -1) {
+        acctOptionsList.unshift(acct);
       }
       var acctOpts = acctOptionsList.map(function(opt) {
-        return '<option value="' + opt + '"' + (acctCat === opt ? ' selected' : '') + '>' + opt + '</option>';
+        return '<option value="' + opt + '"' + (acct === opt ? ' selected' : '') + '>' + opt + '</option>';
       }).join('');
 
       var isEditOpen = !!expandedHoldingEditIds[h.id];
