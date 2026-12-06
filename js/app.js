@@ -632,7 +632,7 @@ function copyReport() {
     lines.push('[' + proj.years + '년 예측 · 1단계 월 ' + state.projMonthlyAddMan + '만 → ' + state.projStep2AfterYear + '년 후 월 ' + state.projStep2MonthlyMan + '만]');
     lines.push('- 현재비중 유지: ' + (lastP.curRetPct >= 0 ? '+' : '') + lastP.curRetPct.toFixed(1) + '% (' + Math.round(lastP.curAsset / 10000).toLocaleString('ko-KR') + '만)');
     lines.push('- 목표비중 완성: ' + (lastP.targetRetPct >= 0 ? '+' : '') + lastP.targetRetPct.toFixed(1) + '% (' + Math.round(lastP.targetAsset / 10000).toLocaleString('ko-KR') + '만)');
-    lines.push('- 목표+하이브리드: ' + (lastP.hybridRetPct >= 0 ? '+' : '') + lastP.hybridRetPct.toFixed(1) + '% (' + Math.round(lastP.hybridAsset / 10000).toLocaleString('ko-KR') + '만)');
+    lines.push('- 목표+초과비중 리밸런싱: ' + (lastP.hybridRetPct >= 0 ? '+' : '') + lastP.hybridRetPct.toFixed(1) + '% (' + Math.round(lastP.hybridAsset / 10000).toLocaleString('ko-KR') + '만)');
   }
 
   var text = lines.join('\n'), box = document.getElementById('copyBox');
@@ -640,6 +640,147 @@ function copyReport() {
   try { document.execCommand('copy'); } catch (e) {}
   if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).catch(function() {});
   showToast('요약 텍스트가 복사되었습니다');
+}
+
+function copyAiReviewPrompt() {
+  var res = getBucketTotals(false);
+  var pnlSign = res.totalPnlKRW > 0 ? '+' : '';
+  var divInfo = computeDividends(res.grandTotal, res.fx);
+  var cgtInfo = computeCapitalGainsTax();
+  var priorities = computeUnifiedPriorities(res, res.grandTotal, res.fx);
+  var proj = typeof computeProjectionSeries === 'function'
+    ? computeProjectionSeries(latestPortfolioSnapshot)
+    : { years: state.projYears || 5, points: [] };
+  var lastP = proj.points && proj.points[proj.points.length - 1];
+
+  function fmtUnitPrice(h) {
+    if (!h) return '-';
+    var p = Number(h.price) || 0;
+    return h.currency === 'USD'
+      ? '$' + p.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+      : Math.round(p).toLocaleString('ko-KR') + '원';
+  }
+
+  function fmtUnitLabel(h) {
+    var sym = String((h && (h.symbol || h.id)) || '').toUpperCase().trim();
+    return (typeof isPhysicalGoldSymbol === 'function' && isPhysicalGoldSymbol(sym)) ? 'g' : '주';
+  }
+
+  var lines = [
+    '아래 내 현재 포트폴리오 현황과 버킷별 종목 구성을 보고 다음 5가지를 냉정하게 평가해 줘.',
+    '[운용 원칙: 목표 비중 대비 초과비중 리밸런싱(30% 초과 경고) + RSI·공포탐욕 기반 저점 우선 분할매수 + 계좌별 절세 배분]',
+    '1) 버킷별 목표 비중 대비 괴리율 및 비중 30% 초과 리밸런싱·매도 시급성',
+    '2) 버킷 내 종목 구성의 중복·편중 여부 및 RSI 저점·공포탐욕 기준 오늘 추가 매수 우선순위 검증',
+    '3) 시장 급락(나스닥 하락 등) 대비 방어 자산(금 현물 등) 비중과 저점 스위칭 여력 점검',
+    '4) 계좌별(중개형 ISA·연금저축·일반계좌) 배당 및 양도세 절세 효율성',
+    '5) 향후 적립 및 리밸런싱 관점의 구체적 액션 플랜',
+    '',
+    '=== [1. 계좌·자산 총괄] ===',
+    '- 총평가액: ' + formatKRW(res.grandTotal) + ' / 총원금: ' + formatKRW(res.totalPrincipalKRW) + ' / 손익: ' + pnlSign + formatKRW(res.totalPnlKRW) + ' (' + pnlSign + res.totalReturnPct.toFixed(2) + '%)',
+    '- 환율 기준: USD/KRW ' + Number(state.fxRate || 1327.73).toLocaleString('ko-KR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '원',
+    '- 시장 심리: 미국 공포·탐욕 ' + getFearGreedLabel(state.fearGreed) + ' · 코인 공탐 ' + getFearGreedLabel(state.cryptoFearGreed),
+    '- 배당 전망: ' + divInfo.curMonth + '월 세후 ' + formatKRW(divInfo.thisMonthNetKRW) + ' (세전 ' + formatKRW(divInfo.thisMonthGrossKRW) + ') / 연간 세후 ' + formatKRW(divInfo.annualNetKRW) + ' (연배당률 ' + (divInfo.yieldPct || 0).toFixed(2) + '%)',
+    '- 세금 전망: ' + cgtInfo.year + '년 예상 양도세(일반계좌 해외주식) ' + formatKRW(cgtInfo.estimatedTaxKRW) + ' (매도기준 +' + (state.sellReturnThreshold || 25) + '%)',
+    '',
+    '=== [2. 버킷별 현황 및 보유 종목] ==='
+  ];
+
+  (state.buckets || []).forEach(function(b) {
+    var bVal = (res.totals && res.totals[b.key]) || 0;
+    var bPrin = (res.principalTotals && res.principalTotals[b.key]) || 0;
+    var bRet = (res.returnPctTotals && res.returnPctTotals[b.key]) || 0;
+    var bPct = res.grandTotal > 0 ? (bVal / res.grandTotal) * 100 : 0;
+    var tPct = typeof b.targetPct === 'number' ? b.targetPct : 0;
+    var gapPct = bPct - tPct;
+    var gapSign = gapPct > 0 ? '+' : '';
+    var bRetSign = bRet > 0 ? '+' : '';
+    var over30Txt = (res.grandTotal > 0 && bPct > 30) ? ' [30%초과]' : '';
+
+    var prioMatch = priorities.find(function(p) { return p.key === b.key; });
+    var extraMeta = prioMatch ? (' · RSI ' + prioMatch.rsi + ' · 점수 ' + prioMatch.score + '점') : '';
+
+    lines.push(
+      '■ 버킷: ' + b.key + over30Txt +
+      ' | 현재 ' + bPct.toFixed(1) + '% (목표 ' + tPct.toFixed(1) + '%, 괴리 ' + gapSign + gapPct.toFixed(1) + '%p)' +
+      ' | 평가 ' + formatKRW(bVal) + ' (원금 ' + formatKRW(bPrin) + ', ' + bRetSign + bRet.toFixed(1) + '%)' +
+      extraMeta
+    );
+
+    var bucketHoldings = (state.holdings || []).filter(function(h) {
+      return h && h.bucket === b.key;
+    });
+
+    if (!bucketHoldings.length) {
+      lines.push('   └ (보유 종목 없음)');
+    } else {
+      bucketHoldings.forEach(function(h) {
+        var mult = h.currency === 'USD' ? res.fx : 1;
+        var hVal = (Number(h.qty) || 0) * (Number(h.price) || 0) * mult;
+        var hPrin = typeof getHoldingPrincipalKRW === 'function' ? getHoldingPrincipalKRW(h, res.fx) : hVal;
+        var hPnl = hVal - hPrin;
+        var hRet = hPrin > 0 ? (hPnl / hPrin) * 100 : 0;
+        var hRetSign = hRet > 0 ? '+' : '';
+        var hShareInTotal = res.grandTotal > 0 ? ((hVal / res.grandTotal) * 100).toFixed(1) : '0.0';
+        var sym = String(h.symbol || h.id || '').toUpperCase().trim();
+        var unit = fmtUnitLabel(h);
+
+        lines.push(
+          '   └ ' + (h.name || sym) + (sym && sym !== (h.name || '').toUpperCase() ? ' (' + sym + ')' : '') +
+          ' [' + (h.account || '일반계좌') + ']' +
+          ' · ' + (Number(h.qty) || 0) + unit +
+          ' · 현재가 ' + fmtUnitPrice(h) +
+          ' · 평가 ' + formatKRW(hVal) + ' (전체 ' + hShareInTotal + '%)' +
+          ' · 수익 ' + hRetSign + hRet.toFixed(1) + '%' +
+          ' · 배당 ' + (Number(h.divYield) || 0).toFixed(1) + '% (' + (h.divFreq || 'none') + ')'
+        );
+      });
+    }
+  });
+
+  lines.push('', '=== [3. 매수 우선순위 및 매도 신호] ===');
+  priorities.forEach(function(p, idx) {
+    var sig = typeof evaluateBuyActionSignal === 'function'
+      ? evaluateBuyActionSignal(p)
+      : { badge: p.eligible ? '매수 후보' : '보류', reason: '' };
+    var allocTxt = (!p.sellRecommend && p.eligible && p.allocKRW > 0)
+      ? ' · 배분 ' + formatKRW(p.allocKRW)
+      : '';
+    var sellTxt = p.sellRecommend
+      ? ' · 매도신호(' + (p.sellReasons || []).join(', ') + ', 정리 ' + formatKRW(p.trimAmountKRW || 0) + ')'
+      : '';
+    lines.push(
+      (idx + 1) + '순위 ' + p.key +
+      ' [' + sig.badge + ']' +
+      ' · ' + p.score + '점 · RSI ' + p.rsi +
+      ' · ' + p.pct.toFixed(1) + '%/' + p.targetPct.toFixed(0) + '%' +
+      allocTxt +
+      sellTxt
+    );
+  });
+
+  if (lastP) {
+    lines.push(
+      '',
+      '=== [4. 장기 적립 예측 (' + proj.years + '년 · 1단계 월 ' + state.projMonthlyAddMan + '만 → ' + state.projStep2AfterYear + '년 후 월 ' + state.projStep2MonthlyMan + '만)] ===',
+      '- 현재비중 유지: ' + (lastP.curRetPct >= 0 ? '+' : '') + lastP.curRetPct.toFixed(1) + '% (' + Math.round(lastP.curAsset / 10000).toLocaleString('ko-KR') + '만)',
+      '- 목표비중 완성: ' + (lastP.targetRetPct >= 0 ? '+' : '') + lastP.targetRetPct.toFixed(1) + '% (' + Math.round(lastP.targetAsset / 10000).toLocaleString('ko-KR') + '만)',
+      '- 목표+초과비중 리밸런싱: ' + (lastP.hybridRetPct >= 0 ? '+' : '') + lastP.hybridRetPct.toFixed(1) + '% (' + Math.round(lastP.hybridAsset / 10000).toLocaleString('ko-KR') + '만)'
+    );
+  }
+
+  var text = lines.join('\n');
+  var box = document.getElementById('copyBox');
+  if (box) {
+    box.style.display = 'block';
+    box.value = text;
+    box.focus();
+    box.select();
+  }
+  try { document.execCommand('copy'); } catch (e) {}
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).catch(function() {});
+  }
+  showToast('AI 평가 질문 프롬프트가 복사되었습니다');
 }
 
 function exportBackupJson() {
@@ -895,6 +1036,8 @@ document.addEventListener('DOMContentLoaded', function() {
   document.getElementById('newTickerCode').addEventListener('keydown', function(e) { if (e.key === 'Enter') { e.preventDefault(); addCustomStock(); } });
   document.getElementById('btnResetAll').addEventListener('click', resetAllData);
   document.getElementById('btnCopyReport').addEventListener('click', copyReport);
+  var btnCopyAi = document.getElementById('btnCopyAiPrompt');
+  if (btnCopyAi) btnCopyAi.addEventListener('click', copyAiReviewPrompt);
   document.getElementById('btnExportJson').addEventListener('click', exportBackupJson);
   document.getElementById('btnImportJson').addEventListener('click', importBackupJson);
 
