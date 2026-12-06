@@ -344,7 +344,7 @@ function renderAll() {
     if (firstWarnAlert) {
       bioCautionHtml = '<div class="bio-caution-line">' + p.key + ' 내 바이오 [' + firstWarnAlert.assetName + '] 주의: ' + firstWarnAlert.note + '</div>';
     } else if (firstPosAlert) {
-      bioCautionHtml = '<div class="bio-positive-line">' + p.key + ' 내 바이오 [' + firstPosAlert.assetName + '] 호재: ' + firstPosAlert.note + '</div>';
+      bioCautionHtml = '<div class="bio-positive-line">' + p.key + ' 내 바이오 [' + firstPosAlert.assetName + '] 호재: ' + firstWarnAlert.note + '</div>';
     } else if (firstAnyBioAlert) {
       bioCautionHtml = '<div class="bio-caution-line">' + p.key + ' 내 바이오 [' + firstAnyBioAlert.assetName + '] 주의·점검: ' + (firstAnyBioAlert.note || '수주 기대 및 단기 변동성 점검') + '</div>';
     }
@@ -653,6 +653,27 @@ function copyAiReviewPrompt() {
     : { years: state.projYears || 5, points: [] };
   var lastP = proj.points && proj.points[proj.points.length - 1];
 
+  var computedYieldPct = (typeof divInfo.yieldPct === 'number' && !isNaN(divInfo.yieldPct) && divInfo.yieldPct > 0)
+    ? divInfo.yieldPct
+    : (res.grandTotal > 0 ? (((Number(divInfo.annualGrossKRW) || Number(divInfo.annualNetKRW) || 0) / res.grandTotal) * 100) : 0);
+
+  var accountTotals = {};
+  var accountCounts = {};
+  (state.holdings || []).forEach(function(h) {
+    if (!h) return;
+    var acct = String(h.account || '일반계좌').trim() || '일반계좌';
+    var mult = h.currency === 'USD' ? res.fx : 1;
+    var val = (Number(h.qty) || 0) * (Number(h.price) || 0) * mult;
+    accountTotals[acct] = (accountTotals[acct] || 0) + val;
+    accountCounts[acct] = (accountCounts[acct] || 0) + 1;
+  });
+
+  var accountSummaryParts = Object.keys(accountTotals).map(function(acct) {
+    var v = accountTotals[acct] || 0;
+    var share = res.grandTotal > 0 ? ((v / res.grandTotal) * 100).toFixed(1) : '0.0';
+    return acct + ' ' + formatKRW(v) + ' (' + share + '%, ' + (accountCounts[acct] || 0) + '종목)';
+  });
+
   function fmtUnitPrice(h) {
     if (!h) return '-';
     var p = Number(h.price) || 0;
@@ -668,18 +689,20 @@ function copyAiReviewPrompt() {
 
   var lines = [
     '아래 내 현재 포트폴리오 현황과 버킷별 종목 구성을 보고 다음 5가지를 냉정하게 평가해 줘.',
-    '[운용 원칙: 목표 비중 대비 초과비중 리밸런싱(30% 초과 경고) + RSI·공포탐욕 기반 저점 우선 분할매수 + 계좌별 절세 배분]',
+    '[운용 원칙: 목표 비중 대비 초과비중 리밸런싱(30% 초과 경고) + RSI·공포탐욕 기반 저점 우선 분할매수 + 방어 자산(금 현물 등) 목표 비중 우선 확보 후 시장 하락(나스닥 고점 대비 -15~-20% 등) 시 스위칭 여력 점검 + 계좌별 절세 배분]',
+    '[산식 안내: 버킷 RSI·점수·매수/매도 시그널은 앱의 통합 우선순위 산식(비중 괴리·RSI·변동성·수익률·심리 반영) 기준이며, 연배당률은 연간 예상 배당/총평가액 기준임]',
     '1) 버킷별 목표 비중 대비 괴리율 및 비중 30% 초과 리밸런싱·매도 시급성',
-    '2) 버킷 내 종목 구성의 중복·편중 여부 및 RSI 저점·공포탐욕 기준 오늘 추가 매수 우선순위 검증',
-    '3) 시장 급락(나스닥 하락 등) 대비 방어 자산(금 현물 등) 비중과 저점 스위칭 여력 점검',
-    '4) 계좌별(중개형 ISA·연금저축·일반계좌) 배당 및 양도세 절세 효율성',
+    '2) 버킷 내 종목 구성의 중복·편중 여부 및 RSI·공포탐욕 기준 오늘 추가 매수 우선순위 검증',
+    '3) 방어 자산(금 현물 등) 현재 비중·목표 달성도 및 나스닥 등 주요 지수 하락 시 스위칭 실행 조건·여력 점검',
+    '4) 계좌별(중개형 ISA·연금저축·일반계좌) 비중·배당과세·해외주식 250만 원 양도세 공제 기준 절세 효율성',
     '5) 향후 적립 및 리밸런싱 관점의 구체적 액션 플랜',
     '',
     '=== [1. 계좌·자산 총괄] ===',
     '- 총평가액: ' + formatKRW(res.grandTotal) + ' / 총원금: ' + formatKRW(res.totalPrincipalKRW) + ' / 손익: ' + pnlSign + formatKRW(res.totalPnlKRW) + ' (' + pnlSign + res.totalReturnPct.toFixed(2) + '%)',
+    '- 계좌별 현황: ' + (accountSummaryParts.length ? accountSummaryParts.join(' · ') : '보유 종목 없음'),
     '- 환율 기준: USD/KRW ' + Number(state.fxRate || 1327.73).toLocaleString('ko-KR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '원',
     '- 시장 심리: 미국 공포·탐욕 ' + getFearGreedLabel(state.fearGreed) + ' · 코인 공탐 ' + getFearGreedLabel(state.cryptoFearGreed),
-    '- 배당 전망: ' + divInfo.curMonth + '월 세후 ' + formatKRW(divInfo.thisMonthNetKRW) + ' (세전 ' + formatKRW(divInfo.thisMonthGrossKRW) + ') / 연간 세후 ' + formatKRW(divInfo.annualNetKRW) + ' (연배당률 ' + (divInfo.yieldPct || 0).toFixed(2) + '%)',
+    '- 배당 전망: ' + divInfo.curMonth + '월 세후 ' + formatKRW(divInfo.thisMonthNetKRW) + ' (세전 ' + formatKRW(divInfo.thisMonthGrossKRW) + ') / 연간 세후 ' + formatKRW(divInfo.annualNetKRW) + ' (연배당률 ' + computedYieldPct.toFixed(2) + '%)',
     '- 세금 전망: ' + cgtInfo.year + '년 예상 양도세(일반계좌 해외주식) ' + formatKRW(cgtInfo.estimatedTaxKRW) + ' (매도기준 +' + (state.sellReturnThreshold || 25) + '%)',
     '',
     '=== [2. 버킷별 현황 및 보유 종목] ==='
@@ -697,7 +720,7 @@ function copyAiReviewPrompt() {
     var over30Txt = (res.grandTotal > 0 && bPct > 30) ? ' [30%초과]' : '';
 
     var prioMatch = priorities.find(function(p) { return p.key === b.key; });
-    var extraMeta = prioMatch ? (' · RSI ' + prioMatch.rsi + ' · 점수 ' + prioMatch.score + '점') : '';
+    var extraMeta = prioMatch ? (' · 산식RSI ' + prioMatch.rsi + ' · 산식점수 ' + prioMatch.score + '점') : '';
 
     lines.push(
       '■ 버킷: ' + b.key + over30Txt +
