@@ -4,8 +4,16 @@ var expandedPriorityKeys = {};
 var expandedHoldingEditIds = {};
 
 function refreshTradePreview() {
-  if (typeof updateBuyPreview === 'function') updateBuyPreview();
-  if (typeof updateSellPreview === 'function') updateSellPreview();
+  if (activeTradeSide === 'SELL') {
+    if (typeof updateSellPreview === 'function') updateSellPreview();
+  } else {
+    if (typeof updateBuyPreview === 'function') updateBuyPreview();
+    var box = document.getElementById('sellPreviewBox');
+    if (box) {
+      box.style.display = 'block';
+      box.style.visibility = 'visible';
+    }
+  }
 }
 
 function getCashBucketGuidance(p) {
@@ -1398,8 +1406,8 @@ document.addEventListener('DOMContentLoaded', function() {
   var qtyInputEl = document.getElementById('tradeQty');
   if (qtyInputEl) {
     qtyInputEl.addEventListener('input', function() {
-      if (typeof updateBuyPreview === 'function') updateBuyPreview();
-      if (typeof updateSellPreview === 'function') updateSellPreview();
+      refreshTradePreview();
+      setTimeout(refreshTradePreview, 0);
     });
   }
   document.getElementById('tradePrice').addEventListener('input', function() {
@@ -1407,6 +1415,18 @@ document.addEventListener('DOMContentLoaded', function() {
     refreshTradePreview();
   });
   document.getElementById('btnAddTrade').addEventListener('click', submitTrade);
+
+  var previewBoxEl = document.getElementById('sellPreviewBox');
+  if (previewBoxEl && typeof MutationObserver !== 'undefined') {
+    var boxGuardObserver = new MutationObserver(function() {
+      if (activeTradeSide === 'BUY' && previewBoxEl.style.display === 'none') {
+        previewBoxEl.style.display = 'block';
+        previewBoxEl.style.visibility = 'visible';
+        if (typeof updateBuyPreview === 'function') updateBuyPreview();
+      }
+    });
+    boxGuardObserver.observe(previewBoxEl, { attributes: true, attributeFilter: ['style', 'class'] });
+  }
 
   document.getElementById('btnAddCustomStock').addEventListener('click', addCustomStock);
   document.getElementById('newTickerCode').addEventListener('keydown', function(e) { if (e.key === 'Enter') { e.preventDefault(); addCustomStock(); } });
