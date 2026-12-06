@@ -531,7 +531,7 @@ function updateProjectionCrosshair(clientX) {
   var tSgn = item.targetRetPct >= 0 ? '+' : '';
   var cSgn = item.curRetPct >= 0 ? '+' : '';
   hud.innerHTML =
-    '<span><b>' + item.label + '</b> · 하이브리드 <b>' + hSgn + item.hybridRetPct.toFixed(1) + '%</b> (' + Math.round(item.hybridAsset / 10000).toLocaleString('ko-KR') + '만)</span>' +
+    '<span><b>' + item.label + '</b> · 초과비중 리밸런싱 <b>' + hSgn + item.hybridRetPct.toFixed(1) + '%</b> (' + Math.round(item.hybridAsset / 10000).toLocaleString('ko-KR') + '만)</span>' +
     '<span>목표 <b>' + tSgn + item.targetRetPct.toFixed(1) + '%</b> · 현재비중 <b>' + cSgn + item.curRetPct.toFixed(1) + '%</b></span>';
 }
 
@@ -540,7 +540,7 @@ function clearProjectionCrosshair() {
   if (vLine) vLine.style.display = 'none';
   var hud = document.getElementById('projHud');
   if (hud) {
-    hud.innerHTML = '<span>차트를 터치하거나 드래그하면 연차별 예상 자산·누적 수익률을 볼 수 있습니다</span><span id="projHudRight">하이브리드 알파 반영</span>';
+    hud.innerHTML = '<span>차트를 터치하거나 드래그하면 연차별 예상 자산·누적 수익률을 볼 수 있습니다</span><span id="projHudRight">초과비중 리밸런싱 반영</span>';
   }
 }
 
@@ -564,7 +564,7 @@ function renderProjectionChart(snap) {
   if (sumEl) sumEl.textContent = proj.years + '년 후 ' + rSgn + lastItem.hybridRetPct.toFixed(1) + '% (' + Math.round(lastItem.hybridAsset / 10000).toLocaleString('ko-KR') + '만)';
   if (gainEl) {
     gainEl.style.color = hybridGain >= 0 ? '#047857' : '#b91c1c';
-    gainEl.textContent = '하이브리드 차익 ' + hSgn + formatKRW(hybridGain);
+    gainEl.textContent = '리밸런싱 차익 ' + hSgn + formatKRW(hybridGain);
   }
 
   if (cardsEl) {
@@ -582,7 +582,7 @@ function renderProjectionChart(snap) {
         '<div class="pc-ret" style="color:#1d4ed8;">누적 ' + fmtRet(lastItem.targetRetPct) + '</div>' +
       '</div>' +
       '<div class="proj-compare-card" style="background:#ecfdf5; border-color:#a7f3d0;">' +
-        '<div class="pc-lbl" style="color:#047857;">목표+하이브리드</div>' +
+        '<div class="pc-lbl" style="color:#047857;">목표+초과비중 리밸런싱</div>' +
         '<div class="pc-val" style="color:#047857;">' + fmtManShort(lastItem.hybridAsset) + '</div>' +
         '<div class="pc-ret" style="color:#047857;">누적 ' + fmtRet(lastItem.hybridRetPct) + '</div>' +
       '</div>';
