@@ -415,7 +415,8 @@ async function fetchYahooPrePostLastPrice(yahooSym) {
 async function fetchYahooChart(yahooSym, allowIntradayExt, includeDivEvents) {
   if (!yahooSym) return null;
   const isFutures = /=F$/i.test(yahooSym);
-  const needIntraday = allowIntradayExt || isFutures;
+  const isCrypto = /-USD$/i.test(yahooSym);
+  const needIntraday = allowIntradayExt || isFutures || isCrypto;
   const rangeStr = includeDivEvents ? '2y' : '3mo';
   const eventsQuery = includeDivEvents ? '&events=div' : '';
 
@@ -453,32 +454,39 @@ async function fetchYahooChart(yahooSym, allowIntradayExt, includeDivEvents) {
     }
   }
 
-  if (rawBars.length) {
-    const rsis = calcWilderRsiSeries(rawBars.map((b) => b.c), 14);
-    rawBars.forEach((b, idx) => {
-      b.rsi = rsis[idx];
-    });
-  }
-
   const meta = (result && result.meta) || {};
   const metaReg =
     typeof meta.regularMarketPrice === 'number' && meta.regularMarketPrice > 0
       ? Number(meta.regularMarketPrice.toFixed(4))
       : null;
 
-  const latestFuturesPrice =
+  const latestLivePrice =
     (intradaySup && intradaySup.lastIntraday) ||
     (intradaySup && intradaySup.ext) ||
     metaReg ||
     (rawBars.length ? rawBars[rawBars.length - 1].c : null) ||
     (typeof meta.previousClose === 'number' && meta.previousClose > 0 ? meta.previousClose : null);
 
-  const regularPrice = isFutures
-    ? latestFuturesPrice
+  const regularPrice = (isFutures || isCrypto)
+    ? latestLivePrice
     : (metaReg ||
       (intradaySup && intradaySup.reg) ||
       (rawBars.length ? rawBars[rawBars.length - 1].c : null) ||
       (typeof meta.previousClose === 'number' && meta.previousClose > 0 ? meta.previousClose : null));
+
+  if (isCrypto && rawBars.length && typeof regularPrice === 'number' && regularPrice > 0) {
+    const lastBar = rawBars[rawBars.length - 1];
+    lastBar.c = regularPrice;
+    if (regularPrice > lastBar.h) lastBar.h = regularPrice;
+    if (regularPrice < lastBar.l) lastBar.l = regularPrice;
+  }
+
+  if (rawBars.length) {
+    const rsis = calcWilderRsiSeries(rawBars.map((b) => b.c), 14);
+    rawBars.forEach((b, idx) => {
+      b.rsi = rsis[idx];
+    });
+  }
 
   const metaExt =
     typeof meta.postMarketPrice === 'number' && meta.postMarketPrice > 0
@@ -490,6 +498,7 @@ async function fetchYahooChart(yahooSym, allowIntradayExt, includeDivEvents) {
   const candidateExt = (intradaySup && intradaySup.ext) || metaExt || null;
   const extPrice =
     !isFutures &&
+    !isCrypto &&
     candidateExt &&
     (!regularPrice || Math.abs(candidateExt - regularPrice) >= 0.005)
       ? candidateExt
