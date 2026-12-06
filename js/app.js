@@ -8,6 +8,30 @@ function refreshTradePreview() {
   if (typeof updateSellPreview === 'function') updateSellPreview();
 }
 
+function getCleanAccountBadgeText(h) {
+  if (!h) return '일반계좌';
+  var acctCat = typeof getHoldingAccountCategory === 'function'
+    ? getHoldingAccountCategory(h)
+    : String(h.account || '일반계좌').trim();
+  var rawAcct = String(h.account || '').trim();
+  if (!rawAcct || rawAcct === acctCat) return acctCat;
+
+  var parts = rawAcct
+    .split(/[·/|+]+/)
+    .map(function(s) { return s.trim(); })
+    .filter(Boolean);
+
+  var result = [];
+  parts.forEach(function(p) {
+    var norm = typeof resolveAccountCategory === 'function' ? resolveAccountCategory(p) : p;
+    if (norm === acctCat && p !== acctCat && parts.indexOf(acctCat) !== -1) return;
+    if (result.indexOf(p) === -1) result.push(p);
+  });
+
+  if (result.indexOf(acctCat) === -1) result.push(acctCat);
+  return result.join(' · ');
+}
+
 function getCashBucketGuidance(p) {
   var fng = Math.min(100, Math.max(0, Math.round(Number(state.fearGreed) || 50)));
   var dd = Number(state.nasdaqDrawdownPct) || 0;
@@ -517,7 +541,7 @@ function renderAll() {
     if (isTrimActive) {
       var sellListStr = (p.sellCandidates || []).slice(0, 2).map(function(sc) {
         var rSign = sc.retPct > 0 ? '+' : '';
-        return sc.name + ' [' + formatAccountBadgeText(sc) + '] (' + rSign + sc.retPct + '%)';
+        return sc.name + ' [' + getCleanAccountBadgeText(sc) + '] (' + rSign + sc.retPct + '%)';
       }).join(', ');
       sellDetailHtml =
         '<div class="sell-detail-box">' +
@@ -629,7 +653,7 @@ function renderAll() {
 
       var freq = h.divFreq || 'quarterly';
       var acctCat = getHoldingAccountCategory(h);
-      var acctBadgeText = formatAccountBadgeText(h);
+      var acctBadgeText = getCleanAccountBadgeText(h);
       var avgTxt = isCashItem
         ? (h.currency === 'USD' ? '단가 $1' : '단가 1원')
         : (h.currency === 'USD'
@@ -711,7 +735,7 @@ function renderAll() {
   } else {
     logEl.innerHTML = state.logs.map(function(l) {
       var isSell = l.side === 'SELL';
-      var logBadge = formatAccountBadgeText(l);
+      var logBadge = getCleanAccountBadgeText(l);
       var priceTxt = l.currency === 'USD' ? '$' + l.price : Number(l.price).toLocaleString('ko-KR') + '원';
       var gainVal = Number(l.realizedGainKRW) || 0;
       var gainHtml = isSell
@@ -795,7 +819,7 @@ function updateSellPreview() {
   box.style.display = 'block';
   var unitTxt = h.currency === 'USD' ? '평단 $' + avgCost.toFixed(2) + ' → 매도 $' + sellPrice.toFixed(2) : '평단 ' + Math.round(avgCost).toLocaleString('ko-KR') + '원 → 매도 ' + Math.round(sellPrice).toLocaleString('ko-KR') + '원';
   box.innerHTML =
-    '<div>계좌: <b>' + formatAccountBadgeText(h) + '</b> · 보유 <b>' + maxQty + '</b> · ' + unitTxt + '</div>' +
+    '<div>계좌: <b>' + getCleanAccountBadgeText(h) + '</b> · 보유 <b>' + maxQty + '</b> · ' + unitTxt + '</div>' +
     overWarnHtml +
     (!isCashSymbol(symU) ? ('<div>매도 현금 합산 예정: <b style="color:#047857;">' + proceedsTxt + '</b></div>') : '') +
     '<div>예상 실현손익: <b style="color:' + (gainKRW >= 0 ? '#b91c1c' : '#1d4ed8') + ';">' + (gainKRW > 0 ? '+' : '') + formatKRW(gainKRW) + '</b></div>';
@@ -929,7 +953,7 @@ function copyReport() {
     lines.push('[매도 추천]');
     sells.forEach(function(s) {
       var topSell = s.sellCandidates && s.sellCandidates[0];
-      var targetTxt = topSell ? (' · 대상: ' + topSell.name + ' [' + formatAccountBadgeText(topSell) + ']') : '';
+      var targetTxt = topSell ? (' · 대상: ' + topSell.name + ' [' + getCleanAccountBadgeText(topSell) + ']') : '';
       lines.push('- ' + s.key + ': ' + s.sellReasons.join(', ') + targetTxt + (s.trimAmountKRW > 0 ? ' · 권장 정리 약 ' + formatKRW(s.trimAmountKRW) : ''));
     });
   }
@@ -1117,7 +1141,7 @@ function copyAiReviewPrompt() {
 
         lines.push(
           '   └ ' + (h.name || sym) + (sym && sym !== (h.name || '').toUpperCase() ? ' (' + sym + ')' : '') +
-          ' [' + formatAccountBadgeText(h) + ']' +
+          ' [' + getCleanAccountBadgeText(h) + ']' +
           ' · ' + (Number(h.qty) || 0) + unit +
           ' · 단가 ' + fmtUnitPrice(h) +
           ' · 평가 ' + formatKRW(hVal) + ' (전체 ' + hShareInTotal + '%)' +
