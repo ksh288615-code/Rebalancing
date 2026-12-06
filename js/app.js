@@ -270,7 +270,7 @@ function renderParamLiveFeedback(res, grandTotal, fx) {
   var swInfo = typeof evaluateGoldNasdaqSwitching === 'function' ? evaluateGoldNasdaqSwitching(res, grandTotal, fx) : null;
 
   if (portHintEl && isaInfo) {
-    portHintEl.innerHTML = '등록 종목 평가액 <b>' + formatKRW(isaInfo.holdingsEvalKRW) + '</b> · 올해 잔여 한도 <b>' + formatKRW(isaInfo.annualRemainingKRW) + '</b> (누적 잔여 ' + formatKRW(isaInfo.totalRemainingKRW) + ')';
+    portHintEl.innerHTML = '등록 종목 평가액 <b>' + formatKRW(isaInfo.holdingsEvalKRW) + '</b> · 보유 기준 <b>' + formatKRW(isaInfo.effectivePrincipalKRW) + '</b> · 올해 잔여 <b>' + formatKRW(isaInfo.annualRemainingKRW) + '</b>';
   }
 
   if (!fbEl) return;
@@ -404,7 +404,7 @@ function renderAll() {
     if (firstWarnAlert) {
       compactBioTag = '<div class="p-bio-badge-row"><span class="p-bio-badge is-caution">' + firstWarnAlert.assetName + ' 주의</span></div>';
     } else if (firstPosAlert) {
-      compactBioTag = '<div class="p-bio-badge-row"><span class="p-bio-badge is-positive">' + firstWarnAlert.assetName + ' 호재</span></div>';
+      compactBioTag = '<div class="p-bio-badge-row"><span class="p-bio-badge is-positive">' + firstPosAlert.assetName + ' 호재</span></div>';
     } else if (firstAnyBioAlert) {
       compactBioTag = '<div class="p-bio-badge-row"><span class="p-bio-badge is-check">' + firstAnyBioAlert.assetName + ' 주의·점검</span></div>';
     }
@@ -963,8 +963,16 @@ document.addEventListener('DOMContentLoaded', function() {
 
   function handleAnnualIsaInput(rawVal) {
     var v = parseFloat(rawVal);
-    state.isaAnnualUsedKRW = (!isNaN(v) && v >= 0) ? Math.round(v) : 0;
-    if (typeof syncIsaInputsFromState === 'function') syncIsaInputsFromState();
+    var cleanWon = (!isNaN(v) && v >= 0) ? Math.round(v) : 0;
+    if (typeof setAnnualIsaDepositWon === 'function') {
+      setAnnualIsaDepositWon(cleanWon);
+    } else {
+      state.isaAnnualUsedKRW = cleanWon;
+      if ((Number(state.isaInitialBalanceKRW) || 0) < cleanWon) {
+        state.isaInitialBalanceKRW = cleanWon;
+      }
+      if (typeof syncIsaInputsFromState === 'function') syncIsaInputsFromState();
+    }
     saveState();
     renderAll();
   }
