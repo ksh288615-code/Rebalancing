@@ -1256,14 +1256,18 @@ function updateBuyPreview() {
     return;
   }
 
-  var rawQty = parseFloat(document.getElementById('tradeQty').value);
+  var qtyInp = document.getElementById('tradeQty');
+  var priceInp = document.getElementById('tradePrice');
+  var rawQty = qtyInp ? parseFloat(qtyInp.value) : NaN;
   var hasQtyInput = isFinite(rawQty) && rawQty > 0;
   var qty = hasQtyInput ? rawQty : 0;
 
   var symU = String(h.symbol || h.id || '').toUpperCase().trim();
+  var parsedPrice = priceInp ? parseFloat(priceInp.value) : NaN;
+  var fallbackPrice = Number(h.price) || Number(h.avgBuyPrice) || (state.regularPrices && (Number(state.regularPrices[symU]) || Number(state.regularPrices[h.id]))) || 0;
   var buyPrice = isCashSymbol(symU)
     ? getCashUnitPrice(symU)
-    : (parseFloat(document.getElementById('tradePrice').value) || Number(h.price) || 0);
+    : ((isFinite(parsedPrice) && parsedPrice > 0) ? parsedPrice : fallbackPrice);
 
   var fx = Number(state.fxRate) || 1327.73;
   if (!isFinite(fx) || fx <= 0) fx = 1327.73;
