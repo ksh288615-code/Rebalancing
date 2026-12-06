@@ -136,12 +136,24 @@
         <label for="todayBudget">오늘 투자금 (만 원)</label>
         <input type="number" id="todayBudget" value="50" min="0" step="5" />
       </div>
-      <div class="filter-strip" id="budgetQuickChips" style="margin-bottom:10px;">
+      <div class="filter-strip" id="budgetQuickChips" style="margin-bottom:8px;">
         <button type="button" class="quick-pick-btn" data-budget="10">10만</button>
         <button type="button" class="quick-pick-btn" data-budget="30">30만</button>
         <button type="button" class="quick-pick-btn" data-budget="50">50만</button>
         <button type="button" class="quick-pick-btn" data-budget="100">100만</button>
       </div>
+
+      <div class="field-grid-2" style="margin-bottom:10px;">
+        <div class="field-group" style="margin-bottom:0;">
+          <label for="isaAnnualUsedMan">올해 ISA 납입액 (만 원)</label>
+          <input type="number" id="isaAnnualUsedMan" class="field-input" value="0" min="0" max="2000" step="10" />
+        </div>
+        <div class="field-group" style="margin-bottom:0;">
+          <label for="nasdaqDrawdownInput">나스닥 고점 대비 낙폭 (%)</label>
+          <input type="number" id="nasdaqDrawdownInput" class="field-input" value="0" min="-90" max="50" step="1" />
+        </div>
+      </div>
+
       <div id="priorityList"></div>
 
       <div class="panel-card" style="margin-top:12px; margin-bottom:0; padding:12px;">
