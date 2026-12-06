@@ -1198,6 +1198,42 @@ function renderCapitalGainsSection(cgt) {
     '<div style="font-size:0.71rem; color:#64748b; line-height:1.45;">비과세·과세이연 계좌(중개형 ISA·연금저축) 및 국내주식 매도 실현손익: <b>' + (exemptGain > 0 ? '+' : '') + formatKRW(exemptGain) + '</b></div>';
 }
 
+function updateBuyPreview() {
+  var box = document.getElementById('sellPreviewBox');
+  if (!box) return;
+  if (activeTradeSide !== 'BUY') return;
+
+  var sel = document.getElementById('tradeTicker');
+  var h = sel ? state.holdings.find(function(x) { return x.id === sel.value; }) : null;
+  if (!h) { box.style.display = 'none'; return; }
+
+  var qty = parseFloat(document.getElementById('tradeQty').value) || 0;
+  var symU = String(h.symbol || h.id || '').toUpperCase().trim();
+  var buyPrice = isCashSymbol(symU) ? getCashUnitPrice(symU) : (parseFloat(document.getElementById('tradePrice').value) || 0);
+  var fx = Number(state.fxRate) || 1327.73;
+  if (!isFinite(fx) || fx <= 0) fx = 1327.73;
+  var totalUnitAmt = qty * buyPrice;
+
+  if (!isFinite(totalUnitAmt) || totalUnitAmt <= 0) {
+    box.style.display = 'none';
+    return;
+  }
+
+  var usdAmt = h.currency === 'USD' ? totalUnitAmt : (totalUnitAmt / fx);
+  var krwAmt = h.currency === 'USD' ? (totalUnitAmt * fx) : totalUnitAmt;
+  var usdText = '$' + usdAmt.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  var krwText = formatKRW(krwAmt);
+
+  var mainText = h.currency === 'USD'
+    ? (usdText + ' <span style="color:#047857;">(약 ' + krwText + ')</span>')
+    : (krwText + ' <span style="color:#047857;">(약 ' + usdText + ')</span>');
+
+  box.style.display = 'block';
+  box.innerHTML =
+    '<div>계좌: <b>' + (h.account || '일반계좌') + '</b> · 현재 보유 <b>' + (Number(h.qty) || 0) + '</b></div>' +
+    '<div>예상 매수 금액: <b>' + mainText + '</b></div>';
+}
+
 function setTradeSide(side) {
   activeTradeSide = side === 'SELL' ? 'SELL' : 'BUY';
   var btnBuy = document.getElementById('btnModeBuy'), btnSell = document.getElementById('btnModeSell');
@@ -1210,11 +1246,12 @@ function setTradeSide(side) {
   if (activeTradeSide === 'SELL') {
     if (qtyLbl) qtyLbl.textContent = '매도 수량';
     if (submitBtn) { submitBtn.textContent = '매도 반영 및 현금 합산'; submitBtn.classList.add('btn-sell-mode'); }
+    updateSellPreview();
   } else {
     if (qtyLbl) qtyLbl.textContent = '매수 수량';
     if (submitBtn) { submitBtn.textContent = '매수 반영 및 비중 재계산'; submitBtn.classList.remove('btn-sell-mode'); }
+    updateBuyPreview();
   }
-  updateSellPreview();
 }
 
 function applySellRatio(ratio) {
@@ -1373,7 +1410,8 @@ function prefillTradePrice() {
   if (!h) {
     document.getElementById('tradePrice').value = '';
     if (helperLbl) helperLbl.textContent = '금액 입력 시 수량 자동환산';
-    updateSellPreview();
+    if (activeTradeSide === 'SELL') updateSellPreview();
+    else updateBuyPreview();
     return;
   }
   var symU = String(h.symbol || h.id || '').toUpperCase().trim();
@@ -1381,7 +1419,8 @@ function prefillTradePrice() {
   document.getElementById('tradePriceLabel').textContent = '체결 단가 (' + unitTxt + ')';
   if (helperLbl) helperLbl.textContent = '금액 입력 시 수량 자동환산 (' + unitTxt + ')';
   document.getElementById('tradePrice').value = isCashSymbol(symU) ? getCashUnitPrice(symU) : h.price;
-  updateSellPreview();
+  if (activeTradeSide === 'SELL') updateSellPreview();
+  else updateBuyPreview();
 }
 
 async function verifyTickerAvailability(rawCode, matchedKnown) {
