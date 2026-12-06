@@ -62,6 +62,19 @@ function calcWilderRsiSeries(closes, period) {
   return out;
 }
 
+function calcDrawdownFromBars(bars, latestPrice) {
+  if (!Array.isArray(bars) || !bars.length) return 0;
+  let peak = 0;
+  for (let i = 0; i < bars.length; i++) {
+    const hVal = Number(bars[i] && (bars[i].h || bars[i].c));
+    if (!isNaN(hVal) && hVal > peak) peak = hVal;
+  }
+  const cur = Number(latestPrice) > 0 ? Number(latestPrice) : Number(bars[bars.length - 1].c);
+  if (!peak || peak <= 0 || !cur || cur <= 0) return 0;
+  const dd = ((cur - peak) / peak) * 100;
+  return Number(Math.min(0, dd).toFixed(1));
+}
+
 function isKoreanStockCode(code) {
   return /^\d{6}$/.test(String(code || '').trim());
 }
@@ -955,6 +968,9 @@ export default async function handler(req, res) {
     prices.JPY100 = jpy100Krw;
   }
 
+  const nasdaqLatest = prices.NASDAQ || regularPrices.NASDAQ || (charts.NASDAQ && charts.NASDAQ.length ? charts.NASDAQ[charts.NASDAQ.length - 1].c : null);
+  const nasdaqDrawdownPct = calcDrawdownFromBars(charts.NASDAQ, nasdaqLatest);
+
   const krxGoldData = await fetchKrxGold1gPrice();
   const goldOzUsd =
     typeof regularPrices.GOLD === 'number' && regularPrices.GOLD > 0
@@ -1006,6 +1022,7 @@ export default async function handler(req, res) {
     fxRate,
     jpy100Krw,
     goldKrw1g,
+    nasdaqDrawdownPct,
     fearGreed,
     cryptoFearGreed,
     prices,
