@@ -109,18 +109,24 @@ function syncJpy100Rate() {
 function getIsaLimitStatus(fx, budgetKRW) {
   var rate = Number(fx) || 1327.73;
   var holdingsPrincipalKRW = 0;
+  var holdingsEvalKRW = 0;
   (state.holdings || []).forEach(function(h) {
     if (!h) return;
     var acct = String(h.account || '').trim();
     if (acct.indexOf('ISA') !== -1 || acct.indexOf('이사') !== -1) {
+      var mult = h.currency === 'USD' ? rate : 1;
       var pVal = typeof getHoldingPrincipalKRW === 'function'
         ? getHoldingPrincipalKRW(h, rate)
-        : (Number(h.qty) || 0) * (Number(h.price) || 0) * (h.currency === 'USD' ? rate : 1);
+        : (Number(h.qty) || 0) * (Number(h.price) || 0) * mult;
+      var eVal = (Number(h.qty) || 0) * (Number(h.price) || 0) * mult;
       holdingsPrincipalKRW += Math.max(0, Number(pVal) || 0);
+      holdingsEvalKRW += Math.max(0, Number(eVal) || 0);
     }
   });
+  var initialBalanceKRW = Math.max(0, Number(state.isaInitialBalanceKRW) || 0);
   var annualUsedKRW = Math.max(0, Number(state.isaAnnualUsedKRW) || 0);
-  var totalUsedKRW = Math.max(holdingsPrincipalKRW, annualUsedKRW);
+  var effectivePrincipalKRW = Math.max(holdingsPrincipalKRW, initialBalanceKRW);
+  var totalUsedKRW = Math.max(effectivePrincipalKRW, annualUsedKRW);
   var addKRW = Math.max(0, Number(budgetKRW) || 0);
   var annualRemainingKRW = Math.max(0, ISA_ANNUAL_LIMIT_KRW - annualUsedKRW);
   var totalRemainingKRW = Math.max(0, ISA_TOTAL_LIMIT_KRW - totalUsedKRW);
@@ -128,8 +134,11 @@ function getIsaLimitStatus(fx, budgetKRW) {
   var exceedsLimit = addKRW > effectiveRemainingKRW;
   var nearLimit = !exceedsLimit && effectiveRemainingKRW <= 3000000;
   return {
+    initialBalanceKRW: initialBalanceKRW,
     annualUsedKRW: annualUsedKRW,
     holdingsPrincipalKRW: holdingsPrincipalKRW,
+    holdingsEvalKRW: holdingsEvalKRW,
+    effectivePrincipalKRW: effectivePrincipalKRW,
     totalUsedKRW: totalUsedKRW,
     annualRemainingKRW: annualRemainingKRW,
     totalRemainingKRW: totalRemainingKRW,
