@@ -139,11 +139,38 @@ function syncIsaInputsFromState() {
   }
 }
 
+function setAnnualIsaDepositWon(nextWon) {
+  ensureBucketsAndIndicators(state);
+  var prevAnnual = Math.max(0, Math.round(Number(state.isaAnnualUsedKRW) || 0));
+  var cleanNext = Math.max(0, Math.round(Number(nextWon) || 0));
+  var delta = cleanNext - prevAnnual;
+
+  state.isaAnnualUsedKRW = cleanNext;
+
+  var prevBal = Math.max(0, Math.round(Number(state.isaInitialBalanceKRW) || 0));
+  if (delta > 0) {
+    state.isaInitialBalanceKRW = Math.max(prevBal + delta, cleanNext);
+  } else if (prevBal < cleanNext) {
+    state.isaInitialBalanceKRW = cleanNext;
+  }
+
+  syncIsaInputsFromState();
+}
+
 function adjustAnnualIsaDeposit(deltaKRW) {
   ensureBucketsAndIndicators(state);
-  var cur = Number(state.isaAnnualUsedKRW) || 0;
-  var next = Math.max(0, Math.round(cur + (Number(deltaKRW) || 0)));
+  var cur = Math.max(0, Math.round(Number(state.isaAnnualUsedKRW) || 0));
+  var cleanDelta = Math.round(Number(deltaKRW) || 0);
+  var next = Math.max(0, cur + cleanDelta);
   state.isaAnnualUsedKRW = next;
+
+  var prevBal = Math.max(0, Math.round(Number(state.isaInitialBalanceKRW) || 0));
+  if (cleanDelta > 0) {
+    state.isaInitialBalanceKRW = Math.max(prevBal + cleanDelta, next);
+  } else if (prevBal < next) {
+    state.isaInitialBalanceKRW = next;
+  }
+
   syncIsaInputsFromState();
 }
 
@@ -265,6 +292,7 @@ function ensureBucketsAndIndicators(targetState) {
   }
   if (typeof s.isaInitialBalanceKRW !== 'number' || isNaN(s.isaInitialBalanceKRW) || s.isaInitialBalanceKRW < 0) s.isaInitialBalanceKRW = 0;
   if (typeof s.isaAnnualUsedKRW !== 'number' || isNaN(s.isaAnnualUsedKRW) || s.isaAnnualUsedKRW < 0) s.isaAnnualUsedKRW = 0;
+  if (s.isaInitialBalanceKRW < s.isaAnnualUsedKRW) s.isaInitialBalanceKRW = s.isaAnnualUsedKRW;
   if (typeof s.nasdaqDrawdownPct !== 'number' || isNaN(s.nasdaqDrawdownPct)) s.nasdaqDrawdownPct = 0;
 
   if (!s.extPrices || typeof s.extPrices !== 'object') s.extPrices = {};
