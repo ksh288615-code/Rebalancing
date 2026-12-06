@@ -247,7 +247,7 @@ function renderFearGreedVisual() {
     cryptoEl.textContent = getFearGreedLabel(cfng);
     cryptoEl.style.color = cfng <= 35 ? '#047857' : (cfng >= 65 ? '#b91c1c' : '#0f172a');
   }
-  if (guideEl) guideEl.textContent = fng <= 30 ? '공포 · 역발상 가산' : (fng >= 70 ? '탐욕 · 과열 경계' : '중립 · 지표 기준');
+  if (guideEl) guideEl.textContent = fng <= 35 ? '공포 · 저점 분할매수 우위' : (fng >= 65 ? '탐욕 · 과열 경계' : '중립 · 지표 기준');
   if (sellInp && document.activeElement !== sellInp) sellInp.value = state.sellReturnThreshold || 25;
 
   var isaInp = document.getElementById('isaAnnualUsedMan');
@@ -258,6 +258,31 @@ function renderFearGreedVisual() {
   if (ddInp && document.activeElement !== ddInp) {
     ddInp.value = Number(state.nasdaqDrawdownPct) || 0;
   }
+}
+
+function renderParamLiveFeedback(res, grandTotal, fx) {
+  var fbEl = document.getElementById('paramLiveFeedback');
+  if (!fbEl) return;
+  var budgetInp = document.getElementById('todayBudget');
+  var budgetMan = budgetInp ? parseFloat(budgetInp.value) : Number(state.todayBudgetMan || 0);
+  var budgetKRW = (!isNaN(budgetMan) && budgetMan > 0) ? budgetMan * 10000 : 0;
+
+  var isaInfo = typeof getIsaLimitStatus === 'function' ? getIsaLimitStatus(fx, budgetKRW) : null;
+  var swInfo = typeof evaluateGoldNasdaqSwitching === 'function' ? evaluateGoldNasdaqSwitching(res, grandTotal, fx) : null;
+
+  var isaTxt = isaInfo
+    ? ('ISA 올해 잔여 ' + formatKRW(isaInfo.annualRemainingKRW) + (isaInfo.exceedsLimit ? ' (한도 초과)' : ''))
+    : 'ISA 한도 미산출';
+
+  var swTxt = swInfo
+    ? (swInfo.activeSwitch
+        ? '스위칭 활성(금≥50%, 낙폭 ' + swInfo.drawdownPct.toFixed(1) + '%)'
+        : (swInfo.deferredSwitch
+            ? '스위칭 보류(금 ' + swInfo.goldPct.toFixed(1) + '% < 절반 ' + swInfo.halfTargetPct.toFixed(1) + '%)'
+            : '낙폭 ' + swInfo.drawdownPct.toFixed(1) + '% · 금 ' + swInfo.goldPct.toFixed(1) + '%/목표' + swInfo.goldTargetPct.toFixed(0) + '%'))
+    : '스위칭 대기';
+
+  fbEl.innerHTML = '<b>' + isaTxt + '</b> · ' + swTxt;
 }
 
 function renderBucketDonut(totals, grandTotal) {
@@ -293,6 +318,8 @@ function renderAll() {
   var res = getBucketTotals(false);
   var totals = res.totals, principalTotals = res.principalTotals, pnlTotals = res.pnlTotals, returnPctTotals = res.returnPctTotals;
   var grandTotal = res.grandTotal, totalPrincipalKRW = res.totalPrincipalKRW, totalPnlKRW = res.totalPnlKRW, totalReturnPct = res.totalReturnPct, fx = res.fx;
+
+  renderParamLiveFeedback(res, grandTotal, fx);
 
   document.getElementById('starterGuideBox').style.display = (state.holdings.length === 0 && state.logs.length === 0) ? 'block' : 'none';
   var divInfo = computeDividends(grandTotal, fx);
