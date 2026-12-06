@@ -249,6 +249,15 @@ function renderFearGreedVisual() {
   }
   if (guideEl) guideEl.textContent = fng <= 30 ? '공포 · 역발상 가산' : (fng >= 70 ? '탐욕 · 과열 경계' : '중립 · 지표 기준');
   if (sellInp && document.activeElement !== sellInp) sellInp.value = state.sellReturnThreshold || 25;
+
+  var isaInp = document.getElementById('isaAnnualUsedMan');
+  if (isaInp && document.activeElement !== isaInp) {
+    isaInp.value = Math.round((Number(state.isaAnnualUsedKRW) || 0) / 10000);
+  }
+  var ddInp = document.getElementById('nasdaqDrawdownInput');
+  if (ddInp && document.activeElement !== ddInp) {
+    ddInp.value = Number(state.nasdaqDrawdownPct) || 0;
+  }
 }
 
 function renderBucketDonut(totals, grandTotal) {
@@ -699,6 +708,10 @@ function copyAiReviewPrompt() {
   }
   var availableCashKRW = (!isNaN(budgetMan) && budgetMan > 0) ? Math.round(budgetMan * 10000) : 0;
 
+  var isaSt = typeof getIsaLimitStatus === 'function' ? getIsaLimitStatus(res.fx, availableCashKRW) : null;
+  var concSt = typeof analyzeUnderlyingConcentration === 'function' ? analyzeUnderlyingConcentration(res.fx) : null;
+  var swSt = typeof evaluateGoldNasdaqSwitching === 'function' ? evaluateGoldNasdaqSwitching(res, res.grandTotal, res.fx) : null;
+
   var accountTotals = {};
   var accountCounts = {};
   (state.holdings || []).forEach(function(h) {
@@ -761,8 +774,11 @@ function copyAiReviewPrompt() {
     '4. 절세 배분: 일반계좌(해외직접투자)는 성장주(매매차익, 연 250만 원 공제) 위주, 중개형 ISA·연금저축은 고배당·커버드콜(배당소득세 절세) 위주, 금 현물은 KRX 금현물 계좌 위주로 배치.',
     '',
     '[산식 및 데이터 안내]',
-    '- 버킷 RSI·점수·매수/매도 시그널은 앱의 통합 우선순위 산식(비중 괴리·RSI·변동성·수익률·심리 반영) 기준이며, 연배당률은 연간 예상 배당/총평가액 기준임.',
+    '- 버킷 RSI·점수·매수/매도 시그널은 앱의 통합 우선순위 산식(비중 괴리·RSI·변동성·수익률·심리·ISA 한도·나스닥 낙폭 반영) 기준이며, 연배당률은 연간 예상 배당/총평가액 기준임.',
     '- 가용 예수금(' + formatKRW(availableCashKRW) + ')은 이번 회차 즉시 투입 예정 현금이며, 총평가액(' + formatKRW(res.grandTotal) + ')은 현재 보유 종목 평가액 기준임.',
+    (isaSt ? ('- 중개형 ISA 한도: 올해 납입 ' + formatKRW(isaSt.annualUsedKRW) + ' (연간 잔여 ' + formatKRW(isaSt.annualRemainingKRW) + ') · 누적 잔여 ' + formatKRW(isaSt.totalRemainingKRW)) : ''),
+    (concSt ? ('- 기초자산 중복·레버리지: 나스닥100 실질노출 ' + concSt.nasdaqEffectivePct + '% · 레버리지 비중 ' + concSt.leverageSharePct + '%') : ''),
+    (swSt ? ('- 나스닥 낙폭·금 스위칭 기준: 나스닥 낙폭 ' + swSt.drawdownPct.toFixed(1) + '% · 금 목표 절반선 ' + swSt.halfTargetPct.toFixed(1) + '%(' + formatKRW(swSt.halfTargetKRW) + ')') : ''),
     '',
     '[평가 요청 5가지]',
     '1) 버킷별 목표 비중 대비 괴리율 분석 및 초과비중(목표 130% / 30% 기준) 버킷에 대한 \'매도 실행 vs 신규 적립금 희석\' 적합성 판정',
@@ -781,7 +797,7 @@ function copyAiReviewPrompt() {
     '- 세금 전망: ' + cgtInfo.year + '년 예상 양도세(일반계좌 해외주식) ' + formatKRW(cgtInfo.estimatedTaxKRW) + ' (매도기준 +' + (state.sellReturnThreshold || 25) + '%)',
     '',
     '=== [2. 버킷별 현황 및 보유 종목] ==='
-  ];
+  ].filter(Boolean);
 
   (state.buckets || []).forEach(function(b) {
     var bVal = (res.totals && res.totals[b.key]) || 0;
@@ -910,6 +926,27 @@ document.addEventListener('DOMContentLoaded', function() {
   document.getElementById('btnSyncMarket').addEventListener('click', function() { syncMarketData(true); });
   document.getElementById('divTaxRate').addEventListener('change', function() { saveState(); renderAll(); });
   document.getElementById('todayBudget').addEventListener('input', renderAll);
+
+  var isaInp = document.getElementById('isaAnnualUsedMan');
+  if (isaInp) {
+    isaInp.addEventListener('input', function() {
+      var v = parseFloat(this.value);
+      state.isaAnnualUsedKRW = (!isNaN(v) && v >= 0) ? Math.round(v * 10000) : 0;
+      saveState();
+      renderAll();
+    });
+  }
+
+  var ddInp = document.getElementById('nasdaqDrawdownInput');
+  if (ddInp) {
+    ddInp.addEventListener('input', function() {
+      var v = parseFloat(this.value);
+      state.nasdaqDrawdownPct = !isNaN(v) ? v : 0;
+      saveState();
+      renderAll();
+    });
+  }
+
   document.getElementById('btnNormalizeTargets').addEventListener('click', normalizeBucketTargetsTo100);
   document.getElementById('btnAddBucket').addEventListener('click', addCustomBucket);
   document.getElementById('newBucketName').addEventListener('keydown', function(e) { if (e.key === 'Enter') { e.preventDefault(); addCustomBucket(); } });
