@@ -116,9 +116,25 @@ function isPhysicalGoldSymbol(sym) {
   return u === 'GOLD' || u === 'KRX_GOLD';
 }
 
+function isIsaAccountName(acct) {
+  var s = String(acct || '');
+  return s.indexOf('ISA') !== -1 || s.indexOf('이사') !== -1;
+}
+
 function isTaxFreeAccount(acct) {
   var s = String(acct || '');
-  return s.indexOf('ISA') !== -1 || s.indexOf('연금저축') !== -1;
+  return isIsaAccountName(s) || s.indexOf('연금저축') !== -1;
+}
+
+function adjustAnnualIsaDeposit(deltaKRW) {
+  ensureBucketsAndIndicators(state);
+  var cur = Number(state.isaAnnualUsedKRW) || 0;
+  var next = Math.max(0, Math.round(cur + (Number(deltaKRW) || 0)));
+  state.isaAnnualUsedKRW = next;
+  var inp = document.getElementById('isaAnnualUsedMan');
+  if (inp && document.activeElement !== inp) {
+    inp.value = Math.round(next / 10000);
+  }
 }
 
 function computeKrwGoldPerGram(gldUsd, fxRate) {
@@ -575,6 +591,11 @@ function executeDcaForRule(rule, occurrencesCount, customLabel) {
   h.avgBuyPrice = Number((nextQty > 0 ? ((prevQty * prevAvg + addedQty * unitPrice) / nextQty) : unitPrice).toFixed(4));
   h.principalKRW = prevPrincipal + addedPrincipalKRW;
 
+  var isIsaTrade = isIsaAccountName(h.account);
+  if (isIsaTrade) {
+    adjustAnnualIsaDeposit(addedPrincipalKRW);
+  }
+
   var now = new Date();
   var dateStr = (now.getMonth() + 1) + '/' + now.getDate() + ' ' + String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
   var amtLabel = rule.currency === 'USD'
@@ -586,7 +607,8 @@ function executeDcaForRule(rule, occurrencesCount, customLabel) {
     logId: Date.now() + Math.floor(Math.random() * 1000), side: 'BUY', year: now.getFullYear(),
     date: dateStr + ' (' + (customLabel || ('자동적립 ' + freqLabel + ' ' + occurrencesCount + '회 · 회당 ' + amtLabel)) + ')',
     tickerId: h.id, name: h.name, account: h.account || '일반계좌', currency: h.currency,
-    qty: addedQty, price: unitPrice, prevAvgBuyPrice: prevAvg, deltaPrincipalKRW: addedPrincipalKRW
+    qty: addedQty, price: unitPrice, prevAvgBuyPrice: prevAvg, deltaPrincipalKRW: addedPrincipalKRW,
+    isaAnnualAddedKRW: isIsaTrade ? addedPrincipalKRW : 0
   });
   return true;
 }
@@ -1172,6 +1194,10 @@ async function addCustomStock() {
       });
     }
 
+    if (isIsaAccountName(finalAccount) && addPrincipalKRW > 0) {
+      adjustAnnualIsaDeposit(addPrincipalKRW);
+    }
+
     ['newTickerCode', 'newTickerName', 'newTickerCustomAccount', 'newTickerQty', 'newTickerAvgCost', 'newTickerDivYield'].forEach(function(id) { document.getElementById(id).value = ''; });
     document.getElementById('newTickerDivFreq').value = 'auto';
     saveState(); populateTradeSelect(); renderAll(); syncMarketData(false);
@@ -1231,10 +1257,16 @@ function submitTrade() {
     h.principalKRW = prevPrincipalBuy + addedPrincipalKRW;
     h.price = price;
 
+    var isIsaTrade = isIsaAccountName(h.account);
+    if (isIsaTrade) {
+      adjustAnnualIsaDeposit(addedPrincipalKRW);
+    }
+
     state.logs.unshift({
       logId: Date.now(), side: 'BUY', year: now.getFullYear(), date: dateStr, tickerId: h.id, name: h.name,
       account: h.account || '일반계좌', currency: h.currency, qty: qty, price: price,
-      prevAvgBuyPrice: prevAvg, deltaPrincipalKRW: addedPrincipalKRW
+      prevAvgBuyPrice: prevAvg, deltaPrincipalKRW: addedPrincipalKRW,
+      isaAnnualAddedKRW: isIsaTrade ? addedPrincipalKRW : 0
     });
     document.getElementById('tradeQty').value = '';
     var amtInp = document.getElementById('tradeAmountInput');
@@ -1258,6 +1290,9 @@ function deleteLog(logId) {
       h.qty = Math.max(0, Number((h.qty - log.qty).toFixed(6)));
       if (typeof log.prevAvgBuyPrice === 'number' && log.prevAvgBuyPrice > 0) h.avgBuyPrice = log.prevAvgBuyPrice;
       if (typeof log.deltaPrincipalKRW === 'number') h.principalKRW = Math.max(0, curP - log.deltaPrincipalKRW);
+      if (typeof log.isaAnnualAddedKRW === 'number' && log.isaAnnualAddedKRW > 0) {
+        adjustAnnualIsaDeposit(-log.isaAnnualAddedKRW);
+      }
     }
   }
   state.logs.splice(idx, 1);
