@@ -801,10 +801,18 @@ function renderRebalanceAlert(priorities, grandTotal) {
   var lines = [];
   var firstItem = list[0];
   if (firstItem && firstItem.switchInfo && (firstItem.switchInfo.activeSwitch || firstItem.switchInfo.deferredSwitch)) {
-    lines.push('<div class="alert-line" style="margin-bottom:6px; word-break:keep-all;"><b>스위칭 점검:</b> ' + firstItem.switchInfo.message + '</div>');
+    lines.push(
+      '<div class="alert-line" style="padding:7px 10px; margin-bottom:7px; border-radius:8px; background:rgba(255,255,255,0.82); border-left:3px solid #dc2626; word-break:keep-all;">' +
+        '<b style="color:#b91c1c;">스위칭 점검:</b> ' + firstItem.switchInfo.message +
+      '</div>'
+    );
   }
   if (firstItem && firstItem.concentrationInfo && firstItem.concentrationInfo.hasConcentrationWarning) {
-    lines.push('<div class="alert-line" style="margin-bottom:6px; word-break:keep-all;"><b>중복·레버리지 점검:</b> ' + firstItem.concentrationInfo.summary + '</div>');
+    lines.push(
+      '<div class="alert-line" style="padding:7px 10px; margin-bottom:7px; border-radius:8px; background:rgba(255,255,255,0.82); border-left:3px solid #dc2626; word-break:keep-all;">' +
+        '<b style="color:#b91c1c;">중복·레버리지 점검:</b> ' + firstItem.concentrationInfo.summary +
+      '</div>'
+    );
   }
 
   if (sellList.length) {
@@ -817,10 +825,10 @@ function renderRebalanceAlert(priorities, grandTotal) {
         : '<div class="rebal-sub">• 예상 정리액: <span class="rebal-amt">' + amtStr + '</span></div>';
 
       lines.push(
-        '<div class="rebal-item">' +
+        '<div class="rebal-item" style="border-left:3px solid #b91c1c; background:rgba(255,255,255,0.85);">' +
           '<div class="rebal-top">' +
-            '<span class="rebal-badge">매도 추천 · ' + x.key + '</span>' +
-            '<span class="rebal-amt">' + amtStr + '</span>' +
+            '<span class="rebal-badge" style="color:#b91c1c;">매도 추천 · ' + x.key + '</span>' +
+            '<span class="rebal-amt" style="color:#b91c1c;">' + amtStr + '</span>' +
           '</div>' +
           '<div class="rebal-reason">' + reasonStr + '</div>' +
           targetLine +
@@ -831,9 +839,11 @@ function renderRebalanceAlert(priorities, grandTotal) {
 
   if (dilutionList.length) {
     lines.push(
-      '<div class="alert-line" style="margin-top:4px; word-break:keep-all;"><b>매도 보류 · 적립 희석:</b> ' +
-      dilutionList.map(function(d) { return d.key + ' (' + d.pct.toFixed(1) + '%)'; }).join(', ') +
-      ' — 손실·공포 또는 합산 1,000만 원 미만 초기 구간이므로 손절 매도 대신 신규 적립금 투입으로 비중 희석을 우선합니다.</div>'
+      '<div class="alert-line" style="padding:7px 10px; margin-bottom:7px; border-radius:8px; background:rgba(255,255,255,0.82); border-left:3px solid #dc2626; word-break:keep-all;">' +
+        '<b style="color:#b91c1c;">매도 보류 · 적립 희석:</b> ' +
+        dilutionList.map(function(d) { return d.key + ' (' + d.pct.toFixed(1) + '%)'; }).join(', ') +
+        ' — 손실·공포 또는 합산 1,000만 원 미만 초기 구간이므로 손절 매도 대신 신규 적립금 투입으로 비중 희석을 우선합니다.' +
+      '</div>'
     );
   }
 
@@ -843,7 +853,7 @@ function renderRebalanceAlert(priorities, grandTotal) {
       var pickTxt = topPick ? (' · <b>' + topPick.name + '</b>') : '';
       var allocTxt = b.allocKRW > 0 ? ('배분 ' + formatKRW(b.allocKRW)) : ('점수 ' + b.score + '점');
       lines.push(
-        '<div style="padding:8px 10px; margin-bottom:8px; border-radius:8px; background:rgba(255,255,255,0.72); border-left:3px solid #047857;">' +
+        '<div style="padding:8px 10px; margin-bottom:7px; border-radius:8px; background:rgba(255,255,255,0.78); border-left:3px solid #047857;">' +
           '<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; word-break:keep-all;">' +
             '<span style="font-weight:800; color:#047857;">매수 ' + (idx + 1) + '순위 · ' + b.key + '</span>' +
             '<span style="font-weight:800; color:#047857; white-space:nowrap;">' + allocTxt + '</span>' +
@@ -855,10 +865,18 @@ function renderRebalanceAlert(priorities, grandTotal) {
   }
 
   if (overRetOnlyList.length) {
-    lines.push('<div class="alert-line" style="margin-top:4px; word-break:keep-all;"><b>원금 수익률 기준 도달:</b> ' + overRetOnlyList.map(function(x) { return x.key + ' (+' + x.retPct.toFixed(1) + '%)'; }).join(', ') + '</div>');
+    lines.push(
+      '<div class="alert-line" style="padding:6px 10px; margin-bottom:6px; border-radius:8px; background:rgba(255,255,255,0.8); border-left:3px solid #d97706; word-break:keep-all;">' +
+        '<b style="color:#b45309;">원금 수익률 기준 도달:</b> ' + overRetOnlyList.map(function(x) { return x.key + ' (+' + x.retPct.toFixed(1) + '%)'; }).join(', ') +
+      '</div>'
+    );
   }
   if (dipList.length || fng <= 30) {
-    lines.push('<div class="alert-line" style="margin-top:4px; word-break:keep-all;"><b>역발상 매수 신호:</b> ' + (dipList.length ? dipList.map(function(x) { return x.key + ' (RSI ' + x.rsi + ')'; }).join(', ') : '시장 심리 ' + fng + '점') + '</div>');
+    lines.push(
+      '<div class="alert-line" style="padding:6px 10px; margin-bottom:4px; border-radius:8px; background:rgba(255,255,255,0.78); border-left:3px solid #047857; word-break:keep-all;">' +
+        '<b style="color:#047857;">역발상 매수 신호:</b> ' + (dipList.length ? dipList.map(function(x) { return x.key + ' (RSI ' + x.rsi + ')'; }).join(', ') : '시장 심리 ' + fng + '점') +
+      '</div>'
+    );
   }
 
   if (!lines.length) {
