@@ -404,7 +404,7 @@ function renderAll() {
     if (firstWarnAlert) {
       compactBioTag = '<div class="p-bio-badge-row"><span class="p-bio-badge is-caution">' + firstWarnAlert.assetName + ' 주의</span></div>';
     } else if (firstPosAlert) {
-      compactBioTag = '<div class="p-bio-badge-row"><span class="p-bio-badge is-positive">' + firstPosAlert.assetName + ' 호재</span></div>';
+      compactBioTag = '<div class="p-bio-badge-row"><span class="p-bio-badge is-positive">' + firstWarnAlert.assetName + ' 호재</span></div>';
     } else if (firstAnyBioAlert) {
       compactBioTag = '<div class="p-bio-badge-row"><span class="p-bio-badge is-check">' + firstAnyBioAlert.assetName + ' 주의·점검</span></div>';
     }
@@ -766,11 +766,16 @@ function copyAiReviewPrompt() {
   var accountSummaryParts = orderedAccounts.map(function(acct) {
     var v = accountTotals[acct] || 0;
     var cnt = accountCounts[acct] || 0;
-    if (v <= 0 && cnt === 0) {
+    var isIsa = typeof isIsaAccountName === 'function' ? isIsaAccountName(acct) : (acct.indexOf('ISA') !== -1);
+    var initIsaKRW = isIsa ? Math.max(0, Math.round(Number(state.isaInitialBalanceKRW) || 0)) : 0;
+    var displayVal = isIsa ? Math.max(v, initIsaKRW) : v;
+
+    if (displayVal <= 0 && cnt === 0) {
       return acct + ' 0원 (미보유/미개설)';
     }
-    var share = res.grandTotal > 0 ? ((v / res.grandTotal) * 100).toFixed(1) : '0.0';
-    return acct + ' ' + formatKRW(v) + ' (' + share + '%, ' + cnt + '종목)';
+    var share = res.grandTotal > 0 ? ((displayVal / res.grandTotal) * 100).toFixed(1) : '0.0';
+    var extraNote = (isIsa && initIsaKRW > v) ? (' · 기준잔고 ' + formatKRW(initIsaKRW)) : '';
+    return acct + ' ' + formatKRW(displayVal) + ' (' + share + '%, ' + cnt + '종목' + extraNote + ')';
   });
 
   var hasGoldHolding = (state.holdings || []).some(function(h) {
@@ -810,7 +815,7 @@ function copyAiReviewPrompt() {
     '[산식 및 데이터 안내]',
     '- 버킷 RSI·점수·매수/매도 시그널은 앱의 통합 우선순위 산식(비중 괴리·RSI·변동성·수익률·심리·ISA 한도·나스닥 낙폭 반영) 기준이며, 연배당률은 연간 예상 배당/총평가액 기준임.',
     '- 가용 예수금(' + formatKRW(availableCashKRW) + ')은 이번 회차 즉시 투입 예정 현금이며, 총평가액(' + formatKRW(res.grandTotal) + ')은 현재 보유 종목 평가액 기준임.',
-    (isaSt ? ('- 중개형 ISA 한도: 보유 기준 ' + formatKRW(isaSt.effectivePrincipalKRW) + ' · 올해 납입 ' + formatKRW(isaSt.annualUsedKRW) + ' (연간 잔여 ' + formatKRW(isaSt.annualRemainingKRW) + ') · 누적 잔여 ' + formatKRW(isaSt.totalRemainingKRW)) : ''),
+    (isaSt ? ('- 중개형 ISA 한도(원 단위 기준): 보유/초기잔고 ' + formatKRW(isaSt.effectivePrincipalKRW) + ' · 올해 납입 ' + formatKRW(isaSt.annualUsedKRW) + ' (연간 잔여 ' + formatKRW(isaSt.annualRemainingKRW) + ') · 누적 잔여 ' + formatKRW(isaSt.totalRemainingKRW)) : ''),
     (concSt ? ('- 기초자산 중복·레버리지: 나스닥100 실질노출 ' + concSt.nasdaqEffectivePct + '% · 레버리지 비중 ' + concSt.leverageSharePct + '%') : ''),
     (swSt ? ('- 나스닥 낙폭·금 스위칭 기준: 나스닥 낙폭 ' + swSt.drawdownPct.toFixed(1) + '% · 금 목표 절반선 ' + swSt.halfTargetPct.toFixed(1) + '%(' + formatKRW(swSt.halfTargetKRW) + ')') : ''),
     '',
