@@ -3,6 +3,11 @@ var isBioNewsExpanded = false;
 var expandedPriorityKeys = {};
 var expandedHoldingEditIds = {};
 
+function refreshTradePreview() {
+  if (typeof updateBuyPreview === 'function') updateBuyPreview();
+  if (typeof updateSellPreview === 'function') updateSellPreview();
+}
+
 function getCashBucketGuidance(p) {
   var fng = Math.min(100, Math.max(0, Math.round(Number(state.fearGreed) || 50)));
   var dd = Number(state.nasdaqDrawdownPct) || 0;
@@ -684,7 +689,7 @@ function renderAll() {
     }).join('');
   }
 
-  updateSellPreview();
+  refreshTradePreview();
   if (typeof renderAssetHistoryChart === 'function') renderAssetHistoryChart(totalPrincipalKRW);
   if (typeof renderProjectionChart === 'function') renderProjectionChart(latestPortfolioSnapshot);
   if (typeof renderCharts === 'function') renderCharts();
@@ -1260,7 +1265,10 @@ document.addEventListener('DOMContentLoaded', function() {
     if (delBtn) { deleteDcaRule(delBtn.getAttribute('data-dcadel')); return; }
   });
 
-  document.getElementById('tradeAmountInput').addEventListener('input', updateQtyFromAmountHelper);
+  document.getElementById('tradeAmountInput').addEventListener('input', function() {
+    updateQtyFromAmountHelper();
+    refreshTradePreview();
+  });
 
   document.getElementById('projHorizonChips').addEventListener('click', function(e) {
     var chip = e.target.closest('[data-projyears]');
@@ -1350,10 +1358,10 @@ document.addEventListener('DOMContentLoaded', function() {
   document.getElementById('btnModeBuy').addEventListener('click', function() { setTradeSide('BUY'); });
   document.getElementById('btnModeSell').addEventListener('click', function() { setTradeSide('SELL'); });
   document.getElementById('tradeTicker').addEventListener('change', prefillTradePrice);
-  document.getElementById('tradeQty').addEventListener('input', updateSellPreview);
+  document.getElementById('tradeQty').addEventListener('input', refreshTradePreview);
   document.getElementById('tradePrice').addEventListener('input', function() {
     updateQtyFromAmountHelper();
-    updateSellPreview();
+    refreshTradePreview();
   });
   document.getElementById('btnAddTrade').addEventListener('click', submitTrade);
 
