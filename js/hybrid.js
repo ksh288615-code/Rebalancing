@@ -131,26 +131,6 @@ function inferHybridVolType(asset, bucket) {
   return 'MID_VOL';
 }
 
-function computeAssetAccountTaxAdj(asset) {
-  if (!asset) return 0;
-  var acct = String(asset.account || '일반계좌').trim();
-  var sym = String(asset.ticker || asset.symbol || '').toUpperCase().trim();
-  var name = String(asset.name || '').toUpperCase();
-  var divYield = Number(asset.divYield) || 0;
-  var isHighIncome = divYield >= 5.0 || /(GPIQ|GPIX|JEPI|JEPQ|QYLD|441680|458730|커버드콜|COVERED)/i.test(sym + ' ' + name);
-  var isGrowthFocus = /(QLD|TQQQ|QQQM|QQQ|VOO|SPY|NVDA|AAPL|MSFT|GOOGL|AMZN|META|TSLA|SOXL)/i.test(sym);
-
-  if (typeof isTaxFreeAccount === 'function' && isTaxFreeAccount(acct)) {
-    if (isHighIncome) return 8;
-    if (divYield >= 2.5) return 4;
-    return 0;
-  }
-
-  if (isHighIncome) return -6;
-  if (isGrowthFocus) return 5;
-  return 0;
-}
-
 function evaluateSingleAssetBiotechImpact(asset) {
   var res = { isBio: false, adverse: false, positive: false, note: '', title: '' };
   if (!isBiotechAssetItem(asset)) return res;
@@ -352,7 +332,6 @@ function computePortfolioPriority(buckets, totalPortfolioValue) {
         var assetVolType = inferHybridVolType(asset, bucket);
         var scored = scoreHybridAsset(asset, targetWeight, currentWeight, assetVolType);
         var bioItemImp = evaluateSingleAssetBiotechImpact(asset);
-        var taxAdj = computeAssetAccountTaxAdj(asset);
 
         weightedRsiScore += scored.rsiScore * weightForRsi;
         weightedRsi += scored.rsi * weightForRsi;
@@ -360,7 +339,7 @@ function computePortfolioPriority(buckets, totalPortfolioValue) {
         var targetAssetShare = equalShare;
         var underweightInBucket = bucketValue > 0 ? Math.max(0, targetAssetShare - shareInBucket) : 0.25;
         var bioAdj = bioItemImp.adverse ? -20 : (bioItemImp.positive ? 6 : 0);
-        var internalBuyScore = (scored.rsiScore * 0.65) + (underweightInBucket * 100 * 0.35) + bioAdj + taxAdj;
+        var internalBuyScore = (scored.rsiScore * 0.65) + (underweightInBucket * 100 * 0.35) + bioAdj;
 
         return Object.assign({}, asset, {
           value: val,
@@ -461,7 +440,6 @@ function buildHybridBucketsInput(fx) {
         ticker: sym,
         name: h.name || sym,
         account: h.account || '일반계좌',
-        divYield: Number(h.divYield) || 0,
         value: Math.round(valKRW),
         rsi: latestRsi !== null ? latestRsi : bucketRsi
       };
@@ -570,10 +548,8 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
       var symRsi = findLatestRsiForSymbol(sym);
       var hRsi = symRsi !== null ? symRsi : rsi;
       var acctName = h.account || '일반계좌';
-      var isTaxFree = typeof isTaxFreeAccount === 'function' ? isTaxFreeAccount(acctName) : false;
-      var generalBonus = !isTaxFree ? 8 : -4;
-      var lossPenalty = hRet < 0 ? -15 : 0;
-      var sellUrgency = (hRsi - 50) * 1.2 + Math.max(0, hRet) * 0.6 + generalBonus + lossPenalty;
+      var generalBonus = !isTaxFreeAccount(acctName) ? 8 : 0;
+      var sellUrgency = (hRsi - 50) * 1.2 + Math.max(0, hRet) * 0.6 + generalBonus;
       return {
         name: h.name,
         symbol: sym,
@@ -620,7 +596,7 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
       item.qtyHint = '';
     } else {
       var rawW = Math.max(5, item.score + 50);
-      var bioFactor = i.volType === 'BIOTECH' ? (item.bioPositive ? 0.8 : 0.6) : 1;
+      var bioFactor = item.volType === 'BIOTECH' ? (item.bioPositive ? 0.8 : 0.6) : 1;
       var w = rawW * bioFactor;
       item.allocKRW = Math.round((budgetKRW * (w / totalWeight)) / 1000) * 1000;
       item.qtyHint = getBucketQtyHint(item.key, item.allocKRW, fx || 1327.73);
