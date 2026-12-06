@@ -584,15 +584,18 @@ function renderAll() {
     var pnlSign = pnl > 0 ? '+' : '', pnlColor = pnl > 0 ? '#b91c1c' : (pnl < 0 ? '#1d4ed8' : '#64748b');
     var delBtnHtml = canDeleteBucket ? '<button type="button" class="btn-del-sm" data-delbucket="' + encodeURIComponent(b.key) + '">삭제</button>' : '';
 
+    var hasPrevSnap = !!prevHist;
     var rawPrevPct = prevBucketPctMap.hasOwnProperty(b.key) ? Number(prevBucketPctMap[b.key]) : null;
-    if (rawPrevPct === null && prevHist && prevHist.total > 0 && prevHist.bucketPnl && typeof prevHist.bucketPnl[b.key] === 'number') {
-      var approxPrevBucketVal = Math.max(0, Number(prevHist.bucketPnl[b.key]) || 0);
-      if (approxPrevBucketVal > 0) {
-        rawPrevPct = (approxPrevBucketVal / prevHist.total) * 100;
+    if (rawPrevPct === null && prevHist && prevHist.total > 0) {
+      var prevPrin = Number(prevHist.principal) || 0;
+      var prevBucketPnl = (prevHist.bucketPnl && typeof prevHist.bucketPnl[b.key] === 'number') ? Number(prevHist.bucketPnl[b.key]) : null;
+      if (prevBucketPnl !== null && prevPrin > 0) {
+        var approxBucketVal = Math.max(0, (prevPrin / Math.max(1, state.buckets.length)) + prevBucketPnl);
+        rawPrevPct = (approxBucketVal / prevHist.total) * 100;
       }
     }
-    var pctDiff = (typeof rawPrevPct === 'number' && !isNaN(rawPrevPct) && grandTotal > 0) ? (pct - rawPrevPct) : 0;
-    var pctDiffHtml = (typeof rawPrevPct === 'number' && !isNaN(rawPrevPct) && grandTotal > 0)
+    var pctDiff = (hasPrevSnap && typeof rawPrevPct === 'number' && !isNaN(rawPrevPct) && grandTotal > 0) ? (pct - rawPrevPct) : 0;
+    var pctDiffHtml = (hasPrevSnap && grandTotal > 0)
       ? ' <span style="color:' + (pctDiff > 0.04 ? '#b91c1c' : (pctDiff < -0.04 ? '#1d4ed8' : '#64748b')) + '; font-size:0.72rem; font-weight:800;">(' + (pctDiff > 0.04 ? '+' : (pctDiff < -0.04 ? '' : '')) + pctDiff.toFixed(1) + '%p)</span>'
       : '';
 
