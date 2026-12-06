@@ -591,8 +591,7 @@ function renderAll() {
   var filtered = state.holdings.filter(function(h) {
     if (activeAccountFilter === 'ALL') return true;
     var acct = h.account || '일반계좌';
-    var cat = h.accountCategory || resolveAccountCategory(acct);
-    return acct === activeAccountFilter || cat === activeAccountFilter || acct.indexOf(activeAccountFilter) !== -1;
+    return acct === activeAccountFilter || acct.indexOf(activeAccountFilter) !== -1;
   });
   var filteredSum = filtered.reduce(function(acc, h) {
     var symU = String(h.symbol || h.id || '').toUpperCase().trim();
@@ -1519,15 +1518,7 @@ document.addEventListener('DOMContentLoaded', function() {
     newCodeInp.addEventListener('input', syncNewTickerCashMode);
   }
 
-  var btnResetAllEl = document.getElementById('btnResetAll');
-  if (btnResetAllEl) {
-    btnResetAllEl.onclick = function() { resetAllData(); };
-  }
-  var btnClearLogsEl = document.getElementById('btnClearTradeLogs');
-  if (btnClearLogsEl) {
-    btnClearLogsEl.onclick = function() { clearTradeLogs(); };
-  }
-
+  document.getElementById('btnResetAll').addEventListener('click', resetAllData);
   document.getElementById('btnCopyReport').addEventListener('click', copyReport);
   var btnCopyAi = document.getElementById('btnCopyAiPrompt');
   if (btnCopyAi) btnCopyAi.addEventListener('click', copyAiReviewPrompt);
