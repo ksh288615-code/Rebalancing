@@ -236,18 +236,52 @@ function renderBiotechNews() {
   listEl.innerHTML = cardsHtml + toggleBtnHtml;
 }
 
+function getFearGreedColor(score) {
+  var s = Math.min(100, Math.max(0, Math.round(Number(score) || 50)));
+  if (s <= 45) return '#dc2626';
+  if (s >= 65) return '#047857';
+  return '#0f172a';
+}
+
 function renderFearGreedVisual() {
   var fng = Math.min(100, Math.max(0, Math.round(Number(state.fearGreed) || 50)));
   var cfng = Math.min(100, Math.max(0, Math.round(Number(state.cryptoFearGreed) || 50)));
-  var scoreEl = document.getElementById('fngBigScore'), pillEl = document.getElementById('fngStatePill'), markerEl = document.getElementById('fngMarker'), guideEl = document.getElementById('fngGuideText'), sellInp = document.getElementById('sellReturnThreshold'), cryptoEl = document.getElementById('cryptoFngText');
-  if (scoreEl) { scoreEl.textContent = fng + '점'; scoreEl.style.color = fng <= 35 ? '#047857' : (fng >= 65 ? '#b91c1c' : '#0f172a'); }
-  if (pillEl) { pillEl.className = 'fng-state-pill' + (fng <= 35 ? ' is-fear' : (fng >= 65 ? ' is-greed' : '')); pillEl.textContent = getFearGreedStateLabel(fng); }
+  var scoreEl = document.getElementById('fngBigScore');
+  var pillEl = document.getElementById('fngStatePill');
+  var markerEl = document.getElementById('fngMarker');
+  var guideEl = document.getElementById('fngGuideText');
+  var sellInp = document.getElementById('sellReturnThreshold');
+  var cryptoEl = document.getElementById('cryptoFngText');
+
+  if (scoreEl) {
+    scoreEl.textContent = fng + '점';
+    scoreEl.style.color = getFearGreedColor(fng);
+  }
+  if (pillEl) {
+    pillEl.className = 'fng-state-pill' + (fng <= 45 ? ' is-fear' : (fng >= 65 ? ' is-greed' : ''));
+    pillEl.textContent = getFearGreedStateLabel(fng);
+    if (fng <= 45) {
+      pillEl.style.background = '#fef2f2';
+      pillEl.style.color = '#b91c1c';
+      pillEl.style.borderColor = '#fecaca';
+    } else if (fng >= 65) {
+      pillEl.style.background = '#ecfdf5';
+      pillEl.style.color = '#047857';
+      pillEl.style.borderColor = '#a7f3d0';
+    } else {
+      pillEl.style.background = '';
+      pillEl.style.color = '';
+      pillEl.style.borderColor = '';
+    }
+  }
   if (markerEl) markerEl.style.left = fng + '%';
   if (cryptoEl) {
     cryptoEl.textContent = getFearGreedLabel(cfng);
-    cryptoEl.style.color = cfng <= 35 ? '#047857' : (cfng >= 65 ? '#b91c1c' : '#0f172a');
+    cryptoEl.style.color = getFearGreedColor(cfng);
   }
-  if (guideEl) guideEl.textContent = fng <= 35 ? '공포 · 저점 분할매수 우위' : (fng >= 65 ? '탐욕 · 과열 경계' : '중립 · 지표 기준');
+  if (guideEl) {
+    guideEl.textContent = fng <= 45 ? '공포 · 저점 분할매수 우위' : (fng >= 65 ? '탐욕 · 과열 경계' : '중립 · 지표 기준');
+  }
   if (sellInp && document.activeElement !== sellInp) sellInp.value = state.sellReturnThreshold || 25;
 
   if (typeof syncIsaInputsFromState === 'function') {
