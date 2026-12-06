@@ -250,9 +250,8 @@ function renderFearGreedVisual() {
   if (guideEl) guideEl.textContent = fng <= 35 ? '공포 · 저점 분할매수 우위' : (fng >= 65 ? '탐욕 · 과열 경계' : '중립 · 지표 기준');
   if (sellInp && document.activeElement !== sellInp) sellInp.value = state.sellReturnThreshold || 25;
 
-  var isaInp = document.getElementById('isaAnnualUsedMan');
-  if (isaInp && document.activeElement !== isaInp) {
-    isaInp.value = Math.round((Number(state.isaAnnualUsedKRW) || 0) / 10000);
+  if (typeof syncIsaInputsFromState === 'function') {
+    syncIsaInputsFromState();
   }
   var ddInp = document.getElementById('nasdaqDrawdownInput');
   if (ddInp && document.activeElement !== ddInp) {
@@ -262,7 +261,7 @@ function renderFearGreedVisual() {
 
 function renderParamLiveFeedback(res, grandTotal, fx) {
   var fbEl = document.getElementById('paramLiveFeedback');
-  if (!fbEl) return;
+  var portHintEl = document.getElementById('portfolioIsaStatusHint');
   var budgetInp = document.getElementById('todayBudget');
   var budgetMan = budgetInp ? parseFloat(budgetInp.value) : Number(state.todayBudgetMan || 0);
   var budgetKRW = (!isNaN(budgetMan) && budgetMan > 0) ? budgetMan * 10000 : 0;
@@ -270,8 +269,13 @@ function renderParamLiveFeedback(res, grandTotal, fx) {
   var isaInfo = typeof getIsaLimitStatus === 'function' ? getIsaLimitStatus(fx, budgetKRW) : null;
   var swInfo = typeof evaluateGoldNasdaqSwitching === 'function' ? evaluateGoldNasdaqSwitching(res, grandTotal, fx) : null;
 
+  if (portHintEl && isaInfo) {
+    portHintEl.innerHTML = '등록 종목 평가액 <b>' + formatKRW(isaInfo.holdingsEvalKRW) + '</b> · 올해 잔여 한도 <b>' + formatKRW(isaInfo.annualRemainingKRW) + '</b> (누적 잔여 ' + formatKRW(isaInfo.totalRemainingKRW) + ')';
+  }
+
+  if (!fbEl) return;
   var isaTxt = isaInfo
-    ? ('ISA 올해 잔여 ' + formatKRW(isaInfo.annualRemainingKRW) + (isaInfo.exceedsLimit ? ' (한도 초과)' : ''))
+    ? ('ISA 올해 잔여 ' + formatKRW(isaInfo.annualRemainingKRW) + ' (보유 ' + formatKRW(Math.max(isaInfo.holdingsEvalKRW, isaInfo.initialBalanceKRW)) + ')')
     : 'ISA 한도 미산출';
 
   var swTxt = swInfo
@@ -806,7 +810,7 @@ function copyAiReviewPrompt() {
     '[산식 및 데이터 안내]',
     '- 버킷 RSI·점수·매수/매도 시그널은 앱의 통합 우선순위 산식(비중 괴리·RSI·변동성·수익률·심리·ISA 한도·나스닥 낙폭 반영) 기준이며, 연배당률은 연간 예상 배당/총평가액 기준임.',
     '- 가용 예수금(' + formatKRW(availableCashKRW) + ')은 이번 회차 즉시 투입 예정 현금이며, 총평가액(' + formatKRW(res.grandTotal) + ')은 현재 보유 종목 평가액 기준임.',
-    (isaSt ? ('- 중개형 ISA 한도: 올해 납입 ' + formatKRW(isaSt.annualUsedKRW) + ' (연간 잔여 ' + formatKRW(isaSt.annualRemainingKRW) + ') · 누적 잔여 ' + formatKRW(isaSt.totalRemainingKRW)) : ''),
+    (isaSt ? ('- 중개형 ISA 한도: 보유 기준 ' + formatKRW(isaSt.effectivePrincipalKRW) + ' · 올해 납입 ' + formatKRW(isaSt.annualUsedKRW) + ' (연간 잔여 ' + formatKRW(isaSt.annualRemainingKRW) + ') · 누적 잔여 ' + formatKRW(isaSt.totalRemainingKRW)) : ''),
     (concSt ? ('- 기초자산 중복·레버리지: 나스닥100 실질노출 ' + concSt.nasdaqEffectivePct + '% · 레버리지 비중 ' + concSt.leverageSharePct + '%') : ''),
     (swSt ? ('- 나스닥 낙폭·금 스위칭 기준: 나스닥 낙폭 ' + swSt.drawdownPct.toFixed(1) + '% · 금 목표 절반선 ' + swSt.halfTargetPct.toFixed(1) + '%(' + formatKRW(swSt.halfTargetKRW) + ')') : ''),
     '',
@@ -957,11 +961,27 @@ document.addEventListener('DOMContentLoaded', function() {
   document.getElementById('divTaxRate').addEventListener('change', function() { saveState(); renderAll(); });
   document.getElementById('todayBudget').addEventListener('input', renderAll);
 
+  function handleAnnualIsaInput(rawVal) {
+    var v = parseFloat(rawVal);
+    state.isaAnnualUsedKRW = (!isNaN(v) && v >= 0) ? Math.round(v * 10000) : 0;
+    if (typeof syncIsaInputsFromState === 'function') syncIsaInputsFromState();
+    saveState();
+    renderAll();
+  }
+
   var isaInp = document.getElementById('isaAnnualUsedMan');
   if (isaInp) {
-    isaInp.addEventListener('input', function() {
+    isaInp.addEventListener('input', function() { handleAnnualIsaInput(this.value); });
+  }
+  var portIsaAnnualInp = document.getElementById('portfolioIsaAnnualMan');
+  if (portIsaAnnualInp) {
+    portIsaAnnualInp.addEventListener('input', function() { handleAnnualIsaInput(this.value); });
+  }
+  var portIsaBalInp = document.getElementById('portfolioIsaBalanceMan');
+  if (portIsaBalInp) {
+    portIsaBalInp.addEventListener('input', function() {
       var v = parseFloat(this.value);
-      state.isaAnnualUsedKRW = (!isNaN(v) && v >= 0) ? Math.round(v * 10000) : 0;
+      state.isaInitialBalanceKRW = (!isNaN(v) && v >= 0) ? Math.round(v * 10000) : 0;
       saveState();
       renderAll();
     });
