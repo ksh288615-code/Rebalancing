@@ -683,13 +683,19 @@ function renderAll() {
     logEl.innerHTML = '<div class="empty-state">매수·매도 내역이 없습니다.</div>';
   } else {
     logEl.innerHTML = state.logs.map(function(l) {
-      var isSell = l.side === 'SELL', priceTxt = l.currency === 'USD' ? '$' + l.price : Number(l.price).toLocaleString('ko-KR') + '원';
-      var gainHtml = isSell ? ' · <b style="color:' + ((Number(l.realizedGainKRW) || 0) >= 0 ? '#b91c1c' : '#1d4ed8') + ';">' + ((Number(l.realizedGainKRW) || 0) > 0 ? '+' : '') + formatKRW(Number(l.realizedGainKRW) || 0) + '</b>' : '';
-      var creditHtml = (isSell && Number(l.cashCreditedQty) > 0)
-        ? ' · <span style="color:#047857; font-weight:700;">현금 +' + formatCashShortAmt(l.cashCreditedQty, l.currency === 'USD') + '</span>'
+      var isSell = l.side === 'SELL';
+      var priceTxt = l.currency === 'USD' ? '$' + l.price : Number(l.price).toLocaleString('ko-KR') + '원';
+      var gainVal = Number(l.realizedGainKRW) || 0;
+      var gainHtml = isSell
+        ? ' · <b style="color:' + (gainVal >= 0 ? '#b91c1c' : '#1d4ed8') + ';">' + (gainVal > 0 ? '+' : '') + formatKRW(gainVal) + '</b>'
         : '';
-      var deductHtml = (!isSell && Number(l.cashDeductedQty) > 0)
-        ? ' · <span style="color:#047857; font-weight:700;">현금 -' + formatCashShortAmt(l.cashDeductedQty, l.currency === 'USD') + '</span>'
+      var creditQty = Number(l.cashCreditedQty) || 0;
+      var creditHtml = (isSell && creditQty > 0)
+        ? ' · <span style="color:#047857; font-weight:700;">현금 +' + formatCashShortAmt(creditQty, l.currency === 'USD') + '</span>'
+        : '';
+      var deductQty = Number(l.cashDeductedQty) || 0;
+      var deductHtml = (!isSell && deductQty > 0)
+        ? ' · <span style="color:#047857; font-weight:700;">현금 -' + formatCashShortAmt(deductQty, l.currency === 'USD') + '</span>'
         : '';
       return '<div class="trade-row"><div>' + (isSell ? '<span class="side-tag-sell">매도</span>' : '<span class="side-tag-buy">매수</span>') + '<b>' + l.name + '</b> · ' + (l.account || '일반') + ' ' + (isSell ? '-' : '+') + l.qty + ' (' + priceTxt + ')' + gainHtml + creditHtml + deductHtml + '<div style="font-size:0.67rem; color:#64748b; margin-top:1px;">' + l.date + '</div></div><button type="button" class="btn-del-sm" data-logid="' + l.logId + '">취소</button></div>';
     }).join('');
@@ -1364,7 +1370,13 @@ document.addEventListener('DOMContentLoaded', function() {
   document.getElementById('btnModeBuy').addEventListener('click', function() { setTradeSide('BUY'); });
   document.getElementById('btnModeSell').addEventListener('click', function() { setTradeSide('SELL'); });
   document.getElementById('tradeTicker').addEventListener('change', prefillTradePrice);
-  document.getElementById('tradeQty').addEventListener('input', refreshTradePreview);
+  var qtyInputEl = document.getElementById('tradeQty');
+  if (qtyInputEl) {
+    qtyInputEl.addEventListener('input', function() {
+      if (typeof updateBuyPreview === 'function') updateBuyPreview();
+      if (typeof updateSellPreview === 'function') updateSellPreview();
+    });
+  }
   document.getElementById('tradePrice').addEventListener('input', function() {
     updateQtyFromAmountHelper();
     refreshTradePreview();
