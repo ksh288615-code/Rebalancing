@@ -10,6 +10,9 @@ function refreshTradePreview() {
 
 function getCleanAccountBadgeText(h) {
   if (!h) return '일반계좌';
+  if (typeof formatAccountBadgeText === 'function') {
+    return formatAccountBadgeText(h);
+  }
   var acctCat = typeof getHoldingAccountCategory === 'function'
     ? getHoldingAccountCategory(h)
     : String(h.account || '일반계좌').trim();
@@ -78,7 +81,7 @@ function evaluateBuyActionSignal(p) {
 
   var isPureCash = !!p.isPureCashBucket || !!p.isCashBucket || /현금|예수금|대기|cash/i.test(String(p.key || ''));
   if (isPureCash) {
-    return getCashBucketGuidance(p);
+    return p.cashMeta || getCashBucketGuidance(p);
   }
 
   var hasMixedCash = !!p.hasCashInBucket;
@@ -443,6 +446,10 @@ function renderAll() {
   var priorities = computeUnifiedPriorities(res, grandTotal, fx);
   renderRebalanceAlert(priorities, grandTotal);
 
+  var recCashForCard = (typeof computeRecommendedCashAllocation === 'function')
+    ? computeRecommendedCashAllocation(res, grandTotal, fx)
+    : null;
+
   var targetSum = getTargetSum(), targetSummaryEl = document.getElementById('bucketTargetSummary');
   targetSummaryEl.style.color = Math.abs(targetSum - 100) < 0.15 ? '#047857' : '#b45309';
   targetSummaryEl.textContent = '합계 ' + targetSum.toFixed(1) + '%';
@@ -480,17 +487,20 @@ function renderAll() {
     var rankNum = idx + 1;
     var isPureCash = !!p.isPureCashBucket || !!p.isCashBucket || /현금|예수금|대기|cash/i.test(String(p.key || ''));
     var hasMixedCash = !!p.hasCashInBucket;
+    var cashMeta = isPureCash && p.cashMeta ? p.cashMeta : null;
     var sig = evaluateBuyActionSignal(p);
     var isOpen = !!expandedPriorityKeys[p.key];
     var isTrimActive = !isPureCash && !hasMixedCash && p.sellRecommend && sig.level === 'SELL';
     var itemClass = (isTrimActive ? 'trim-alert ' : (!p.eligible ? 'hold-pick ' : (rankNum === 1 ? 'top-pick ' : ''))) +
       (isOpen ? 'is-expanded' : 'is-compact');
     var tagClass = isTrimActive ? 'tag-trim' : (rankNum === 1 && p.eligible ? 'tag-top' : '');
-    var tagText = isPureCash ? sig.badge : (isTrimActive ? '매도·현금확보' : (!p.eligible ? sig.badge : rankNum + '위 · ' + sig.badge));
+    var tagText = isPureCash
+      ? (cashMeta ? cashMeta.badge : sig.badge)
+      : (isTrimActive ? '매도·현금확보' : (!p.eligible ? sig.badge : rankNum + '위 · ' + sig.badge));
     var bSign = p.retPct > 0 ? '+' : '';
 
     var rightBadgeHtml = isPureCash
-      ? '<span class="p-hold-pill">' + (sig.shortTag || '실탄 관리') + '</span>'
+      ? '<span class="p-hold-pill">' + ((cashMeta && cashMeta.shortTag) || sig.shortTag || '실탄 유지') + '</span>'
       : (isTrimActive
           ? '<span class="p-hold-pill">현금확보 ' + formatKRW(p.trimAmountKRW) + '</span>'
           : (p.eligible && p.allocKRW > 0
@@ -503,7 +513,9 @@ function renderAll() {
       : '';
 
     var cashDetailHtml = (isPureCash || hasMixedCash)
-      ? '<div class="p-qty-hint">포함 현금 ' + formatKRW(p.bucketCashKRW || p.val) + ' (전체 자산의 ' + (grandTotal > 0 ? (((p.bucketCashKRW || p.val) / grandTotal) * 100).toFixed(1) : '0.0') + '%)</div>'
+      ? '<div class="p-qty-hint">포함 현금 ' + formatKRW(p.bucketCashKRW || p.val) + ' (전체 자산의 ' + (grandTotal > 0 ? (((p.bucketCashKRW || p.val) / grandTotal) * 100).toFixed(1) : '0.0') + '%)' +
+        (isPureCash && recCashForCard ? (' · 추천 ' + recCashForCard.recPct.toFixed(1) + '%') : '') +
+        '</div>'
       : '';
 
     var isaHintHtml = (!isPureCash && !isTrimActive && p.eligible && p.isaNote)
@@ -532,7 +544,7 @@ function renderAll() {
     if (firstWarnAlert) {
       bioCautionHtml = '<div class="bio-caution-line">' + p.key + ' 내 바이오 [' + firstWarnAlert.assetName + '] 주의: ' + firstWarnAlert.note + '</div>';
     } else if (firstPosAlert) {
-      bioCautionHtml = '<div class="bio-positive-line">' + p.key + ' 내 바이오 [' + firstPosAlert.assetName + '] 호재: ' + firstPosAlert.note + '</div>';
+      bioCautionHtml = '<div class="bio-positive-line">' + p.key + ' 내 바이오 [' + firstPosAlert.assetName + '] 호재: ' + firstWarnAlert.note + '</div>';
     } else if (firstAnyBioAlert) {
       bioCautionHtml = '<div class="bio-caution-line">' + p.key + ' 내 바이오 [' + firstAnyBioAlert.assetName + '] 주의·점검: ' + (firstAnyBioAlert.note || '수주 기대 및 단기 변동성 점검') + '</div>';
     }
