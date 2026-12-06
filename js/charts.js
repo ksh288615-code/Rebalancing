@@ -582,7 +582,7 @@ function renderProjectionChart(snap) {
         '<div class="pc-ret" style="color:#1d4ed8;">누적 ' + fmtRet(lastItem.targetRetPct) + '</div>' +
       '</div>' +
       '<div class="proj-compare-card" style="background:#ecfdf5; border-color:#a7f3d0;">' +
-        '<div class="pc-lbl" style="color:#047857;">목표+초과비중 리밸런싱</div>' +
+        '<div class="pc-lbl" style="color:#047857;">목표+리밸런싱</div>' +
         '<div class="pc-val" style="color:#047857;">' + fmtManShort(lastItem.hybridAsset) + '</div>' +
         '<div class="pc-ret" style="color:#047857;">누적 ' + fmtRet(lastItem.hybridRetPct) + '</div>' +
       '</div>';
