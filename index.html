@@ -12,7 +12,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" href="./icon-512.png" />
   <link rel="apple-touch-icon" href="./icon-512.png" />
-  <link rel="stylesheet" href="./styles.css?v=20261206_cashui" />
+  <link rel="stylesheet" href="./styles.css?v=20261206_fixed_all" />
 </head>
 <body>
 
@@ -613,9 +613,31 @@
   })();
   </script>
 
-  <script src="./js/store.js?v=20261206_cashui"></script>
-  <script src="./js/hybrid.js?v=20261206_cashui"></script>
-  <script src="./js/charts.js?v=20261206_cashui"></script>
-  <script src="./js/app.js?v=20261206_cashui"></script>
+  <script src="./js/store.js?v=20261206_fixed_all"></script>
+  <script src="./js/hybrid.js?v=20261206_fixed_all"></script>
+  <script src="./js/charts.js?v=20261206_fixed_all"></script>
+  <script src="./js/app.js?v=20261206_fixed_all"></script>
+  <script>
+  (function() {
+    function keepBuyPreviewVisible() {
+      var btnBuy = document.getElementById('btnModeBuy');
+      var isBuyMode = (typeof activeTradeSide !== 'undefined')
+        ? (activeTradeSide === 'BUY')
+        : (btnBuy ? btnBuy.className.indexOf('active-buy') !== -1 : true);
+      if (!isBuyMode) return;
+      var box = document.getElementById('sellPreviewBox');
+      if (box) box.style.display = 'block';
+      if (typeof updateBuyPreview === 'function') updateBuyPreview();
+    }
+    document.addEventListener('DOMContentLoaded', function() {
+      var qtyEl = document.getElementById('tradeQty');
+      if (qtyEl) {
+        qtyEl.addEventListener('input', function() { setTimeout(keepBuyPreviewVisible, 0); });
+        qtyEl.addEventListener('keyup', function() { setTimeout(keepBuyPreviewVisible, 0); });
+      }
+      setTimeout(keepBuyPreviewVisible, 120);
+    });
+  })();
+  </script>
 </body>
 </html>
