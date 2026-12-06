@@ -49,10 +49,10 @@ body {
 .brand-row { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; }
 .brand-title { font-size: 1.22rem; font-weight: 900; letter-spacing: -0.025em; color: var(--text); }
 .brand-sub { font-size: 0.72rem; color: var(--muted); font-weight: 600; }
-.market-strip { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
-.market-chip { display: flex; justify-content: space-between; align-items: center; background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 8px 11px; font-size: 0.75rem; }
-.market-chip .chip-key { color: var(--muted); font-weight: 600; }
-.market-chip .chip-val { font-weight: 800; font-size: 0.8rem; color: var(--text); }
+.market-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.market-chip { display: flex; flex-direction: column; justify-content: center; gap: 2px; background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 7px 9px; font-size: 0.72rem; min-width: 0; }
+.market-chip .chip-key { color: var(--muted); font-weight: 600; font-size: 0.66rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.market-chip .chip-val { font-weight: 800; font-size: 0.78rem; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .gold-chip .chip-val { color: var(--warning); }
 
 .sync-bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 8px 11px; margin-bottom: 10px; font-size: 0.73rem; }
@@ -77,7 +77,7 @@ body {
 
 .tab-radio { display: none; }
 .nav-tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; background: var(--surface); border: 1px solid var(--border); border-radius: 11px; padding: 3px; margin-bottom: 12px; position: sticky; top: 6px; z-index: 40; backdrop-filter: blur(8px); }
-.nav-tab { display: block; text-align: center; padding: 7px 4px; font-size: 0.75rem; font-weight: 700; color: var(--muted); border-radius: 8px; cursor: pointer; user-select: none; white-space: nowrap; transition: background-color 0.15s, color 0.15s; }
+.nav-tab { display: block; text-align: center; padding: 8px 4px; font-size: 0.76rem; font-weight: 700; color: var(--muted); border-radius: 8px; cursor: pointer; user-select: none; white-space: nowrap; transition: background-color 0.15s, color 0.15s; }
 #radio-priority:checked ~ .nav-tabs label[for="radio-priority"],
 #radio-trade:checked ~ .nav-tabs label[for="radio-trade"],
 #radio-portfolio:checked ~ .nav-tabs label[for="radio-portfolio"],
@@ -161,8 +161,9 @@ body {
 .budget-bar input { width: 112px; background: var(--card); border: 1px solid var(--border-strong); border-radius: 8px; padding: 6px 8px; font-size: 0.88rem; font-weight: 800; text-align: right; color: var(--text); }
 .budget-bar input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px rgba(29, 78, 216, 0.12); }
 
-.priority-item { border: 1px solid var(--border); border-radius: 11px; padding: 11px 12px; margin-bottom: 8px; background: var(--card); cursor: pointer; transition: border-color 0.15s, box-shadow 0.15s; }
+.priority-item { border: 1px solid var(--border); border-radius: 12px; padding: 11px 12px; margin-bottom: 8px; background: var(--card); cursor: pointer; transition: border-color 0.15s, box-shadow 0.15s, transform 0.12s; }
 .priority-item:hover { border-color: var(--border-strong); }
+.priority-item:active { transform: scale(0.995); }
 .priority-item.top-pick { border-left: 3.5px solid var(--positive); box-shadow: 0 1px 4px rgba(4, 120, 87, 0.07); }
 .priority-item.trim-alert { border-left: 3.5px solid var(--negative); background: #fffafa; }
 .priority-item.hold-pick { border-left: 3.5px solid var(--border-strong); opacity: 0.94; }
