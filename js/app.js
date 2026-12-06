@@ -591,8 +591,8 @@ function renderAll() {
   var filtered = state.holdings.filter(function(h) {
     if (activeAccountFilter === 'ALL') return true;
     var acct = h.account || '일반계좌';
-    var cat = getHoldingAccountCategory(h);
-    return cat === activeAccountFilter || acct === activeAccountFilter;
+    var cat = h.accountCategory || resolveAccountCategory(acct);
+    return acct === activeAccountFilter || cat === activeAccountFilter || acct.indexOf(activeAccountFilter) !== -1;
   });
   var filteredSum = filtered.reduce(function(acc, h) {
     var symU = String(h.symbol || h.id || '').toUpperCase().trim();
@@ -658,7 +658,6 @@ function renderAll() {
 
       var freq = h.divFreq || 'quarterly';
       var acct = h.account || '일반계좌';
-      var acctCat = getHoldingAccountCategory(h);
       var avgTxt = isCashItem
         ? (h.currency === 'USD' ? '단가 $1' : '단가 1원')
         : (h.currency === 'USD'
@@ -672,11 +671,11 @@ function renderAll() {
       }).join('');
 
       var acctOptionsList = ['중개형 ISA', '연금저축', '일반계좌', '기타'];
-      if (acctCat && acctOptionsList.indexOf(acctCat) === -1) {
-        acctOptionsList.unshift(acctCat);
+      if (acct && acctOptionsList.indexOf(acct) === -1) {
+        acctOptionsList.unshift(acct);
       }
       var acctOpts = acctOptionsList.map(function(opt) {
-        return '<option value="' + opt + '"' + (acctCat === opt ? ' selected' : '') + '>' + opt + '</option>';
+        return '<option value="' + opt + '"' + (acct === opt ? ' selected' : '') + '>' + opt + '</option>';
       }).join('');
 
       var isEditOpen = !!expandedHoldingEditIds[h.id];
