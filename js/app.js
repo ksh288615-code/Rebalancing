@@ -735,6 +735,72 @@ function renderAll() {
   if (typeof renderCharts === 'function') renderCharts();
 }
 
+function setTradeSide(side) {
+  activeTradeSide = side === 'SELL' ? 'SELL' : 'BUY';
+  var btnBuy = document.getElementById('btnModeBuy'), btnSell = document.getElementById('btnModeSell');
+  var qtyLbl = document.getElementById('tradeQtyLabel'), ratioRow = document.getElementById('sellRatioChips'), submitBtn = document.getElementById('btnAddTrade');
+  var amtHelper = document.getElementById('buyAmountHelperBox');
+  var qtyInp = document.getElementById('tradeQty');
+  var amtInp = document.getElementById('tradeAmountInput');
+  var box = document.getElementById('sellPreviewBox');
+
+  if (qtyInp) qtyInp.value = '';
+  if (amtInp) amtInp.value = '';
+  if (box) {
+    box.style.display = 'block';
+    box.style.visibility = 'visible';
+  }
+
+  if (btnBuy) btnBuy.className = 'side-btn' + (activeTradeSide === 'BUY' ? ' active-buy' : '');
+  if (btnSell) btnSell.className = 'side-btn' + (activeTradeSide === 'SELL' ? ' active-sell' : '');
+  if (ratioRow) ratioRow.style.display = activeTradeSide === 'SELL' ? 'flex' : 'none';
+  if (amtHelper) amtHelper.style.display = activeTradeSide === 'BUY' ? 'flex' : 'none';
+  if (activeTradeSide === 'SELL') {
+    if (qtyLbl) qtyLbl.textContent = '매도 수량';
+    if (submitBtn) { submitBtn.textContent = '매도 반영 및 현금 합산'; submitBtn.classList.add('btn-sell-mode'); }
+    updateSellPreview();
+  } else {
+    if (qtyLbl) qtyLbl.textContent = '매수 수량';
+    if (submitBtn) { submitBtn.textContent = '매수 반영 및 비중 재계산'; submitBtn.classList.remove('btn-sell-mode'); }
+    updateBuyPreview();
+  }
+}
+
+function updateSellPreview() {
+  var box = document.getElementById('sellPreviewBox');
+  if (!box) return;
+  if (activeTradeSide !== 'SELL') { box.style.display = 'none'; return; }
+  var sel = document.getElementById('tradeTicker');
+  var h = sel ? state.holdings.find(function(x) { return x.id === sel.value; }) : null;
+  if (!h) { box.style.display = 'none'; return; }
+  var qty = parseFloat(document.getElementById('tradeQty').value) || 0;
+  var symU = String(h.symbol || h.id || '').toUpperCase().trim();
+  var sellPrice = isCashSymbol(symU) ? getCashUnitPrice(symU) : (parseFloat(document.getElementById('tradePrice').value) || 0);
+  var avgCost = Number(h.avgBuyPrice) || Number(h.price) || 0;
+  var fx = Number(state.fxRate) || 1327.73;
+  var gainKRW = h.currency === 'USD' ? (sellPrice - avgCost) * qty * fx : (sellPrice - avgCost) * qty;
+  var proceedsUnit = qty * sellPrice;
+  var proceedsTxt = proceedsUnit > 0
+    ? (h.currency === 'USD'
+        ? '$' + proceedsUnit.toLocaleString('en-US', { maximumFractionDigits: 2 }) + ' (약 ' + formatKRW(proceedsUnit * fx) + ')'
+        : formatKRW(proceedsUnit))
+    : '-';
+
+  var maxQty = Number(h.qty) || 0;
+  var isOverQty = qty > maxQty + 1e-9;
+  var overWarnHtml = isOverQty
+    ? '<div style="color:#b91c1c; font-weight:800; margin-top:2px;">⚠️ 보유 수량(' + maxQty + ')을 초과했습니다. 최대 ' + maxQty + '까지만 매도할 수 있습니다.</div>'
+    : '';
+
+  box.style.display = 'block';
+  var unitTxt = h.currency === 'USD' ? '평단 $' + avgCost.toFixed(2) + ' → 매도 $' + sellPrice.toFixed(2) : '평단 ' + Math.round(avgCost).toLocaleString('ko-KR') + '원 → 매도 ' + Math.round(sellPrice).toLocaleString('ko-KR') + '원';
+  box.innerHTML =
+    '<div>계좌: <b>' + formatAccountBadgeText(h) + '</b> · 보유 <b>' + maxQty + '</b> · ' + unitTxt + '</div>' +
+    overWarnHtml +
+    (!isCashSymbol(symU) ? ('<div>매도 현금 합산 예정: <b style="color:#047857;">' + proceedsTxt + '</b></div>') : '') +
+    '<div>예상 실현손익: <b style="color:' + (gainKRW >= 0 ? '#b91c1c' : '#1d4ed8') + ';">' + (gainKRW > 0 ? '+' : '') + formatKRW(gainKRW) + '</b></div>';
+}
+
 async function syncMarketData(manualNotify) {
   var btn = document.getElementById('btnSyncMarket');
   var statusEl = document.getElementById('syncStatus');
