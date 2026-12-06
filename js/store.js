@@ -297,6 +297,7 @@ function getHoldingPrincipalKRW(h, fx) {
   if (!h || typeof h !== 'object') return 0;
   var sym = String((h.symbol || h.id) || '').toUpperCase().trim();
   var safeFx = Number(fx) || Number(state.fxRate) || 1327.73;
+  if (!isFinite(safeFx) || safeFx <= 0) safeFx = 1327.73;
   var mult = h.currency === 'USD' ? safeFx : 1;
   var qty = Number(h.qty) || 0;
   if (!isFinite(qty)) qty = 0;
@@ -534,6 +535,14 @@ function creditProceedsToCashHolding(accountName, currencyCode, proceedsUnitAmou
     var s = String(item.symbol || item.id || '').toUpperCase().trim();
     return s === cashSym && String(item.account || '일반계좌').trim() === acct;
   });
+
+  if (!targetCashHolding) {
+    targetCashHolding = state.holdings.find(function(item) {
+      if (!item) return false;
+      var s = String(item.symbol || item.id || '').toUpperCase().trim();
+      return s === cashSym;
+    });
+  }
 
   if (targetCashHolding) {
     var prevQ = Number(targetCashHolding.qty) || 0;
@@ -1078,6 +1087,7 @@ function computeCapitalGainsTax() {
   ensureBucketsAndIndicators(state);
   var curYear = new Date().getFullYear();
   var fx = Number(state.fxRate) || 1327.73;
+  if (!isFinite(fx) || fx <= 0) fx = 1327.73;
   var sellLogs = (state.logs || []).filter(function(l) {
     return l && l.side === 'SELL' && (!l.year || Number(l.year) === curYear);
   });
@@ -1106,6 +1116,8 @@ function computeCapitalGainsTax() {
     if (!h || !isOverseasCgtSubject(h)) return;
     var qty = Number(h.qty) || 0;
     var price = Number(h.price) || 0;
+    if (!isFinite(qty)) qty = 0;
+    if (!isFinite(price)) price = 0;
     var mult = h.currency === 'USD' ? fx : 1;
     var curValKRW = qty * price * mult;
     var prinKRW = Number(getHoldingPrincipalKRW(h, fx)) || 0;
@@ -1160,7 +1172,9 @@ function renderCapitalGainsSection(cgt) {
   var taxColor = estTax > 0 ? '#b91c1c' : '#047857';
 
   var taxFreeCapKRW = Math.min(remDed, unGain);
+  if (!isFinite(taxFreeCapKRW)) taxFreeCapKRW = 0;
   var lossHarvestCapKRW = Math.min(taxBase, unLoss);
+  if (!isFinite(lossHarvestCapKRW)) lossHarvestCapKRW = 0;
   var estTaxSavedKRW = Math.round(lossHarvestCapKRW * CGT_TAX_RATE);
 
   var simGuidance = taxBase > 0
