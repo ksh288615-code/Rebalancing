@@ -53,12 +53,94 @@ function getBucketCashInfoKRW(bucketHoldings, fx) {
   };
 }
 
+function getCashDeploymentStageInfo(refCashKRW, grandTotal, fx) {
+  var fng = Math.min(100, Math.max(0, Math.round(Number(state.fearGreed) || 50)));
+  var dd = Number(state.nasdaqDrawdownPct) || 0;
+  var cashKRW = Math.max(0, Number(refCashKRW) || 0);
+  var cashPct = grandTotal > 0 ? ((cashKRW / grandTotal) * 100) : 0;
+
+  var snapStats = (typeof getBucketTotals === 'function') ? getBucketTotals(false) : null;
+  var recInfo = (typeof computeRecommendedCashAllocation === 'function')
+    ? computeRecommendedCashAllocation(snapStats, grandTotal, fx)
+    : null;
+  var recPct = recInfo ? recInfo.recPct : 10.0;
+  var excessCashKRW = Math.max(0, cashKRW - Math.round(grandTotal * (recPct / 100)));
+
+  if (grandTotal > 0 && cashPct <= recPct + 2.0 && (dd <= -10 || fng <= 40)) {
+    return {
+      code: 'CONVERGED',
+      badge: '실탄 수렴 · 목표 부합',
+      shortTag: '목표 수렴',
+      deployKRW: 0,
+      ratioPct: 0,
+      reason: '보유 현금 ' + formatKRW(cashKRW) + '(' + cashPct.toFixed(1) + '%)가 추천 현금 비율(' + recPct.toFixed(1) + '%) 수준에 도달해 추가 실탄 투입은 마감되었습니다.'
+    };
+  }
+
+  if (dd <= -20 || fng <= 20) {
+    var raw50 = Math.round((cashKRW * 0.5) / 10000) * 10000;
+    var deploy50 = excessCashKRW > 0 ? Math.min(raw50, excessCashKRW) : raw50;
+    return {
+      code: 'CRASH_DEPLOY',
+      badge: '급락 집중 투입',
+      shortTag: deploy50 > 0 ? (Math.round(deploy50 / 10000).toLocaleString('ko-KR') + '만 집중투입') : '집중 투입',
+      deployKRW: deploy50,
+      ratioPct: 50,
+      reason: '극단 공포 ' + fng + '점 · 낙폭 ' + dd.toFixed(1) + '% → 잔여 현금 ' + formatKRW(cashKRW) + '(' + cashPct.toFixed(1) + '%) 중 약 ' + formatKRW(deploy50) + '(50%) 집중 분할 투입 구간'
+    };
+  }
+
+  if (dd <= -15 || fng <= 30) {
+    var raw40 = Math.round((cashKRW * 0.4) / 10000) * 10000;
+    var deploy40 = excessCashKRW > 0 ? Math.min(raw40, excessCashKRW) : raw40;
+    return {
+      code: 'DEEP_DEPLOY',
+      badge: '하락 분할 투입',
+      shortTag: deploy40 > 0 ? (Math.round(deploy40 / 10000).toLocaleString('ko-KR') + '만 분할투입') : '분할 투입',
+      deployKRW: deploy40,
+      ratioPct: 40,
+      reason: '공포 ' + fng + '점 · 낙폭 ' + dd.toFixed(1) + '% → 잔여 현금 ' + formatKRW(cashKRW) + '(' + cashPct.toFixed(1) + '%) 중 약 ' + formatKRW(deploy40) + '(40%) 추가 분할 투입 구간'
+    };
+  }
+
+  if (dd <= -10 || fng <= 40) {
+    var raw25 = Math.round((cashKRW * 0.25) / 10000) * 10000;
+    var deploy25 = excessCashKRW > 0 ? Math.min(raw25, excessCashKRW) : raw25;
+    return {
+      code: 'INITIAL_DEPLOY',
+      badge: '조정 분할 투입',
+      shortTag: deploy25 > 0 ? (Math.round(deploy25 / 10000).toLocaleString('ko-KR') + '만 분할투입') : '분할 투입',
+      deployKRW: deploy25,
+      ratioPct: 25,
+      reason: '심리 ' + fng + '점 · 낙폭 ' + dd.toFixed(1) + '% → 잔여 현금 ' + formatKRW(cashKRW) + '(' + cashPct.toFixed(1) + '%) 중 약 ' + formatKRW(deploy25) + '(25%) 분할 투입 후 추가 하락 대비 실탄 유지'
+    };
+  }
+
+  if (fng >= 65) {
+    return {
+      code: 'SECURE_CASH',
+      badge: '현금 확보 권장',
+      shortTag: '현금 확보',
+      deployKRW: 0,
+      ratioPct: 0,
+      reason: '탐욕 ' + fng + '점 · 과열 구간 → 추격 매수 자제 및 과열 버킷 부분 익절로 현금 확보 권장'
+    };
+  }
+
+  return {
+    code: 'HOLD_CASH',
+    badge: '대기 실탄 유지',
+    shortTag: '실탄 유지',
+    deployKRW: 0,
+    ratioPct: 0,
+    reason: '중립 ' + fng + '점 · 낙폭 ' + dd.toFixed(1) + '% → 보유 현금 ' + formatKRW(cashKRW) + '(' + cashPct.toFixed(1) + '%) 대기 실탄 유지'
+  };
+}
+
 function getCashRankingMeta(bucketKey, bucketHoldings, grandTotal, fx) {
   var cashSummary = typeof getCashHoldingsSummaryKRW === 'function'
     ? getCashHoldingsSummaryKRW(fx)
     : { totalCashKRW: 0 };
-  var fng = Math.min(100, Math.max(0, Math.round(Number(state.fearGreed) || 50)));
-  var dd = Number(state.nasdaqDrawdownPct) || 0;
   var bucketCashKRW = 0;
 
   (Array.isArray(bucketHoldings) ? bucketHoldings : []).forEach(function(h) {
@@ -72,42 +154,13 @@ function getCashRankingMeta(bucketKey, bucketHoldings, grandTotal, fx) {
   });
 
   var refCashKRW = bucketCashKRW > 0 ? bucketCashKRW : (cashSummary.totalCashKRW || 0);
-  var cashPctOfTotal = grandTotal > 0 ? ((refCashKRW / grandTotal) * 100) : 0;
-
-  if (dd <= -15 || fng <= 30) {
-    var deploy50 = Math.round((refCashKRW * 0.5) / 10000) * 10000;
-    return {
-      stanceCode: 'DEPLOY_50',
-      badge: '현금 투입 준비',
-      shortTag: deploy50 > 0 ? (Math.round(deploy50 / 10000).toLocaleString('ko-KR') + '만 투입준비') : '투입 준비',
-      reason: '공포 ' + fng + '점 · 낙폭 ' + dd.toFixed(1) + '% → 현금 ' + formatKRW(refCashKRW) + '(' + cashPctOfTotal.toFixed(1) + '%) 중 약 ' + formatKRW(deploy50) + '(50%) 분할 투입 준비'
-    };
-  }
-
-  if (dd <= -10 || fng <= 40) {
-    var deploy30 = Math.round((refCashKRW * 0.3) / 10000) * 10000;
-    return {
-      stanceCode: 'DEPLOY_30',
-      badge: '현금 1차 투입 준비',
-      shortTag: deploy30 > 0 ? (Math.round(deploy30 / 10000).toLocaleString('ko-KR') + '만 투입준비') : '1차 준비',
-      reason: '심리 ' + fng + '점 · 낙폭 ' + dd.toFixed(1) + '% → 현금 ' + formatKRW(refCashKRW) + '(' + cashPctOfTotal.toFixed(1) + '%) 중 약 ' + formatKRW(deploy30) + '(30%) 1차 투입 준비'
-    };
-  }
-
-  if (fng >= 65) {
-    return {
-      stanceCode: 'SECURE_CASH',
-      badge: '현금 확보 권장',
-      shortTag: '현금 확보',
-      reason: '탐욕 ' + fng + '점 · 과열 구간 → 추격 매수 자제 및 과열 버킷 부분 익절로 현금 확보 권장'
-    };
-  }
+  var stage = getCashDeploymentStageInfo(refCashKRW, grandTotal, fx);
 
   return {
-    stanceCode: 'HOLD_CASH',
-    badge: '대기 실탄 유지',
-    shortTag: '실탄 유지',
-    reason: '중립 ' + fng + '점 · 낙폭 ' + dd.toFixed(1) + '% → 보유 현금 ' + formatKRW(refCashKRW) + '(' + cashPctOfTotal.toFixed(1) + '%) 대기 실탄 유지'
+    stanceCode: stage.code,
+    badge: stage.badge,
+    shortTag: stage.shortTag,
+    reason: stage.reason
   };
 }
 
@@ -358,10 +411,10 @@ function evaluateCashStance(fngScore, drawdownPct, cashInfo, grandTotal, priorit
   var fng = Math.min(100, Math.max(0, Math.round(Number(fngScore) || 50)));
   var dd = Number(drawdownPct) || 0;
   var cashKRW = (cashInfo && Number(cashInfo.totalCashKRW)) || 0;
-  var cashPct = grandTotal > 0 ? ((cashKRW / grandTotal) * 100) : 0;
   var list = Array.isArray(prioritiesList) ? prioritiesList : [];
   var topBuyBucket = list.find(function(p) { return p && p.eligible && !p.isPureCashBucket; });
   var topBuyName = topBuyBucket ? topBuyBucket.key : '1순위 저점 버킷';
+  var fx = (typeof state !== 'undefined' && state && Number(state.fxRate)) || 1327.73;
 
   var trimCandidates = list.filter(function(p) {
     return p && !p.isPureCashBucket && !p.hasCashInBucket && (p.sellRecommend || p.isOver30 || p.isOverReturn);
@@ -373,31 +426,30 @@ function evaluateCashStance(fngScore, drawdownPct, cashInfo, grandTotal, priorit
       }).join(', ') + '에서 일부 수익 실현으로 현금 확보 권장'
     : '과열·목표 초과 버킷에서 일부 분할 익절로 현금 확보 권장';
 
-  if (dd <= -15 || fng <= 30) {
-    var deploy50 = Math.round((cashKRW * 0.5) / 10000) * 10000;
-    var actionTxt = cashKRW > 0
-      ? ('보유 현금 ' + formatKRW(cashKRW) + '(' + cashPct.toFixed(1) + '%) 중 약 <b>' + formatKRW(deploy50) + '</b>(50%)를 ' + topBuyName + ' 중심으로 분할 투입 준비하세요.')
-      : ('별도 대기 현금 잔고가 없습니다 — 신규 적립금을 ' + topBuyName + '에 집중 투입 준비하세요.');
+  var stage = getCashDeploymentStageInfo(cashKRW, grandTotal, fx);
+
+  if (stage.code === 'CONVERGED') {
     return {
-      mode: 'DEPLOY_CASH',
-      title: '현금 적극 투입 준비',
-      text: '공포 ' + fng + '점 · 나스닥 낙폭 ' + dd.toFixed(1) + '% 구간 — ' + actionTxt
+      mode: 'NEUTRAL_CASH',
+      title: stage.badge,
+      text: stage.reason
     };
   }
 
-  if (dd <= -10 || fng <= 40) {
-    var deploy30 = Math.round((cashKRW * 0.3) / 10000) * 10000;
-    var partialTxt = cashKRW > 0
-      ? ('보유 현금 ' + formatKRW(cashKRW) + '(' + cashPct.toFixed(1) + '%) 중 1차 약 <b>' + formatKRW(deploy30) + '</b>(30%) 투입을 준비하고 나머지는 추가 하락 대비 실탄으로 남기세요.')
-      : ('대기 현금 잔고가 0원입니다 — 오늘 투자금 전액을 ' + topBuyName + '에 분할 투입 준비하세요.');
+  if (stage.code === 'CRASH_DEPLOY' || stage.code === 'DEEP_DEPLOY' || stage.code === 'INITIAL_DEPLOY') {
+    var modeName = stage.code === 'CRASH_DEPLOY' ? 'DEPLOY_CASH' : 'PARTIAL_DEPLOY';
+    var actionTxt = cashKRW > 0
+      ? (stage.reason + ' — <b>' + topBuyName + '</b> 중심으로 배분하세요.')
+      : ('별도 대기 현금 잔고가 없습니다 — 오늘 투자금을 <b>' + topBuyName + '</b>에 분할 투입하세요.');
     return {
-      mode: 'PARTIAL_DEPLOY',
-      title: '현금 1차 투입 준비',
-      text: '심리 ' + fng + '점 · 나스닥 낙폭 ' + dd.toFixed(1) + '% — ' + partialTxt
+      mode: modeName,
+      title: stage.badge,
+      text: actionTxt
     };
   }
 
   if (fng >= 65 || trimCandidates.length > 0) {
+    var cashPct = grandTotal > 0 ? ((cashKRW / grandTotal) * 100) : 0;
     var holdTxt = cashKRW > 0
       ? ('현재 보유 현금 ' + formatKRW(cashKRW) + '(' + cashPct.toFixed(1) + '%)는 유지하고, ')
       : ('현재 대기 현금이 부족하므로, ');
@@ -408,8 +460,9 @@ function evaluateCashStance(fngScore, drawdownPct, cashInfo, grandTotal, priorit
     };
   }
 
+  var cashPctNeutral = grandTotal > 0 ? ((cashKRW / grandTotal) * 100) : 0;
   var neutralTxt = cashKRW > 0
-    ? ('보유 현금 ' + formatKRW(cashKRW) + '(' + cashPct.toFixed(1) + '%)를 대기 실탄으로 유지하며 ' + topBuyName + ' 적립을 이어가세요.')
+    ? ('보유 현금 ' + formatKRW(cashKRW) + '(' + cashPctNeutral.toFixed(1) + '%)를 대기 실탄으로 유지하며 ' + topBuyName + ' 적립을 이어가세요.')
     : ('현재 등록된 대기 현금은 없으며, ' + secureSourceText);
   return {
     mode: 'NEUTRAL_CASH',
