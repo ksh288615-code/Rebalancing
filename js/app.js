@@ -609,6 +609,23 @@ function renderAll() {
       var extActive = isExtendedConnectedForHolding(h);
       var sessionTag = isCashItem ? '<span class="src-tag">현금</span>' : (isGold1g ? '' : (extActive ? '<span class="ext-tag">장외</span>' : '<span class="src-tag">본장</span>'));
       var srcBadge = '';
+
+      var cashChangeBadge = '';
+      var cashChangeDetailHtml = '';
+      if (hasActiveCash && h.lastCashChangeText) {
+        var isPositiveCash = String(h.lastCashChangeText).indexOf('+') === 0;
+        var badgeBg = isPositiveCash ? '#fef2f2' : '#eff6ff';
+        var badgeColor = isPositiveCash ? '#b91c1c' : '#1d4ed8';
+        var badgeBorder = isPositiveCash ? '#fecaca' : '#bfdbfe';
+        cashChangeBadge = '<span style="display:inline-flex; align-items:center; white-space:nowrap; margin-left:5px; font-size:0.65rem; font-weight:800; padding:1px 6px; border-radius:4px; background:' + badgeBg + '; color:' + badgeColor + '; border:1px solid ' + badgeBorder + ';">' + h.lastCashChangeText + '</span>';
+        var subParts = [];
+        if (h.lastCashChangeReason) subParts.push(h.lastCashChangeReason + (h.lastCashUpdatedAt ? ' (' + h.lastCashUpdatedAt + ')' : ''));
+        if (h.lastCashWarningText) subParts.push('⚠️ ' + h.lastCashWarningText);
+        if (subParts.length) {
+          cashChangeDetailHtml = '<div style="font-size:0.68rem; color:' + (h.lastCashWarningText ? '#b45309' : '#b91c1c') + '; font-weight:700; margin-top:3px;">' + subParts.join(' · ') + '</div>';
+        }
+      }
+
       var freq = h.divFreq || 'quarterly', acct = h.account || '일반계좌';
       var avgTxt = isCashItem
         ? (h.currency === 'USD' ? '단가 $1' : '단가 1원')
@@ -641,12 +658,17 @@ function renderAll() {
       }
       actionBtns.push('<button type="button" class="btn-del-sm" data-removeid="' + h.id + '">삭제</button>');
 
+      var cardHighlightStyle = (hasActiveCash && h.lastCashChangeText)
+        ? ' style="border-left:3px solid ' + (String(h.lastCashChangeText).indexOf('+') === 0 ? '#b91c1c' : '#1d4ed8') + ';"'
+        : '';
+
       return (
-        '<div class="holding-card">' +
+        '<div class="holding-card"' + cardHighlightStyle + '>' +
           '<div class="h-top">' +
             '<div>' +
-              '<div class="h-title">' + h.name + '<span class="acct-tag">' + acct + '</span>' + sessionTag + srcBadge + '</div>' +
+              '<div class="h-title">' + h.name + '<span class="acct-tag">' + acct + '</span>' + sessionTag + srcBadge + cashChangeBadge + '</div>' +
               '<div class="h-sub">' + h.bucket + ' · ' + h.qty + unitLabel + ' · ' + avgTxt + ' · ' + (grandTotal > 0 ? (valKRW / grandTotal) * 100 : 0).toFixed(1) + '%</div>' +
+              cashChangeDetailHtml +
             '</div>' +
             '<div class="h-amount">' +
               '<div>' + formatKRW(valKRW) + '</div>' +
