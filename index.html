@@ -143,13 +143,13 @@
         <button type="button" class="quick-pick-btn" data-budget="100">100만</button>
       </div>
 
-      <div class="field-grid-2" style="margin-bottom:6px; align-items:start;">
-        <div class="field-group" style="margin-bottom:0;">
-          <label for="isaAnnualUsedMan">올해 ISA 납입액 (원)</label>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; align-items:start; margin-bottom:6px;">
+        <div class="field-group" style="margin-bottom:0; min-width:0;">
+          <label for="isaAnnualUsedMan" style="display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">올해 ISA 납입액 (원)</label>
           <input type="number" id="isaAnnualUsedMan" class="field-input" value="0" min="0" max="20000000" step="10000" />
         </div>
-        <div class="field-group" style="margin-bottom:0;">
-          <label for="nasdaqDrawdownInput">나스닥 고점 대비 낙폭 (%)</label>
+        <div class="field-group" style="margin-bottom:0; min-width:0;">
+          <label for="nasdaqDrawdownInput" style="display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">나스닥 낙폭 (%)</label>
           <input type="number" id="nasdaqDrawdownInput" class="field-input" value="0" min="-90" max="50" step="1" />
         </div>
       </div>
@@ -189,17 +189,17 @@
         <label>적립 종목 (계좌별)</label>
         <select id="dcaTickerSelect" class="field-input"></select>
       </div>
-      <div class="field-grid-2" style="align-items:start;">
-        <div class="field-group">
-          <label>적립 주기</label>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; align-items:start;">
+        <div class="field-group" style="min-width:0;">
+          <label style="display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">적립 주기</label>
           <select id="dcaFrequencySelect" class="field-input">
             <option value="daily" selected>매일 (평일 월~금)</option>
             <option value="weekly">매주</option>
             <option value="monthly">매월</option>
           </select>
         </div>
-        <div class="field-group" id="dcaWeeklyDayGroup" style="display:none;">
-          <label>적립 요일</label>
+        <div class="field-group" id="dcaWeeklyDayGroup" style="display:none; min-width:0;">
+          <label style="display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">적립 요일</label>
           <select id="dcaWeekdaySelect" class="field-input">
             <option value="1" selected>월요일</option>
             <option value="2">화요일</option>
@@ -208,21 +208,21 @@
             <option value="5">금요일</option>
           </select>
         </div>
-        <div class="field-group" id="dcaMonthlyDayGroup" style="display:none;">
-          <label>적립 일자 (1~28일)</label>
+        <div class="field-group" id="dcaMonthlyDayGroup" style="display:none; min-width:0;">
+          <label style="display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">적립 일자 (1~28일)</label>
           <input type="number" id="dcaMonthDayInput" class="field-input" value="1" min="1" max="28" step="1" />
         </div>
       </div>
-      <div class="field-grid-2" style="align-items:start;">
-        <div class="field-group">
-          <label>정액 통화</label>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; align-items:start;">
+        <div class="field-group" style="min-width:0;">
+          <label style="display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">정액 통화</label>
           <select id="dcaCurrencySelect" class="field-input">
             <option value="KRW">KRW (원)</option>
             <option value="USD">USD ($)</option>
           </select>
         </div>
-        <div class="field-group">
-          <label id="dcaAmountLabel">평일 일일 적립액 (원)</label>
+        <div class="field-group" style="min-width:0;">
+          <label id="dcaAmountLabel" style="display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">평일 일일 적립액 (원)</label>
           <input type="number" id="dcaAmountInput" class="field-input" placeholder="예: 10000" step="any" min="0" />
         </div>
       </div>
@@ -254,9 +254,9 @@
         <span style="font-size:0.71rem; font-weight:700; color:#475569;" id="buyAmtHelperLabel">금액 환산 (원)</span>
         <input type="number" id="tradeAmountInput" placeholder="예: 50000" step="any" min="0" />
       </div>
-      <div class="field-grid-2" style="align-items:start;">
-        <div class="field-group" style="margin-bottom:0;">
-          <label id="tradeQtyLabel">매수 / 입금 수량</label>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; align-items:start;">
+        <div class="field-group" style="margin-bottom:0; min-width:0;">
+          <label id="tradeQtyLabel" style="display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">매수 수량</label>
           <input type="number" id="tradeQty" class="field-input" placeholder="예: 10" step="any" min="0" />
           <div class="filter-strip" id="sellRatioChips" style="display:none; margin-top:5px; margin-bottom:0;">
             <button type="button" class="quick-pick-btn" data-sellratio="0.25">25%</button>
@@ -264,8 +264,8 @@
             <button type="button" class="quick-pick-btn" data-sellratio="1">전량</button>
           </div>
         </div>
-        <div class="field-group" style="margin-bottom:0;">
-          <label id="tradePriceLabel">체결 단가</label>
+        <div class="field-group" style="margin-bottom:0; min-width:0;">
+          <label id="tradePriceLabel" style="display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">체결 단가</label>
           <input type="number" id="tradePrice" class="field-input" placeholder="현재가 자동" step="any" min="0" />
         </div>
       </div>
@@ -339,13 +339,13 @@
           </div>
         </div>
         <div class="proj-step2-box" id="projStep2Box">
-          <div class="field-grid-2" style="margin-bottom:0; align-items:start;">
-            <div>
-              <label style="display:block; font-size:0.66rem; color:#64748b; font-weight:700; margin-bottom:2px;">2단계 전환(년 후)</label>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; align-items:start; margin-bottom:0;">
+            <div style="min-width:0;">
+              <label style="display:block; font-size:0.66rem; color:#64748b; font-weight:700; margin-bottom:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">2단계 전환(년 후)</label>
               <input type="number" id="projStep2AfterYear" class="proj-mini-input" value="2" step="1" min="0" max="30" />
             </div>
-            <div>
-              <label style="display:block; font-size:0.66rem; color:#64748b; font-weight:700; margin-bottom:2px;">2단계 월(만)</label>
+            <div style="min-width:0;">
+              <label style="display:block; font-size:0.66rem; color:#64748b; font-weight:700; margin-bottom:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">2단계 월(만)</label>
               <input type="number" id="projStep2MonthlyMan" class="proj-mini-input" value="150" step="10" min="0" max="20000" />
             </div>
           </div>
@@ -398,23 +398,23 @@
       <div id="cashInputGuideBanner" style="display:none; font-size:0.71rem; color:#047857; background:#ecfdf5; border:1px solid #a7f3d0; border-radius:8px; padding:6px 9px; margin-bottom:8px; line-height:1.4;">
         현금 선택됨: 아래 금액란에 원화(원) 또는 달러($) 금액만 입력하고 <b>등록</b>을 누르세요. (평단가·배당은 자동 처리됩니다)
       </div>
-      <div class="field-grid-2" style="align-items:start;">
-        <div class="field-group">
-          <label>종목명 / 티커 / 현금</label>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; align-items:start;">
+        <div class="field-group" style="min-width:0;">
+          <label style="display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">종목 / 티커 / 현금</label>
           <input type="text" id="newTickerCode" class="field-input" placeholder="알테오젠, GPIQ, 현금, 달러현금" />
         </div>
-        <div class="field-group">
-          <label>표시명 (선택)</label>
+        <div class="field-group" style="min-width:0;">
+          <label style="display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">표시명 (선택)</label>
           <input type="text" id="newTickerName" class="field-input" placeholder="비우면 자동 입력" />
         </div>
       </div>
-      <div class="field-grid-2" style="align-items:start;">
-        <div class="field-group">
-          <label>자산군</label>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; align-items:start;">
+        <div class="field-group" style="min-width:0;">
+          <label style="display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">자산군</label>
           <select id="newTickerBucket" class="field-input"></select>
         </div>
-        <div class="field-group">
-          <label>계좌 유형</label>
+        <div class="field-group" style="min-width:0;">
+          <label style="display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">계좌 유형</label>
           <select id="newTickerAccount" class="field-input">
             <option value="중개형 ISA">중개형 ISA (0%)</option>
             <option value="연금저축">연금저축 (0%)</option>
@@ -427,23 +427,23 @@
         <label>계좌명 직접 입력 (선택)</label>
         <input type="text" id="newTickerCustomAccount" class="field-input" placeholder="예: KB일반, 미래에셋일반, 토스ISA" />
       </div>
-      <div class="field-grid-2" id="newTickerQtyCostGrid" style="align-items:start;">
-        <div class="field-group">
-          <label id="newTickerQtyLabel">보유 수량 (주 / g)</label>
+      <div id="newTickerQtyCostGrid" style="display:grid; grid-template-columns:1fr 1fr; gap:8px; align-items:start;">
+        <div class="field-group" style="min-width:0;">
+          <label id="newTickerQtyLabel" style="display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">보유 수량 (주 / g)</label>
           <input type="number" id="newTickerQty" class="field-input" placeholder="0" step="any" min="0" />
         </div>
-        <div class="field-group" id="newTickerAvgCostGroup">
-          <label>매수 평단가</label>
+        <div class="field-group" id="newTickerAvgCostGroup" style="min-width:0;">
+          <label style="display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">매수 평단가</label>
           <input type="number" id="newTickerAvgCost" class="field-input" placeholder="비우면 현재가" step="any" min="0" />
         </div>
       </div>
-      <div class="field-grid-2" id="newTickerDivGrid" style="align-items:start;">
-        <div class="field-group">
-          <label>연 배당률 %</label>
+      <div id="newTickerDivGrid" style="display:grid; grid-template-columns:1fr 1fr; gap:8px; align-items:start;">
+        <div class="field-group" style="min-width:0;">
+          <label style="display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">연 배당률 %</label>
           <input type="number" id="newTickerDivYield" class="field-input" placeholder="자동" step="0.1" min="0" max="100" />
         </div>
-        <div class="field-group">
-          <label>배당 주기</label>
+        <div class="field-group" style="min-width:0;">
+          <label style="display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">배당 주기</label>
           <select id="newTickerDivFreq" class="field-input">
             <option value="auto">자동 감지</option>
             <option value="monthly">월배당</option>
@@ -463,13 +463,13 @@
       </div>
       <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:9px 10px; margin-bottom:10px;">
         <div style="font-size:0.72rem; font-weight:800; color:#1e293b; margin-bottom:6px;">중개형 ISA 초기 잔고 · 올해 납입액 설정</div>
-        <div class="field-grid-2" style="margin-bottom:4px; align-items:start;">
-          <div class="field-group" style="margin-bottom:0;">
-            <label for="portfolioIsaBalanceMan">ISA 현재 보유 잔고 (원)</label>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; align-items:start; margin-bottom:4px;">
+          <div class="field-group" style="margin-bottom:0; min-width:0;">
+            <label for="portfolioIsaBalanceMan" style="display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">ISA 현재 잔고 (원)</label>
             <input type="number" id="portfolioIsaBalanceMan" class="field-input" value="0" min="0" max="100000000" step="10000" />
           </div>
-          <div class="field-group" style="margin-bottom:0;">
-            <label for="portfolioIsaAnnualMan">올해 ISA 납입액 (원)</label>
+          <div class="field-group" style="margin-bottom:0; min-width:0;">
+            <label for="portfolioIsaAnnualMan" style="display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">올해 ISA 납입 (원)</label>
             <input type="number" id="portfolioIsaAnnualMan" class="field-input" value="0" min="0" max="20000000" step="10000" />
           </div>
         </div>
