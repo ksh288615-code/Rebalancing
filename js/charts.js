@@ -108,7 +108,7 @@ async function fetchSingleYahooBars(yahooSymbol) {
 async function fetchFallbackYahooBars(rawCode) {
   var resolved = resolveTickerInput(rawCode);
   var code = resolved.symbol;
-  if (!code) return null;
+  if (!code || (typeof isCashSymbol === 'function' && isCashSymbol(code))) return null;
   if (isPhysicalGoldSymbol(code)) return await fetchSingleYahooBars('GLD');
   if (/^\d{6}$/.test(code)) {
     var ksData = await fetchSingleYahooBars(code + '.KS');
@@ -128,11 +128,15 @@ async function hydrateMissingIndexCharts() {
     { key: 'KOSPI_NIGHT', query: 'EWY' }, { key: 'BTC', query: 'BTC-USD' }, { key: 'ETH', query: 'ETH-USD' }, { key: 'GOLD', query: 'GLD' }
   ];
   (state.customChartSymbols || []).forEach(function(sym) {
-    extraMap.push({ key: 'CUSTOM_' + sym, query: isPhysicalGoldSymbol(sym) ? 'GLD' : sym });
+    var u = String(sym || '').trim().toUpperCase();
+    if (!u || (typeof isCashSymbol === 'function' && isCashSymbol(u))) return;
+    extraMap.push({ key: 'CUSTOM_' + u, query: isPhysicalGoldSymbol(u) ? 'GLD' : u });
   });
   (state.holdings || []).forEach(function(h) {
     var sym = String(h.symbol || h.id || '').trim().toUpperCase();
-    if (sym && !isPhysicalGoldSymbol(sym)) extraMap.push({ key: 'CUSTOM_' + sym, query: sym });
+    if (sym && !isPhysicalGoldSymbol(sym) && !(typeof isCashSymbol === 'function' && isCashSymbol(sym))) {
+      extraMap.push({ key: 'CUSTOM_' + sym, query: sym });
+    }
   });
 
   var updated = false;
@@ -171,7 +175,18 @@ async function hydrateMissingIndexCharts() {
     state.priceSources.GOLD = 'KRX 금(1g)';
   }
 
+  var fxNow = Number(state.fxRate) || 1327.73;
   state.holdings.forEach(function(h) {
+    var sym = String(h.symbol || h.id || '').trim().toUpperCase();
+    if (typeof isCashSymbol === 'function' && isCashSymbol(sym)) {
+      var cPrice = typeof getCashUnitPrice === 'function' ? getCashUnitPrice(sym) : 1;
+      h.price = cPrice;
+      h.avgBuyPrice = cPrice;
+      h.divYield = 0;
+      h.divFreq = 'none';
+      h.principalKRW = Math.round((Number(h.qty) || 0) * cPrice * (h.currency === 'USD' ? fxNow : 1));
+      return;
+    }
     var autoP = getAutoConnectedPrice(h);
     if (autoP > 0) {
       h.price = autoP;
@@ -192,6 +207,10 @@ async function addCustomChartTicker(rawInput) {
   }
   var code = resolved.symbol;
   if (!code) { showToast('종목이름 또는 티커를 입력하세요'); return; }
+  if (typeof isCashSymbol === 'function' && isCashSymbol(code)) {
+    showToast('현금 항목은 차트 대상이 아닙니다');
+    return;
+  }
   if (!Array.isArray(state.customChartSymbols)) state.customChartSymbols = [];
   if (!state.customChartNames) state.customChartNames = {};
   if (state.customChartSymbols.indexOf(code) === -1) state.customChartSymbols.push(code);
@@ -270,7 +289,11 @@ async function syncMarketData(manual) {
   if (btn) btn.disabled = true;
   if (statusEl) statusEl.textContent = '시세·환율·장외·선물 동기화 중...';
 
-  var symbols = state.holdings.map(function(h) { return h.symbol || h.id; }).filter(Boolean);
+  var symbols = state.holdings.map(function(h) {
+    return String(h.symbol || h.id || '').trim().toUpperCase();
+  }).filter(function(sym) {
+    return sym && !(typeof isCashSymbol === 'function' && isCashSymbol(sym));
+  });
   var extraAll = ['SP500', 'NQ', 'ES', 'YM', 'RTY', 'SOX', 'KOSPI', 'KOSPI_NIGHT', 'BTC', 'ETH', 'GOLD'].concat(state.customChartSymbols || []);
   var bioParam = typeof getUserBioSearchQueryParam === 'function' ? getUserBioSearchQueryParam() : '';
   var controller = new AbortController();
@@ -314,12 +337,22 @@ async function syncMarketData(manual) {
       state.extPrices = Object.assign({}, state.extPrices || {}, incomingExt);
     }
 
+    var fxNow = Number(state.fxRate) || 1327.73;
     if (data.prices || incomingExt || data.regularPrices) {
       var pMap = data.prices || {};
       var rMap = data.regularPrices || {};
       state.holdings.forEach(function(h) {
         var sym = String(h.symbol || h.id || '').toUpperCase().trim();
         var baseSym = sym.replace(/\.(KS|KQ)$/i, '');
+        if (typeof isCashSymbol === 'function' && isCashSymbol(sym)) {
+          var cPrice = typeof getCashUnitPrice === 'function' ? getCashUnitPrice(sym) : 1;
+          h.price = cPrice;
+          h.avgBuyPrice = cPrice;
+          h.divYield = 0;
+          h.divFreq = 'none';
+          h.principalKRW = Math.round((Number(h.qty) || 0) * cPrice * (h.currency === 'USD' ? fxNow : 1));
+          return;
+        }
         if (isPhysicalGoldSymbol(sym)) {
           if (derivedGold && derivedGold > 0) h.price = derivedGold;
           return;
@@ -985,7 +1018,10 @@ function renderCharts() {
     var seen = {}, held = [];
     (state.holdings || []).forEach(function(h) {
       var sym = String(h.symbol || h.id || '').trim().toUpperCase();
-      if (sym && !isPhysicalGoldSymbol(sym) && !seen[sym]) { seen[sym] = true; held.push({ sym: sym, name: h.name || sym }); }
+      if (sym && !isPhysicalGoldSymbol(sym) && !(typeof isCashSymbol === 'function' && isCashSymbol(sym)) && !seen[sym]) {
+        seen[sym] = true;
+        held.push({ sym: sym, name: h.name || sym });
+      }
     });
     quickBar.innerHTML = held.map(function(it) {
       return '<button type="button" class="quick-pick-btn" data-quickchart="' + it.sym + '">+ 보유: ' + it.name + '</button>';
