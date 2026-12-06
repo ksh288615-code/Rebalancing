@@ -438,7 +438,7 @@ function renderAll() {
     if (firstWarnAlert) {
       compactBioTag = '<div class="p-bio-badge-row"><span class="p-bio-badge is-caution">' + firstWarnAlert.assetName + ' 주의</span></div>';
     } else if (firstPosAlert) {
-      compactBioTag = '<div class="p-bio-badge-row"><span class="p-bio-badge is-positive">' + firstPosAlert.assetName + ' 호재</span></div>';
+      compactBioTag = '<div class="p-bio-badge-row"><span class="p-bio-badge is-positive">' + firstWarnAlert.assetName + ' 호재</span></div>';
     } else if (firstAnyBioAlert) {
       compactBioTag = '<div class="p-bio-badge-row"><span class="p-bio-badge is-check">' + firstAnyBioAlert.assetName + ' 주의·점검</span></div>';
     }
