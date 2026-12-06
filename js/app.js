@@ -582,8 +582,9 @@ function renderAll() {
 
   var filtered = state.holdings.filter(function(h) {
     if (activeAccountFilter === 'ALL') return true;
+    var acctCat = getHoldingAccountCategory(h);
     var acct = h.account || '일반계좌';
-    return acct === activeAccountFilter || acct.indexOf(activeAccountFilter) !== -1;
+    return acctCat === activeAccountFilter || acct === activeAccountFilter;
   });
   var filteredSum = filtered.reduce(function(acc, h) {
     var symU = String(h.symbol || h.id || '').toUpperCase().trim();
@@ -626,7 +627,9 @@ function renderAll() {
         }
       }
 
-      var freq = h.divFreq || 'quarterly', acct = h.account || '일반계좌';
+      var freq = h.divFreq || 'quarterly';
+      var acctCat = getHoldingAccountCategory(h);
+      var acctDetail = h.account && h.account !== acctCat ? (' · ' + h.account) : '';
       var avgTxt = isCashItem
         ? (h.currency === 'USD' ? '단가 $1' : '단가 1원')
         : (h.currency === 'USD'
@@ -638,11 +641,11 @@ function renderAll() {
       var bucketOpts = state.buckets.map(function(b) { return '<option value="' + b.key + '"' + (h.bucket === b.key ? ' selected' : '') + '>' + b.key + '</option>'; }).join('');
 
       var acctOptionsList = ['중개형 ISA', '연금저축', '일반계좌', '기타'];
-      if (acct && acctOptionsList.indexOf(acct) === -1) {
-        acctOptionsList.unshift(acct);
+      if (acctCat && acctOptionsList.indexOf(acctCat) === -1) {
+        acctOptionsList.unshift(acctCat);
       }
       var acctOpts = acctOptionsList.map(function(opt) {
-        return '<option value="' + opt + '"' + (acct === opt ? ' selected' : '') + '>' + opt + '</option>';
+        return '<option value="' + opt + '"' + (acctCat === opt ? ' selected' : '') + '>' + opt + '</option>';
       }).join('');
 
       var isEditOpen = !!expandedHoldingEditIds[h.id];
@@ -666,8 +669,8 @@ function renderAll() {
         '<div class="holding-card"' + cardHighlightStyle + '>' +
           '<div class="h-top">' +
             '<div>' +
-              '<div class="h-title">' + h.name + '<span class="acct-tag">' + acct + '</span>' + sessionTag + srcBadge + cashChangeBadge + '</div>' +
-              '<div class="h-sub">' + h.bucket + ' · ' + h.qty + unitLabel + ' · ' + avgTxt + ' · ' + (grandTotal > 0 ? (valKRW / grandTotal) * 100 : 0).toFixed(1) + '%</div>' +
+              '<div class="h-title">' + h.name + '<span class="acct-tag">' + acctCat + '</span>' + sessionTag + srcBadge + cashChangeBadge + '</div>' +
+              '<div class="h-sub">' + h.bucket + acctDetail + ' · ' + h.qty + unitLabel + ' · ' + avgTxt + ' · ' + (grandTotal > 0 ? (valKRW / grandTotal) * 100 : 0).toFixed(1) + '%</div>' +
               cashChangeDetailHtml +
             '</div>' +
             '<div class="h-amount">' +
@@ -708,6 +711,7 @@ function renderAll() {
   } else {
     logEl.innerHTML = state.logs.map(function(l) {
       var isSell = l.side === 'SELL';
+      var logCat = getHoldingAccountCategory(l);
       var priceTxt = l.currency === 'USD' ? '$' + l.price : Number(l.price).toLocaleString('ko-KR') + '원';
       var gainVal = Number(l.realizedGainKRW) || 0;
       var gainHtml = isSell
@@ -721,7 +725,7 @@ function renderAll() {
       var deductHtml = (!isSell && deductQty > 0)
         ? ' · <span style="color:#047857; font-weight:700;">현금 -' + formatCashShortAmt(deductQty, l.currency === 'USD') + '</span>'
         : '';
-      return '<div class="trade-row"><div>' + (isSell ? '<span class="side-tag-sell">매도</span>' : '<span class="side-tag-buy">매수</span>') + '<b>' + l.name + '</b> · ' + (l.account || '일반') + ' ' + (isSell ? '-' : '+') + l.qty + ' (' + priceTxt + ')' + gainHtml + creditHtml + deductHtml + '<div style="font-size:0.67rem; color:#64748b; margin-top:1px;">' + l.date + '</div></div><button type="button" class="btn-del-sm" data-logid="' + l.logId + '">취소</button></div>';
+      return '<div class="trade-row"><div>' + (isSell ? '<span class="side-tag-sell">매도</span>' : '<span class="side-tag-buy">매수</span>') + '<b>' + l.name + '</b> · ' + logCat + ' ' + (isSell ? '-' : '+') + l.qty + ' (' + priceTxt + ')' + gainHtml + creditHtml + deductHtml + '<div style="font-size:0.67rem; color:#64748b; margin-top:1px;">' + l.date + '</div></div><button type="button" class="btn-del-sm" data-logid="' + l.logId + '">취소</button></div>';
     }).join('');
   }
 
@@ -859,7 +863,7 @@ function copyReport() {
     lines.push('[매도 추천]');
     sells.forEach(function(s) {
       var topSell = s.sellCandidates && s.sellCandidates[0];
-      var targetTxt = topSell ? (' · 대상: ' + topSell.name + ' [' + topSell.account + ']') : '';
+      var targetTxt = topSell ? (' · 대상: ' + topSell.name + ' [' + getHoldingAccountCategory(topSell) + ']') : '';
       lines.push('- ' + s.key + ': ' + s.sellReasons.join(', ') + targetTxt + (s.trimAmountKRW > 0 ? ' · 권장 정리 약 ' + formatKRW(s.trimAmountKRW) : ''));
     });
   }
@@ -913,11 +917,11 @@ function copyAiReviewPrompt() {
     if (!h) return;
     var symU = String(h.symbol || h.id || '').toUpperCase().trim();
     var p = isCashSymbol(symU) ? getCashUnitPrice(symU) : (Number(h.price) || 0);
-    var acct = String(h.account || '일반계좌').trim() || '일반계좌';
+    var acctCat = getHoldingAccountCategory(h);
     var mult = h.currency === 'USD' ? res.fx : 1;
     var val = (Number(h.qty) || 0) * p * mult;
-    accountTotals[acct] = (accountTotals[acct] || 0) + val;
-    accountCounts[acct] = (accountCounts[acct] || 0) + 1;
+    accountTotals[acctCat] = (accountTotals[acctCat] || 0) + val;
+    accountCounts[acctCat] = (accountCounts[acctCat] || 0) + 1;
   });
 
   var baseAccounts = ['일반계좌', '중개형 ISA', '연금저축'];
@@ -1047,7 +1051,7 @@ function copyAiReviewPrompt() {
 
         lines.push(
           '   └ ' + (h.name || sym) + (sym && sym !== (h.name || '').toUpperCase() ? ' (' + sym + ')' : '') +
-          ' [' + (h.account || '일반계좌') + ']' +
+          ' [' + getHoldingAccountCategory(h) + ']' +
           ' · ' + (Number(h.qty) || 0) + unit +
           ' · 단가 ' + fmtUnitPrice(h) +
           ' · 평가 ' + formatKRW(hVal) + ' (전체 ' + hShareInTotal + '%)' +
