@@ -461,9 +461,18 @@ function showToast(msg) {
   var t = document.getElementById('toast');
   if (!t) return;
   t.textContent = msg;
+  t.style.left = '50%';
+  t.style.right = 'auto';
+  t.style.transform = 'translateX(-50%)';
+  t.style.maxWidth = 'calc(100vw - 24px)';
+  t.style.width = 'max-content';
+  t.style.whiteSpace = 'normal';
+  t.style.wordBreak = 'keep-all';
+  t.style.textAlign = 'center';
+  t.style.lineHeight = '1.35';
   t.style.display = 'block';
   clearTimeout(window._toastTimer);
-  window._toastTimer = setTimeout(function() { t.style.display = 'none'; }, 2600);
+  window._toastTimer = setTimeout(function() { t.style.display = 'none'; }, 2800);
 }
 
 function getTodayDateStr() {
