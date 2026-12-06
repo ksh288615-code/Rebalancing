@@ -323,9 +323,9 @@ body {
 .proj-mini-input:focus { outline: none; border-color: var(--accent); }
 .proj-step2-box { margin-top: 7px; padding-top: 7px; border-top: 1px dashed var(--border-strong); }
 .proj-compare-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 7px; }
-.proj-compare-card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 7px 8px; }
-.proj-compare-card .pc-lbl { font-size: 0.64rem; font-weight: 700; color: var(--muted); }
-.proj-compare-card .pc-val { font-size: 0.82rem; font-weight: 900; color: var(--text); margin-top: 1px; }
+.proj-compare-card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 7px 8px; display: flex; flex-direction: column; justify-content: center; min-width: 0; }
+.proj-compare-card .pc-lbl { font-size: 0.63rem; font-weight: 700; color: var(--muted); word-break: keep-all; overflow-wrap: break-word; line-height: 1.25; letter-spacing: -0.02em; }
+.proj-compare-card .pc-val { font-size: 0.82rem; font-weight: 900; color: var(--text); margin-top: 2px; }
 .proj-compare-card .pc-ret { font-size: 0.68rem; font-weight: 800; margin-top: 1px; }
 
 .bucket-row-card { border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px; margin-bottom: 8px; background: var(--card); }
