@@ -27,10 +27,50 @@ function calcWilderRsiSeries(closes, period) {
   return out;
 }
 
+async function fetchSingleYahooPrePostLastPrice(yahooSymbol) {
+  try {
+    var url = 'https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(yahooSymbol) + '?interval=5m&range=5d&includePrePost=true';
+    var res = await fetch(url);
+    if (!res.ok) return null;
+    var json = await res.json();
+    var result = json && json.chart && json.chart.result && json.chart.result[0];
+    if (!result) return null;
+    var meta = result.meta || {};
+    var closes = (result.indicators && result.indicators.quote && result.indicators.quote[0] && result.indicators.quote[0].close) || [];
+    var lastValidClose = null;
+    for (var i = closes.length - 1; i >= 0; i--) {
+      var val = Number(closes[i]);
+      if (!isNaN(val) && val > 0) {
+        lastValidClose = Number(val.toFixed(4));
+        break;
+      }
+    }
+    var metaReg = (typeof meta.regularMarketPrice === 'number' && meta.regularMarketPrice > 0) ? Number(meta.regularMarketPrice.toFixed(4)) : null;
+    var metaPost = (typeof meta.postMarketPrice === 'number' && meta.postMarketPrice > 0) ? Number(meta.postMarketPrice.toFixed(4)) : null;
+    var metaPre = (typeof meta.preMarketPrice === 'number' && meta.preMarketPrice > 0) ? Number(meta.preMarketPrice.toFixed(4)) : null;
+    return {
+      reg: metaReg,
+      ext: metaPost || metaPre || lastValidClose || null,
+      lastIntraday: lastValidClose
+    };
+  } catch (e) {
+    return null;
+  }
+}
+
 async function fetchSingleYahooBars(yahooSymbol) {
+  var isCrypto = /-USD$/i.test(yahooSymbol);
+  var isFutures = /=F$/i.test(yahooSymbol);
   var url = 'https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(yahooSymbol) + '?interval=1d&range=3mo&includePrePost=true';
-  var res = await fetch(url);
-  if (!res.ok) return null;
+
+  var results = await Promise.all([
+    fetch(url),
+    (isCrypto || isFutures) ? fetchSingleYahooPrePostLastPrice(yahooSymbol) : Promise.resolve(null)
+  ]);
+  var res = results[0];
+  var intradaySup = results[1];
+
+  if (!res || !res.ok) return null;
   var json = await res.json();
   var result = json && json.chart && json.chart.result && json.chart.result[0];
   if (!result || !result.timestamp || !result.indicators || !result.indicators.quote || !result.indicators.quote[0]) return null;
@@ -44,11 +84,24 @@ async function fetchSingleYahooBars(yahooSymbol) {
     });
   }
   if (rawBars.length < 2) return null;
+
+  var meta = Object.assign({}, result.meta || {});
+  if (isCrypto && intradaySup) {
+    var liveP = intradaySup.lastIntraday || intradaySup.ext || meta.regularMarketPrice || rawBars[rawBars.length - 1].c;
+    if (typeof liveP === 'number' && !isNaN(liveP) && liveP > 0) {
+      meta.regularMarketPrice = liveP;
+      var lastBar = rawBars[rawBars.length - 1];
+      lastBar.c = liveP;
+      if (liveP > lastBar.h) lastBar.h = liveP;
+      if (liveP < lastBar.l) lastBar.l = liveP;
+    }
+  }
+
   var rsis = calcWilderRsiSeries(rawBars.map(function(b) { return b.c; }), 14);
   rawBars.forEach(function(b, idx) { b.rsi = rsis[idx]; });
   return {
     bars: rawBars.slice(-45),
-    meta: result.meta || {}
+    meta: meta
   };
 }
 
@@ -88,18 +141,19 @@ async function hydrateMissingIndexCharts() {
     try {
       var fetched = await fetchFallbackYahooBars(item.query);
       if (fetched && fetched.bars && fetched.bars.length >= 2) {
-        if (!Array.isArray(state.charts[item.key]) || state.charts[item.key].length < 2) {
+        var symKey = item.key.indexOf('CUSTOM_') === 0 ? item.key.replace('CUSTOM_', '') : item.key;
+        var isCryptoKey = /-USD$/i.test(item.query) || symKey === 'BTC' || symKey === 'ETH';
+        if (!Array.isArray(state.charts[item.key]) || state.charts[item.key].length < 2 || isCryptoKey) {
           state.charts[item.key] = fetched.bars;
           updated = true;
         }
-        var symKey = item.key.indexOf('CUSTOM_') === 0 ? item.key.replace('CUSTOM_', '') : item.key;
         var meta = fetched.meta || {};
         if (typeof meta.regularMarketPrice === 'number' && meta.regularMarketPrice > 0) {
           state.regularPrices[symKey] = meta.regularMarketPrice;
         }
-        var extCandidate = (typeof meta.postMarketPrice === 'number' && meta.postMarketPrice > 0)
+        var extCandidate = (!isCryptoKey && typeof meta.postMarketPrice === 'number' && meta.postMarketPrice > 0)
           ? meta.postMarketPrice
-          : ((typeof meta.preMarketPrice === 'number' && meta.preMarketPrice > 0) ? meta.preMarketPrice : null);
+          : ((!isCryptoKey && typeof meta.preMarketPrice === 'number' && meta.preMarketPrice > 0) ? meta.preMarketPrice : null);
         if (extCandidate && !isPhysicalGoldSymbol(symKey) && !/^\d{6}$/.test(symKey)) {
           state.extPrices[symKey] = extCandidate;
           state.priceSources[symKey] = '장외';
@@ -113,8 +167,8 @@ async function hydrateMissingIndexCharts() {
   var derivedGold = getLiveGoldKrw1g();
   if (derivedGold) {
     state.goldKrw1g = derivedGold;
-    state.goldSource = 'GLD환산(1g)';
-    state.priceSources.GOLD = 'GLD환산(1g)';
+    state.goldSource = 'KRX 금(1g)';
+    state.priceSources.GOLD = 'KRX 금(1g)';
   }
 
   state.holdings.forEach(function(h) {
@@ -248,8 +302,8 @@ async function syncMarketData(manual) {
     var derivedGold = getLiveGoldKrw1g();
     if (derivedGold) {
       state.goldKrw1g = derivedGold;
-      state.goldSource = 'GLD환산(1g)';
-      state.priceSources.GOLD = 'GLD환산(1g)';
+      state.goldSource = 'KRX 금(1g)';
+      state.priceSources.GOLD = 'KRX 금(1g)';
     }
 
     if (data.regularPrices && typeof data.regularPrices === 'object') {
@@ -897,7 +951,8 @@ function renderSparkSpanControlHTML() {
 function getLatestQuoteForChartSpec(sp, lastBar) {
   if (typeof sp.liveOverride === 'number' && sp.liveOverride > 0) return sp.liveOverride;
   var sym = String(sp.customCode || sp.key || '').replace(/^CUSTOM_/i, '').toUpperCase().trim();
-  if (sym && !isPhysicalGoldSymbol(sym) && !/^\d{6}$/.test(sym)) {
+  var isCryptoSym = /-USD$/i.test(sym) || sym === 'BTC' || sym === 'ETH';
+  if (sym && !isCryptoSym && !isPhysicalGoldSymbol(sym) && !/^\d{6}$/.test(sym)) {
     var extP = state.extPrices && state.extPrices[sym];
     if (typeof extP === 'number' && extP > 0) return extP;
   }
