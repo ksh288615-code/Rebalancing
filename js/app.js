@@ -591,7 +591,7 @@ function renderAll() {
   var filtered = state.holdings.filter(function(h) {
     if (activeAccountFilter === 'ALL') return true;
     var acct = h.account || '일반계좌';
-    var cat = h.accountCategory || resolveAccountCategory(acct);
+    var cat = getHoldingAccountCategory(h);
     return acct === activeAccountFilter || cat === activeAccountFilter || acct.indexOf(activeAccountFilter) !== -1;
   });
   var filteredSum = filtered.reduce(function(acc, h) {
