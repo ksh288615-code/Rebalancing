@@ -475,7 +475,7 @@ function renderAll() {
 
     var topBuy = p.buyCandidates && p.buyCandidates[0];
     var buyPickHtml = (!isPureCash && !isTrimActive && p.eligible && topBuy)
-      ? '<div class="p-pick-line">추천: ' + topBuy.name + ' [' + (topBuy.account || '일반') + '] · RSI ' + topBuy.rsi + '</div>'
+      ? '<div class="p-pick-line">추천: ' + topBuy.name + ' [' + getHoldingAccountCategory(topBuy) + '] · RSI ' + topBuy.rsi + '</div>'
       : '';
 
     var cashDetailHtml = (isPureCash || hasMixedCash)
@@ -517,7 +517,7 @@ function renderAll() {
     if (isTrimActive) {
       var sellListStr = (p.sellCandidates || []).slice(0, 2).map(function(sc) {
         var rSign = sc.retPct > 0 ? '+' : '';
-        return sc.name + ' [' + sc.account + '] (' + rSign + sc.retPct + '%)';
+        return sc.name + ' [' + formatAccountBadgeText(sc) + '] (' + rSign + sc.retPct + '%)';
       }).join(', ');
       sellDetailHtml =
         '<div class="sell-detail-box">' +
@@ -629,7 +629,7 @@ function renderAll() {
 
       var freq = h.divFreq || 'quarterly';
       var acctCat = getHoldingAccountCategory(h);
-      var acctDetail = h.account && h.account !== acctCat ? (' · ' + h.account) : '';
+      var acctBadgeText = formatAccountBadgeText(h);
       var avgTxt = isCashItem
         ? (h.currency === 'USD' ? '단가 $1' : '단가 1원')
         : (h.currency === 'USD'
@@ -669,8 +669,8 @@ function renderAll() {
         '<div class="holding-card"' + cardHighlightStyle + '>' +
           '<div class="h-top">' +
             '<div>' +
-              '<div class="h-title">' + h.name + '<span class="acct-tag">' + acctCat + '</span>' + sessionTag + srcBadge + cashChangeBadge + '</div>' +
-              '<div class="h-sub">' + h.bucket + acctDetail + ' · ' + h.qty + unitLabel + ' · ' + avgTxt + ' · ' + (grandTotal > 0 ? (valKRW / grandTotal) * 100 : 0).toFixed(1) + '%</div>' +
+              '<div class="h-title">' + h.name + '<span class="acct-tag">' + acctBadgeText + '</span>' + sessionTag + srcBadge + cashChangeBadge + '</div>' +
+              '<div class="h-sub">' + h.bucket + ' · ' + h.qty + unitLabel + ' · ' + avgTxt + ' · ' + (grandTotal > 0 ? (valKRW / grandTotal) * 100 : 0).toFixed(1) + '%</div>' +
               cashChangeDetailHtml +
             '</div>' +
             '<div class="h-amount">' +
@@ -711,7 +711,7 @@ function renderAll() {
   } else {
     logEl.innerHTML = state.logs.map(function(l) {
       var isSell = l.side === 'SELL';
-      var logCat = getHoldingAccountCategory(l);
+      var logBadge = formatAccountBadgeText(l);
       var priceTxt = l.currency === 'USD' ? '$' + l.price : Number(l.price).toLocaleString('ko-KR') + '원';
       var gainVal = Number(l.realizedGainKRW) || 0;
       var gainHtml = isSell
@@ -725,7 +725,7 @@ function renderAll() {
       var deductHtml = (!isSell && deductQty > 0)
         ? ' · <span style="color:#047857; font-weight:700;">현금 -' + formatCashShortAmt(deductQty, l.currency === 'USD') + '</span>'
         : '';
-      return '<div class="trade-row"><div>' + (isSell ? '<span class="side-tag-sell">매도</span>' : '<span class="side-tag-buy">매수</span>') + '<b>' + l.name + '</b> · ' + logCat + ' ' + (isSell ? '-' : '+') + l.qty + ' (' + priceTxt + ')' + gainHtml + creditHtml + deductHtml + '<div style="font-size:0.67rem; color:#64748b; margin-top:1px;">' + l.date + '</div></div><button type="button" class="btn-del-sm" data-logid="' + l.logId + '">취소</button></div>';
+      return '<div class="trade-row"><div>' + (isSell ? '<span class="side-tag-sell">매도</span>' : '<span class="side-tag-buy">매수</span>') + '<b>' + l.name + '</b> · ' + logBadge + ' ' + (isSell ? '-' : '+') + l.qty + ' (' + priceTxt + ')' + gainHtml + creditHtml + deductHtml + '<div style="font-size:0.67rem; color:#64748b; margin-top:1px;">' + l.date + '</div></div><button type="button" class="btn-del-sm" data-logid="' + l.logId + '">취소</button></div>';
     }).join('');
   }
 
@@ -863,7 +863,7 @@ function copyReport() {
     lines.push('[매도 추천]');
     sells.forEach(function(s) {
       var topSell = s.sellCandidates && s.sellCandidates[0];
-      var targetTxt = topSell ? (' · 대상: ' + topSell.name + ' [' + getHoldingAccountCategory(topSell) + ']') : '';
+      var targetTxt = topSell ? (' · 대상: ' + topSell.name + ' [' + formatAccountBadgeText(topSell) + ']') : '';
       lines.push('- ' + s.key + ': ' + s.sellReasons.join(', ') + targetTxt + (s.trimAmountKRW > 0 ? ' · 권장 정리 약 ' + formatKRW(s.trimAmountKRW) : ''));
     });
   }
@@ -1051,7 +1051,7 @@ function copyAiReviewPrompt() {
 
         lines.push(
           '   └ ' + (h.name || sym) + (sym && sym !== (h.name || '').toUpperCase() ? ' (' + sym + ')' : '') +
-          ' [' + getHoldingAccountCategory(h) + ']' +
+          ' [' + formatAccountBadgeText(h) + ']' +
           ' · ' + (Number(h.qty) || 0) + unit +
           ' · 단가 ' + fmtUnitPrice(h) +
           ' · 평가 ' + formatKRW(hVal) + ' (전체 ' + hShareInTotal + '%)' +
