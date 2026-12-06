@@ -715,7 +715,7 @@ function creditProceedsToCashHolding(accountName, currencyCode, proceedsUnitAmou
       targetCashHolding,
       addQty,
       isUsd,
-      (sourceAssetName ? sourceAssetName + ' 매도 합산' : '매도 대금 합산'),
+      sourceAssetName ? sourceAssetName + ' 매도 합산' : '매도 대금 합산',
       missingIsaCashWarning
     );
     return {
@@ -751,7 +751,7 @@ function creditProceedsToCashHolding(accountName, currencyCode, proceedsUnitAmou
     newCashObj,
     addQty,
     isUsd,
-    (sourceAssetName ? sourceAssetName + ' 매도 합산' : '매도 대금 합산'),
+    sourceAssetName ? sourceAssetName + ' 매도 합산' : '매도 대금 합산',
     missingIsaCashWarning
   );
   state.holdings.push(newCashObj);
@@ -802,7 +802,7 @@ function deductCashForBuyHolding(accountName, currencyCode, buyUnitAmount, fxRat
 
   var noteMsg = found.isFallbackToGeneral
     ? ((targetCashHolding.account || '일반계좌') + ' 현금에서 차감됨 (' + acct + ' 현금 미등록)')
-    : ((targetAssetName ? targetAssetName + ' 매수 차감' : '매수 대금 차감'));
+    : (targetAssetName ? targetAssetName + ' 매수 차감' : '매수 대금 차감');
 
   markCashHoldingChanged(targetCashHolding, -deductQty, isUsd, noteMsg, '');
 
@@ -1441,6 +1441,7 @@ function updateBuyPreview() {
   if (!h) {
     box.innerHTML = '<div>등록된 종목을 선택하면 예상 매수 금액이 표시됩니다.</div>';
     box.style.display = 'block';
+    box.style.visibility = 'visible';
     return;
   }
 
@@ -1501,6 +1502,7 @@ function updateBuyPreview() {
     '<div>' + amountLine + '</div>' +
     cashLine;
   box.style.display = 'block';
+  box.style.visibility = 'visible';
 }
 
 function setTradeSide(side) {
@@ -1584,6 +1586,7 @@ function updateSellPreview() {
     : '';
 
   box.style.display = 'block';
+  box.style.visibility = 'visible';
   var unitTxt = h.currency === 'USD' ? '평단 $' + avgCost.toFixed(2) + ' → 매도 $' + sellPrice.toFixed(2) : '평단 ' + Math.round(avgCost).toLocaleString('ko-KR') + '원 → 매도 ' + Math.round(sellPrice).toLocaleString('ko-KR') + '원';
   box.innerHTML =
     '<div>계좌: <b>' + acct + '</b> · 보유 <b>' + h.qty + '</b> · ' + unitTxt + '</div>' +
