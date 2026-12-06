@@ -6,37 +6,39 @@ var expandedHoldingEditIds = {};
 function getCashBucketGuidance(p) {
   var fng = Math.min(100, Math.max(0, Math.round(Number(state.fearGreed) || 50)));
   var dd = Number(state.nasdaqDrawdownPct) || 0;
-  var gapPct = (Number(p && p.targetPct) || 0) - (Number(p && p.pct) || 0);
+  var cashAmt = Number((p && (p.bucketCashKRW || p.val)) || 0);
 
   if (dd <= -15 || fng <= 30) {
+    var deploy50 = Math.round((cashAmt * 0.5) / 10000) * 10000;
     return {
       level: 'STRONG_BUY',
-      badge: '현금 투입 대기',
-      shortTag: '실탄 투입',
-      reason: '공포 ' + fng + '점 · 나스닥 낙폭 ' + dd.toFixed(1) + '% → 저점 분할 투입 검토 구간'
+      badge: '현금 투입 준비',
+      shortTag: deploy50 > 0 ? (Math.round(deploy50 / 10000).toLocaleString('ko-KR') + '만 투입준비') : '투입 준비',
+      reason: '공포 ' + fng + '점 · 낙폭 ' + dd.toFixed(1) + '% → 보유 현금 ' + formatKRW(cashAmt) + ' 중 약 ' + formatKRW(deploy50) + '(50%) 분할 투입 준비'
     };
   }
   if (dd <= -10 || fng <= 40) {
+    var deploy30 = Math.round((cashAmt * 0.3) / 10000) * 10000;
     return {
       level: 'BUY',
-      badge: '현금 1차 분할 투입 검토',
-      shortTag: '분할 대기',
-      reason: '심리 ' + fng + '점 · 나스닥 낙폭 ' + dd.toFixed(1) + '% → 대기 현금 일부 분할 투입 검토'
+      badge: '현금 1차 투입 준비',
+      shortTag: deploy30 > 0 ? (Math.round(deploy30 / 10000).toLocaleString('ko-KR') + '만 투입준비') : '1차 준비',
+      reason: '심리 ' + fng + '점 · 낙폭 ' + dd.toFixed(1) + '% → 보유 현금 ' + formatKRW(cashAmt) + ' 중 약 ' + formatKRW(deploy30) + '(30%) 투입 준비'
     };
   }
-  if (fng >= 65 || gapPct > 0.5) {
+  if (fng >= 65) {
     return {
       level: 'BUY',
-      badge: '현금 확보·비축',
-      shortTag: '실탄 확보',
-      reason: (fng >= 65 ? ('탐욕·과열 ' + fng + '점 · ') : ('목표 -' + gapPct.toFixed(1) + '%p · ')) + '추격 매수 자제 및 대기 현금 확보'
+      badge: '현금 확보 권장',
+      shortTag: '현금 확보',
+      reason: '탐욕 ' + fng + '점 · 과열 구간 → 추격 매수 자제 및 과열 버킷 부분 익절로 현금 확보 권장'
     };
   }
   return {
     level: 'WAIT',
-    badge: '현금 균형 유지',
-    shortTag: '여력 유지',
-    reason: '중립 ' + fng + '점 · 나스닥 낙폭 ' + dd.toFixed(1) + '% → 적정 현금 비중 유지'
+    badge: '현금 보유·관리',
+    shortTag: '실탄 유지',
+    reason: '중립 ' + fng + '점 · 낙폭 ' + dd.toFixed(1) + '% → 보유 현금 ' + formatKRW(cashAmt) + ' 대기 실탄으로 유지'
   };
 }
 
@@ -45,11 +47,12 @@ function evaluateBuyActionSignal(p) {
     return { level: 'WAIT', badge: '대기', reason: '' };
   }
 
-  var isCashItem = !!p.isCashBucket || /현금|예수금|대기|cash/i.test(String(p.key || ''));
-  if (isCashItem) {
+  var isPureCash = !!p.isPureCashBucket || !!p.isCashBucket || /현금|예수금|대기|cash/i.test(String(p.key || ''));
+  if (isPureCash) {
     return getCashBucketGuidance(p);
   }
 
+  var hasMixedCash = !!p.hasCashInBucket;
   var fng = Math.min(100, Math.max(0, Math.round(Number(state.fearGreed) || 50)));
   var isFearMarket = fng <= 40;
   var isGreedMarket = fng >= 70;
@@ -61,7 +64,7 @@ function evaluateBuyActionSignal(p) {
   var isEarlyStage = effectiveTotalForStage > 0 && effectiveTotalForStage < 10000000;
   var bucketRetPct = Number(p.retPct) || 0;
 
-  if (p.sellRecommend || p.suppressSellForDilution) {
+  if (!hasMixedCash && (p.sellRecommend || p.suppressSellForDilution)) {
     var shouldSuppress = !!p.suppressSellForDilution || ((isEarlyStage || bucketRetPct < 0 || isFearMarket) && p.sellRecommend);
     if (shouldSuppress) {
       return {
@@ -73,8 +76,8 @@ function evaluateBuyActionSignal(p) {
     if (p.sellRecommend) {
       return {
         level: 'SELL',
-        badge: '매도·조절',
-        reason: '목표 대비 130%/30% 초과 또는 목표 수익률 도달'
+        badge: '매도·현금확보',
+        reason: '목표 대비 130%/30% 초과 또는 수익률 도달 → 부분 익절로 현금 확보'
       };
     }
   }
@@ -83,6 +86,9 @@ function evaluateBuyActionSignal(p) {
     return { level: 'HOLD', badge: '이슈·보류', reason: '바이오 임상·허가·자금 변수 감지' };
   }
   if (!p.eligible) {
+    if (hasMixedCash) {
+      return getCashBucketGuidance(p);
+    }
     return { level: 'HOLD', badge: '매수 보류', reason: '목표 비중 초과' };
   }
 
@@ -431,7 +437,7 @@ function renderAll() {
     deltaEl.textContent = '원금 ' + Math.round(totalPrincipalKRW / 10000).toLocaleString('ko-KR') + '만 · ' + pnlSign + formatKRW(totalPnlKRW) + ' (' + pnlSign + totalReturnPct.toFixed(1) + '%)';
   }
 
-  var top = priorities[0];
+  var top = priorities.find(function(p) { return !p.isPureCashBucket; }) || priorities[0];
   if (top) {
     var hasPortfolioData = grandTotal > 0 || state.holdings.length > 0;
     var topSig = evaluateBuyActionSignal(top);
@@ -443,42 +449,43 @@ function renderAll() {
 
   document.getElementById('priorityList').innerHTML = priorities.map(function(p, idx) {
     var rankNum = idx + 1;
-    var isCashItem = !!p.isCashBucket || /현금|예수금|대기|cash/i.test(String(p.key || ''));
+    var isPureCash = !!p.isPureCashBucket || !!p.isCashBucket || /현금|예수금|대기|cash/i.test(String(p.key || ''));
+    var hasMixedCash = !!p.hasCashInBucket;
     var sig = evaluateBuyActionSignal(p);
     var isOpen = !!expandedPriorityKeys[p.key];
-    var isTrimActive = !isCashItem && p.sellRecommend && sig.level === 'SELL';
+    var isTrimActive = !isPureCash && !hasMixedCash && p.sellRecommend && sig.level === 'SELL';
     var itemClass = (isTrimActive ? 'trim-alert ' : (!p.eligible ? 'hold-pick ' : (rankNum === 1 ? 'top-pick ' : ''))) +
       (isOpen ? 'is-expanded' : 'is-compact');
     var tagClass = isTrimActive ? 'tag-trim' : (rankNum === 1 && p.eligible ? 'tag-top' : '');
-    var tagText = isTrimActive ? '매도' : (!p.eligible ? sig.badge : rankNum + '위 · ' + sig.badge);
+    var tagText = isPureCash ? sig.badge : (isTrimActive ? '매도·현금확보' : (!p.eligible ? sig.badge : rankNum + '위 · ' + sig.badge));
     var bSign = p.retPct > 0 ? '+' : '';
 
-    var rightBadgeHtml = isCashItem
+    var rightBadgeHtml = isPureCash
       ? '<span class="p-hold-pill">' + (sig.shortTag || '실탄 관리') + '</span>'
       : (isTrimActive
-          ? '<span class="p-hold-pill">정리 ' + formatKRW(p.trimAmountKRW) + '</span>'
+          ? '<span class="p-hold-pill">현금확보 ' + formatKRW(p.trimAmountKRW) + '</span>'
           : (p.eligible && p.allocKRW > 0
               ? '<span class="p-alloc-pill">' + formatKRW(p.allocKRW) + '</span>'
-              : '<span class="p-hold-pill">' + (p.bioAdverse ? '주의 보류' : ((!isCashItem && (p.sellRecommend || p.suppressSellForDilution)) ? '적립 희석' : '관망/보류')) + '</span>'));
+              : '<span class="p-hold-pill">' + (p.bioAdverse ? '주의 보류' : (hasMixedCash ? (sig.shortTag || '현금 포함') : ((p.sellRecommend || p.suppressSellForDilution) ? '적립 희석' : '관망/보류'))) + '</span>'));
 
     var topBuy = p.buyCandidates && p.buyCandidates[0];
-    var buyPickHtml = (!isTrimActive && p.eligible && topBuy)
-      ? '<div class="p-pick-line">추천: ' + topBuy.name + ' [' + (topBuy.account || '일반') + ']' + (isCashItem ? '' : (' · RSI ' + topBuy.rsi)) + '</div>'
+    var buyPickHtml = (!isPureCash && !isTrimActive && p.eligible && topBuy)
+      ? '<div class="p-pick-line">추천: ' + topBuy.name + ' [' + (topBuy.account || '일반') + '] · RSI ' + topBuy.rsi + '</div>'
       : '';
 
-    var cashDetailHtml = isCashItem
-      ? '<div class="p-qty-hint">보유 현금 ' + formatKRW(p.val) + ' · 전체 자산의 ' + p.pct.toFixed(1) + '%</div>'
+    var cashDetailHtml = (isPureCash || hasMixedCash)
+      ? '<div class="p-qty-hint">포함 현금 ' + formatKRW(p.bucketCashKRW || p.val) + ' (전체 자산의 ' + (grandTotal > 0 ? (((p.bucketCashKRW || p.val) / grandTotal) * 100).toFixed(1) : '0.0') + '%)</div>'
       : '';
 
-    var isaHintHtml = (!isTrimActive && p.eligible && p.isaNote)
+    var isaHintHtml = (!isPureCash && !isTrimActive && p.eligible && p.isaNote)
       ? '<div class="p-qty-hint">' + p.isaNote + '</div>'
       : '';
 
-    var qtyHintHtml = (!isTrimActive && p.eligible && p.qtyHint)
+    var qtyHintHtml = (!isPureCash && !isTrimActive && p.eligible && p.qtyHint)
       ? '<div class="p-qty-hint">' + p.qtyHint + '</div>'
       : '';
 
-    var stockAlerts = isCashItem ? [] : (Array.isArray(p.bioStockAlerts) ? p.bioStockAlerts : []);
+    var stockAlerts = isPureCash ? [] : (Array.isArray(p.bioStockAlerts) ? p.bioStockAlerts : []);
     var firstWarnAlert = stockAlerts.find(function(s) { return s.isCaution; });
     var firstPosAlert = stockAlerts.find(function(s) { return s.isPositive; });
     var firstAnyBioAlert = firstWarnAlert || firstPosAlert || stockAlerts[0];
@@ -510,15 +517,15 @@ function renderAll() {
       sellDetailHtml =
         '<div class="sell-detail-box">' +
           '<span class="sell-reason-pill">' + p.sellReasons.join(' · ') + '</span>' +
-          '<span class="sell-amount-strong">' + formatKRW(p.trimAmountKRW) + '</span>' +
+          '<span class="sell-amount-strong">현금 확보 ' + formatKRW(p.trimAmountKRW) + '</span>' +
           (sellListStr ? '<div class="sell-target-line">' + sellListStr + '</div>' : '') +
         '</div>';
-    } else if (!isCashItem && (p.sellRecommend || p.suppressSellForDilution)) {
+    } else if (!isPureCash && !hasMixedCash && (p.sellRecommend || p.suppressSellForDilution)) {
       sellDetailHtml =
         '<div class="p-qty-hint">합산 1,000만 원 미만 초기 구간이거나 손실·공포 구간이므로 매도 대신 신규 적립금 투입으로 비중 희석을 우선합니다.</div>';
     }
 
-    var statLineHtml = isCashItem
+    var statLineHtml = isPureCash
       ? ('<span><b>' + p.pct.toFixed(1) + '%</b> / ' + p.targetPct.toFixed(0) + '% · 보유 <b>' + formatKRW(p.val) + '</b></span>')
       : ('<span><b>' + p.pct.toFixed(1) + '%</b> / ' + p.targetPct.toFixed(0) + '% · RSI ' + p.rsi + ' · <b>' + bSign + p.retPct.toFixed(1) + '%</b></span>');
 
@@ -526,7 +533,7 @@ function renderAll() {
       '<div class="priority-item ' + itemClass + '" data-priokey="' + encodeURIComponent(p.key) + '">' +
         '<div class="p-head">' +
           '<div><span class="p-tag ' + tagClass + '">' + tagText + '</span><span class="p-name">' + p.key + '</span></div>' +
-          '<span class="p-score">' + p.score + '점 · ' + p.volLabel + '</span>' +
+          '<span class="p-score">' + (isPureCash ? '대기 실탄' : (p.score + '점 · ' + p.volLabel)) + '</span>' +
         '</div>' +
         '<div class="p-compact-row">' +
           statLineHtml +
