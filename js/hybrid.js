@@ -481,11 +481,14 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
   refreshTopJpy100Krw(fx);
   ensureBucketsAndIndicators(state);
   var totals = bucketStats.totals || {}, principalTotals = bucketStats.principalTotals || {}, returnPctTotals = bucketStats.returnPctTotals || {};
-  var budgetKRW = ((parseFloat(document.getElementById('todayBudget').value)) || 0) * 10000;
+  var budgetInp = document.getElementById('todayBudget');
+  var budgetMan = budgetInp ? parseFloat(budgetInp.value) : Number(state.todayBudgetMan || 0);
+  var budgetKRW = (!isNaN(budgetMan) && budgetMan > 0) ? budgetMan * 10000 : 0;
   var fng = Number(state.fearGreed); if (isNaN(fng)) fng = 50;
   var sellRetLimit = Number(state.sellReturnThreshold) || 25;
   var isFearMarket = fng <= 40, isGreedMarket = fng >= 70;
-  var isEarlyStage = grandTotal > 0 && grandTotal < 10000000;
+  var effectiveTotalForStage = Math.max(0, Number(grandTotal) || 0) + budgetKRW;
+  var isEarlyStage = effectiveTotalForStage > 0 && effectiveTotalForStage < 10000000;
 
   var hybridBuckets = buildHybridBucketsInput(fx);
   var hybridResult = computePortfolioPriority(hybridBuckets, grandTotal);
@@ -652,7 +655,7 @@ function renderRebalanceAlert(priorities, grandTotal) {
     lines.push(
       '<div class="alert-line" style="margin-top:4px; word-break:keep-all;"><b>매도 보류 · 적립 희석:</b> ' +
       dilutionList.map(function(d) { return d.key + ' (' + d.pct.toFixed(1) + '%)'; }).join(', ') +
-      ' — 손실·공포 또는 1,000만 원 미만 초기 구간이므로 손절 매도 대신 신규 적립금 투입으로 비중 희석을 우선합니다.</div>'
+      ' — 손실·공포 또는 합산 1,000만 원 미만 초기 구간이므로 손절 매도 대신 신규 적립금 투입으로 비중 희석을 우선합니다.</div>'
     );
   }
 
