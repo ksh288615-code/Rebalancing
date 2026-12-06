@@ -689,7 +689,7 @@ function findLatestRsiForSymbol(sym) {
   var candidates = [
     state.charts['CUSTOM_' + u],
     state.charts[u],
-    isPhysicalGoldSymbol(u) ? state.charts.GOLD : null
+    (typeof isPhysicalGoldSymbol === 'function' && isPhysicalGoldSymbol(u)) ? state.charts.GOLD : null
   ];
   if (/^\d{6}$/.test(u)) {
     candidates.push(state.charts['CUSTOM_' + u + '.KS'], state.charts[u + '.KS'], state.charts['CUSTOM_' + u + '.KQ'], state.charts[u + '.KQ']);
@@ -752,7 +752,7 @@ function getBucketQtyHint(bucketKey, allocKRW, fx) {
     var unitKRW = h.currency === 'USD' ? Number(h.price) * fx : Number(h.price);
     if (!unitKRW || unitKRW <= 0) return '';
     var approxQty = allocKRW / unitKRW;
-    var uLbl = isPhysicalGoldSymbol(h.symbol || h.id) ? 'g' : '주';
+    var uLbl = (typeof isPhysicalGoldSymbol === 'function' && isPhysicalGoldSymbol(h.symbol || h.id)) ? 'g' : '주';
     return h.name + ' 약 ' + (approxQty >= 10 ? Math.floor(approxQty) + uLbl : approxQty.toFixed(1) + uLbl);
   }).filter(Boolean);
   return hints.length ? '참고 환산: ' + hints.join(' · ') : '';
@@ -860,7 +860,7 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
       var symRsi = findLatestRsiForSymbol(sym);
       var hRsi = symRsi !== null ? symRsi : rsi;
       var acctName = h.account || '일반계좌';
-      var generalBonus = !isTaxFreeAccount(acctName) ? 8 : 0;
+      var generalBonus = (typeof isTaxFreeAccount === 'function' && !isTaxFreeAccount(acctName)) ? 8 : 0;
       var sellUrgency = (hRsi - 50) * 1.2 + Math.max(0, hRet) * 0.6 + generalBonus;
       return {
         name: h.name,
