@@ -145,8 +145,8 @@
 
       <div class="field-grid-2" style="margin-bottom:6px;">
         <div class="field-group" style="margin-bottom:0;">
-          <label for="isaAnnualUsedMan">올해 ISA 납입액 (만 원)</label>
-          <input type="number" id="isaAnnualUsedMan" class="field-input" value="0" min="0" max="2000" step="10" />
+          <label for="isaAnnualUsedMan">올해 ISA 납입액 (원)</label>
+          <input type="number" id="isaAnnualUsedMan" class="field-input" value="0" min="0" max="20000000" step="10000" />
         </div>
         <div class="field-group" style="margin-bottom:0;">
           <label for="nasdaqDrawdownInput">나스닥 고점 대비 낙폭 (%)</label>
@@ -458,15 +458,15 @@
         <div style="font-size:0.72rem; font-weight:800; color:#1e293b; margin-bottom:6px;">중개형 ISA 초기 잔고 · 올해 납입액 설정</div>
         <div class="field-grid-2" style="margin-bottom:4px;">
           <div class="field-group" style="margin-bottom:0;">
-            <label for="portfolioIsaBalanceMan">ISA 현재 보유 잔고 (만 원)</label>
-            <input type="number" id="portfolioIsaBalanceMan" class="field-input" value="0" min="0" max="10000" step="10" />
+            <label for="portfolioIsaBalanceMan">ISA 현재 보유 잔고 (원)</label>
+            <input type="number" id="portfolioIsaBalanceMan" class="field-input" value="0" min="0" max="100000000" step="10000" />
           </div>
           <div class="field-group" style="margin-bottom:0;">
-            <label for="portfolioIsaAnnualMan">올해 ISA 납입액 (만 원)</label>
-            <input type="number" id="portfolioIsaAnnualMan" class="field-input" value="0" min="0" max="2000" step="10" />
+            <label for="portfolioIsaAnnualMan">올해 ISA 납입액 (원)</label>
+            <input type="number" id="portfolioIsaAnnualMan" class="field-input" value="0" min="0" max="20000000" step="10000" />
           </div>
         </div>
-        <div id="portfolioIsaStatusHint" style="font-size:0.68rem; color:#64748b;">보유 잔고(원금 기준) 및 올해 납입 한도(연 2,000만)와 연동됩니다</div>
+        <div id="portfolioIsaStatusHint" style="font-size:0.68rem; color:#64748b;">보유 잔고(원금 기준) 및 올해 납입 한도(연 20,000,000원)와 연동됩니다</div>
       </div>
       <div class="filter-strip" id="accountFilterStrip">
         <button type="button" class="filter-chip active" data-acct="ALL">전체</button>
