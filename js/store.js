@@ -93,6 +93,7 @@ var DEFAULT_BUCKETS = [
 
 var DEFAULT_STATE = {
   fxRate: 1327.73, divTaxRate: 15.4, fearGreed: 50, cryptoFearGreed: 50, sellReturnThreshold: 25,
+  isaAnnualUsedKRW: 0, isaAnnualYear: new Date().getFullYear(), nasdaqDrawdownPct: 0,
   extPrices: {}, regularPrices: {},
   projYears: 5, projReturnPct: 8.0, projMonthlyAddMan: 50,
   projStep2AfterYear: 2, projStep2MonthlyMan: 150,
@@ -229,6 +230,16 @@ function ensureBucketsAndIndicators(targetState) {
   if (typeof s.cryptoFearGreed !== 'number' || isNaN(s.cryptoFearGreed)) s.cryptoFearGreed = 50;
   s.cryptoFearGreed = Math.min(100, Math.max(0, Math.round(s.cryptoFearGreed)));
   if (typeof s.sellReturnThreshold !== 'number' || isNaN(s.sellReturnThreshold) || s.sellReturnThreshold <= 0) s.sellReturnThreshold = 25;
+
+  var curYr = new Date().getFullYear();
+  if (typeof s.isaAnnualYear !== 'number' || isNaN(s.isaAnnualYear)) s.isaAnnualYear = curYr;
+  if (s.isaAnnualYear !== curYr) {
+    s.isaAnnualYear = curYr;
+    s.isaAnnualUsedKRW = 0;
+  }
+  if (typeof s.isaAnnualUsedKRW !== 'number' || isNaN(s.isaAnnualUsedKRW) || s.isaAnnualUsedKRW < 0) s.isaAnnualUsedKRW = 0;
+  if (typeof s.nasdaqDrawdownPct !== 'number' || isNaN(s.nasdaqDrawdownPct)) s.nasdaqDrawdownPct = 0;
+
   if (!s.extPrices || typeof s.extPrices !== 'object') s.extPrices = {};
   if (!s.regularPrices || typeof s.regularPrices !== 'object') s.regularPrices = {};
   if (!Array.isArray(s.dcaRules)) s.dcaRules = [];
