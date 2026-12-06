@@ -294,16 +294,24 @@ function getEqualTargetPct(count) {
 }
 
 function getHoldingPrincipalKRW(h, fx) {
-  var sym = String((h && (h.symbol || h.id)) || '').toUpperCase().trim();
-  var mult = h.currency === 'USD' ? fx : 1;
+  if (!h || typeof h !== 'object') return 0;
+  var sym = String((h.symbol || h.id) || '').toUpperCase().trim();
+  var safeFx = Number(fx) || Number(state.fxRate) || 1327.73;
+  var mult = h.currency === 'USD' ? safeFx : 1;
+  var qty = Number(h.qty) || 0;
+  if (!isFinite(qty)) qty = 0;
+
   if (isCashSymbol(sym)) {
-    return Math.round((Number(h.qty) || 0) * getCashUnitPrice(sym) * mult);
+    var valCash = qty * getCashUnitPrice(sym) * mult;
+    return isFinite(valCash) ? Math.round(valCash) : 0;
   }
-  if (typeof h.principalKRW === 'number' && !isNaN(h.principalKRW) && h.principalKRW >= 0) {
-    return h.principalKRW;
+  if (typeof h.principalKRW === 'number' && isFinite(h.principalKRW) && h.principalKRW >= 0) {
+    return Math.round(h.principalKRW);
   }
-  var avgCost = Number(h.avgBuyPrice) > 0 ? Number(h.avgBuyPrice) : Number(h.price);
-  return Math.round((Number(h.qty) || 0) * avgCost * mult);
+  var avgCost = Number(h.avgBuyPrice) > 0 ? Number(h.avgBuyPrice) : (Number(h.price) || 0);
+  if (!isFinite(avgCost)) avgCost = 0;
+  var calcPrin = qty * avgCost * mult;
+  return isFinite(calcPrin) ? Math.round(calcPrin) : 0;
 }
 
 function ensureBucketsAndIndicators(targetState) {
@@ -526,14 +534,6 @@ function creditProceedsToCashHolding(accountName, currencyCode, proceedsUnitAmou
     var s = String(item.symbol || item.id || '').toUpperCase().trim();
     return s === cashSym && String(item.account || '일반계좌').trim() === acct;
   });
-
-  if (!targetCashHolding) {
-    targetCashHolding = state.holdings.find(function(item) {
-      if (!item) return false;
-      var s = String(item.symbol || item.id || '').toUpperCase().trim();
-      return s === cashSym;
-    });
-  }
 
   if (targetCashHolding) {
     var prevQ = Number(targetCashHolding.qty) || 0;
@@ -1116,10 +1116,13 @@ function computeCapitalGainsTax() {
   });
 
   var safeNetGain = Math.round(Number(taxableNetGainKRW) || 0);
+  if (!isFinite(safeNetGain)) safeNetGain = 0;
   var remainingDeductionKRW = Math.max(0, CGT_BASIC_DEDUCTION_KRW - Math.max(0, safeNetGain));
   var taxBaseKRW = Math.max(0, safeNetGain - CGT_BASIC_DEDUCTION_KRW);
   var safeUnrealizedGain = Math.round(Number(unrealizedGainKRW) || 0);
   var safeUnrealizedLoss = Math.round(Number(unrealizedLossKRW) || 0);
+  if (!isFinite(safeUnrealizedGain)) safeUnrealizedGain = 0;
+  if (!isFinite(safeUnrealizedLoss)) safeUnrealizedLoss = 0;
 
   return {
     year: curYear,
