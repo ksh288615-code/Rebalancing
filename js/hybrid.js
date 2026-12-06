@@ -484,7 +484,8 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
   var budgetKRW = ((parseFloat(document.getElementById('todayBudget').value)) || 0) * 10000;
   var fng = Number(state.fearGreed); if (isNaN(fng)) fng = 50;
   var sellRetLimit = Number(state.sellReturnThreshold) || 25;
-  var isFearMarket = fng <= 30, isGreedMarket = fng >= 70;
+  var isFearMarket = fng <= 40, isGreedMarket = fng >= 70;
+  var isEarlyStage = grandTotal > 0 && grandTotal < 10000000;
 
   var hybridBuckets = buildHybridBucketsInput(fx);
   var hybridResult = computePortfolioPriority(hybridBuckets, grandTotal);
@@ -521,7 +522,9 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
 
     var isOver30 = grandTotal > 0 && pct > OVERWEIGHT_TRIM_PCT;
     var isOverReturn = principal > 0 && retPct >= sellRetLimit;
-    var sellRecommend = grandTotal > 0 && (isOver30 || (isOverReturn && (isGreedMarket || rsi >= 65 || pct > targetPct + 5)));
+    var rawSellFlag = grandTotal > 0 && (isOver30 || (isOverReturn && (isGreedMarket || rsi >= 65 || pct > targetPct + 5)));
+    var suppressSellForDilution = rawSellFlag && (isEarlyStage || retPct < 0) && isFearMarket;
+    var sellRecommend = rawSellFlag && !suppressSellForDilution;
 
     var sellReasons = [];
     if (isOver30) sellReasons.push('비중 30% 초과 (' + pct.toFixed(1) + '%)');
@@ -568,8 +571,8 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
       bioStockAlerts: bioStockAlerts,
       targetPct: targetPct, val: val, principal: principal, retPct: retPct, pct: pct, gapPct: gapPct,
       rsi: rsi, bb: ind.bb, isOver30: isOver30, isOverReturn: isOverReturn, sellReasons: sellReasons,
-      sellRecommend: sellRecommend, trimAmountKRW: trimAmountKRW,
-      extremeOversold: !bioAdverse && (rsi <= volProfile.rsiLow || isFearMarket),
+      sellRecommend: sellRecommend, suppressSellForDilution: suppressSellForDilution, trimAmountKRW: trimAmountKRW,
+      extremeOversold: !bioAdverse && (rsi <= volProfile.rsiLow || isFearMarket <= 30),
       eligible: eligible, score: unifiedScore,
       buyCandidates: buyCandidates,
       sellCandidates: sellCandidates
@@ -607,6 +610,7 @@ function renderRebalanceAlert(priorities, grandTotal) {
   if (!box) return;
   var list = Array.isArray(priorities) ? priorities : [];
   var sellList = list.filter(function(p) { return p.sellRecommend; });
+  var dilutionList = list.filter(function(p) { return !p.sellRecommend && p.suppressSellForDilution; });
   var buyList = list.filter(function(p) { return p.eligible; }).slice(0, 2);
   var overRetOnlyList = list.filter(function(p) { return !p.sellRecommend && p.isOverReturn && p.principal > 0; });
   var dipList = list.filter(function(p) { return p.rsi <= 30 && !p.bioAdverse; });
@@ -642,6 +646,14 @@ function renderRebalanceAlert(priorities, grandTotal) {
     });
   }
 
+  if (dilutionList.length) {
+    lines.push(
+      '<div class="alert-line" style="margin-top:4px; word-break:keep-all;"><b>매도 보류 · 적립 희석:</b> ' +
+      dilutionList.map(function(d) { return d.key + ' (' + d.pct.toFixed(1) + '%)'; }).join(', ') +
+      ' — 손실/공포·초기 구간이므로 매도 대신 신규 적립금 투입으로 비중 희석을 우선합니다.</div>'
+    );
+  }
+
   if (buyList.length) {
     buyList.forEach(function(b, idx) {
       var topPick = b.buyCandidates && b.buyCandidates[0];
@@ -667,7 +679,7 @@ function renderRebalanceAlert(priorities, grandTotal) {
   }
 
   if (!lines.length) {
-    box.innerHTML = '<div class="alert-line">정상 범위 (' + getFearGreedLabel(fng) + '): 매도 기준 초과 자산군이 없으며 비대칭 하이브리드 차등 점수로 매수 우선순위를 산출 중입니다.</div>';
+    box.innerHTML = '<div class="alert-line">정상 범위 (' + getFearGreedLabel(fng) + '): 매도 기준 초과 자산군이 없으며 목표 비중 괴리 및 RSI·변동성 점수로 매수 우선순위를 산출 중입니다.</div>';
     return;
   }
   box.classList.add(sellList.length && buyList.length ? 'is-mix' : (sellList.length ? 'is-warn' : 'is-dip'));
