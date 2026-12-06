@@ -617,5 +617,57 @@
   <script src="./js/hybrid.js?v=20261206_cashui"></script>
   <script src="./js/charts.js?v=20261206_cashui"></script>
   <script src="./js/app.js?v=20261206_cashui"></script>
+  <script>
+  (function() {
+    function keepBuyPreviewVisible() {
+      var btnBuy = document.getElementById('btnModeBuy');
+      var isBuyMode = (typeof activeTradeSide !== 'undefined')
+        ? (activeTradeSide === 'BUY')
+        : (btnBuy ? btnBuy.className.indexOf('active-buy') !== -1 : true);
+      if (!isBuyMode) return;
+      var box = document.getElementById('sellPreviewBox');
+      if (box) {
+        box.style.display = 'block';
+        box.style.visibility = 'visible';
+      }
+      if (typeof updateBuyPreview === 'function') updateBuyPreview();
+    }
+
+    document.addEventListener('DOMContentLoaded', function() {
+      var qtyEl = document.getElementById('tradeQty');
+      var priceEl = document.getElementById('tradePrice');
+      var amtEl = document.getElementById('tradeAmountInput');
+      var boxEl = document.getElementById('sellPreviewBox');
+
+      [qtyEl, priceEl, amtEl].forEach(function(inp) {
+        if (!inp) return;
+        ['input', 'keyup', 'change'].forEach(function(evt) {
+          inp.addEventListener(evt, function() {
+            keepBuyPreviewVisible();
+            setTimeout(keepBuyPreviewVisible, 0);
+            setTimeout(keepBuyPreviewVisible, 20);
+          });
+        });
+      });
+
+      if (boxEl && typeof MutationObserver !== 'undefined') {
+        var obs = new MutationObserver(function() {
+          var btnBuy = document.getElementById('btnModeBuy');
+          var isBuyMode = (typeof activeTradeSide !== 'undefined')
+            ? (activeTradeSide === 'BUY')
+            : (btnBuy ? btnBuy.className.indexOf('active-buy') !== -1 : true);
+          if (isBuyMode && (boxEl.style.display === 'none' || boxEl.style.visibility === 'hidden')) {
+            boxEl.style.display = 'block';
+            boxEl.style.visibility = 'visible';
+            if (typeof updateBuyPreview === 'function') updateBuyPreview();
+          }
+        });
+        obs.observe(boxEl, { attributes: true, attributeFilter: ['style', 'class'] });
+      }
+
+      setTimeout(keepBuyPreviewVisible, 150);
+    });
+  })();
+  </script>
 </body>
 </html>
