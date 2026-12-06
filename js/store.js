@@ -1239,6 +1239,12 @@ function setTradeSide(side) {
   var btnBuy = document.getElementById('btnModeBuy'), btnSell = document.getElementById('btnModeSell');
   var qtyLbl = document.getElementById('tradeQtyLabel'), ratioRow = document.getElementById('sellRatioChips'), submitBtn = document.getElementById('btnAddTrade');
   var amtHelper = document.getElementById('buyAmountHelperBox');
+  var qtyInp = document.getElementById('tradeQty');
+  var amtInp = document.getElementById('tradeAmountInput');
+
+  if (qtyInp) qtyInp.value = '';
+  if (amtInp) amtInp.value = '';
+
   if (btnBuy) btnBuy.className = 'side-btn' + (activeTradeSide === 'BUY' ? ' active-buy' : '');
   if (btnSell) btnSell.className = 'side-btn' + (activeTradeSide === 'SELL' ? ' active-sell' : '');
   if (ratioRow) ratioRow.style.display = activeTradeSide === 'SELL' ? 'flex' : 'none';
