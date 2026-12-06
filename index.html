@@ -12,7 +12,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" href="./icon-512.png" />
   <link rel="apple-touch-icon" href="./icon-512.png" />
-  <link rel="stylesheet" href="./styles.css?v=20261206_acct_fix" />
+  <link rel="stylesheet" href="./styles.css?v=20261206_full_cat" />
 </head>
 <body>
 
@@ -415,7 +415,7 @@
           <select id="newTickerBucket" class="field-input"></select>
         </div>
         <div class="field-group" style="min-width:0;">
-          <label style="display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">계좌 세제/유형</label>
+          <label style="display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">계좌 유형 (큰 카테고리)</label>
           <select id="newTickerAccount" class="field-input">
             <option value="중개형 ISA">중개형 ISA (0%)</option>
             <option value="연금저축">연금저축 (0%)</option>
@@ -425,8 +425,8 @@
         </div>
       </div>
       <div class="field-group">
-        <label>계좌 별칭/증권사 직접 입력 (선택 · 비우면 위 유형명 사용)</label>
-        <input type="text" id="newTickerCustomAccount" class="field-input" placeholder="예: KB증권, 미래에셋, 토스" />
+        <label>계좌명 구분 (선택 · 예: 토스, KB증권)</label>
+        <input type="text" id="newTickerCustomAccount" class="field-input" placeholder="예: 토스, KB증권, 미래에셋" />
       </div>
       <div id="newTickerQtyCostGrid" style="display:grid; grid-template-columns:1fr 1fr; gap:8px; align-items:start;">
         <div class="field-group" style="min-width:0;">
@@ -614,10 +614,10 @@
   })();
   </script>
 
-  <script src="./js/store.js?v=20261206_acct_fix"></script>
-  <script src="./js/hybrid.js?v=20261206_acct_fix"></script>
-  <script src="./js/charts.js?v=20261206_acct_fix"></script>
-  <script src="./js/app.js?v=20261206_acct_fix"></script>
+  <script src="./js/store.js?v=20261206_full_cat"></script>
+  <script src="./js/hybrid.js?v=20261206_full_cat"></script>
+  <script src="./js/charts.js?v=20261206_full_cat"></script>
+  <script src="./js/app.js?v=20261206_full_cat"></script>
   <script>
   (function() {
     function keepBuyPreviewVisible() {
