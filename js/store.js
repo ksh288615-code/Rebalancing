@@ -1326,8 +1326,10 @@ function submitTrade() {
 function deleteLog(logId) {
   var idx = state.logs.findIndex(function(l) { return l.logId === logId; });
   if (idx === -1) return;
-  var log = state.logs[idx], h = state.holdings.find(function(x) { return x.id === log.tickerId; });
+  var log = state.logs[idx];
+  var h = state.holdings.find(function(x) { return x.id === log.tickerId; });
   var fx = Number(state.fxRate) || 1327.73;
+
   if (h) {
     var curP = getHoldingPrincipalKRW(h, fx);
     if (log.side === 'SELL') {
@@ -1337,22 +1339,34 @@ function deleteLog(logId) {
       h.qty = Math.max(0, Number((h.qty - log.qty).toFixed(6)));
       if (typeof log.prevAvgBuyPrice === 'number' && log.prevAvgBuyPrice > 0) h.avgBuyPrice = log.prevAvgBuyPrice;
       if (typeof log.deltaPrincipalKRW === 'number') h.principalKRW = Math.max(0, curP - log.deltaPrincipalKRW);
-      if (typeof log.isaAnnualAddedKRW === 'number' && log.isaAnnualAddedKRW > 0) {
-        var curAnnual = Math.max(0, Math.round(Number(state.isaAnnualUsedKRW) || 0));
-        state.isaAnnualUsedKRW = Math.max(0, curAnnual - log.isaAnnualAddedKRW);
-      }
-      var balRestore = (typeof log.isaInitialBalanceAddedKRW === 'number' && log.isaInitialBalanceAddedKRW > 0)
-        ? log.isaInitialBalanceAddedKRW
-        : ((typeof log.isaAnnualAddedKRW === 'number' && log.isaAnnualAddedKRW > 0) ? log.isaAnnualAddedKRW : 0);
-      if (balRestore > 0) {
-        var curBal = Math.max(0, Math.round(Number(state.isaInitialBalanceKRW) || 0));
-        state.isaInitialBalanceKRW = Math.max(0, curBal - balRestore);
-      }
-      if (typeof syncIsaInputsFromState === 'function') syncIsaInputsFromState();
     }
   }
+
+  if (log.side !== 'SELL') {
+    var mult = log.currency === 'USD' ? fx : 1;
+    var fallbackAmt = Math.round((Number(log.qty) || 0) * (Number(log.price) || 0) * mult);
+    var annualRestore = (typeof log.isaAnnualAddedKRW === 'number' && log.isaAnnualAddedKRW > 0)
+      ? log.isaAnnualAddedKRW
+      : (isIsaAccountName(log.account) ? fallbackAmt : 0);
+    var balRestore = (typeof log.isaInitialBalanceAddedKRW === 'number' && log.isaInitialBalanceAddedKRW > 0)
+      ? log.isaInitialBalanceAddedKRW
+      : annualRestore;
+
+    if (annualRestore > 0) {
+      var curAnnual = Math.max(0, Math.round(Number(state.isaAnnualUsedKRW) || 0));
+      state.isaAnnualUsedKRW = Math.max(0, curAnnual - annualRestore);
+    }
+    if (balRestore > 0) {
+      var curBal = Math.max(0, Math.round(Number(state.isaInitialBalanceKRW) || 0));
+      state.isaInitialBalanceKRW = Math.max(0, curBal - balRestore);
+    }
+  }
+
   state.logs.splice(idx, 1);
-  saveState(); populateTradeSelect(); renderAll();
+  if (typeof syncIsaInputsFromState === 'function') syncIsaInputsFromState();
+  saveState();
+  populateTradeSelect();
+  renderAll();
   showToast('체결 내역이 취소되었습니다');
 }
 
