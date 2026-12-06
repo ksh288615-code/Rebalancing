@@ -194,7 +194,7 @@ function guessDividendInfo(symbol, name, bucket) {
   if (text.indexOf('커버드콜') !== -1 || text.indexOf('COVERED') !== -1 || text.indexOf('월배당') !== -1) return { divYield: 10.0, freq: 'monthly' };
   if (text.indexOf('배당') !== -1 || text.indexOf('DIV') !== -1 || text.indexOf('SCHD') !== -1) return { divYield: 3.5, freq: 'quarterly' };
   if (text.indexOf('QLD') !== -1 || text.indexOf('TQQQ') !== -1) return { divYield: 0.2, freq: 'quarterly' };
-  return { divYield: 1.5, divFreq: 'quarterly' };
+  return { divYield: 1.5, freq: 'quarterly' };
 }
 
 function getAccountTaxRate(accountType, generalTaxRate) {
