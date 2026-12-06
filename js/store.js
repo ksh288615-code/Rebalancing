@@ -93,7 +93,7 @@ var DEFAULT_BUCKETS = [
 
 var DEFAULT_STATE = {
   fxRate: 1327.73, divTaxRate: 15.4, fearGreed: 50, cryptoFearGreed: 50, sellReturnThreshold: 25,
-  isaAnnualUsedKRW: 0, isaAnnualYear: new Date().getFullYear(), nasdaqDrawdownPct: 0,
+  isaInitialBalanceKRW: 0, isaAnnualUsedKRW: 0, isaAnnualYear: new Date().getFullYear(), nasdaqDrawdownPct: 0,
   extPrices: {}, regularPrices: {},
   projYears: 5, projReturnPct: 8.0, projMonthlyAddMan: 50,
   projStep2AfterYear: 2, projStep2MonthlyMan: 150,
@@ -126,15 +126,25 @@ function isTaxFreeAccount(acct) {
   return isIsaAccountName(s) || s.indexOf('연금저축') !== -1;
 }
 
+function syncIsaInputsFromState() {
+  var annualMan = Math.round((Number(state.isaAnnualUsedKRW) || 0) / 10000);
+  var initMan = Math.round((Number(state.isaInitialBalanceKRW) || 0) / 10000);
+  ['isaAnnualUsedMan', 'portfolioIsaAnnualMan'].forEach(function(id) {
+    var el = document.getElementById(id);
+    if (el && document.activeElement !== el) el.value = annualMan;
+  });
+  var initEl = document.getElementById('portfolioIsaBalanceMan');
+  if (initEl && document.activeElement !== initEl) {
+    initEl.value = initMan;
+  }
+}
+
 function adjustAnnualIsaDeposit(deltaKRW) {
   ensureBucketsAndIndicators(state);
   var cur = Number(state.isaAnnualUsedKRW) || 0;
   var next = Math.max(0, Math.round(cur + (Number(deltaKRW) || 0)));
   state.isaAnnualUsedKRW = next;
-  var inp = document.getElementById('isaAnnualUsedMan');
-  if (inp && document.activeElement !== inp) {
-    inp.value = Math.round(next / 10000);
-  }
+  syncIsaInputsFromState();
 }
 
 function computeKrwGoldPerGram(gldUsd, fxRate) {
@@ -253,6 +263,7 @@ function ensureBucketsAndIndicators(targetState) {
     s.isaAnnualYear = curYr;
     s.isaAnnualUsedKRW = 0;
   }
+  if (typeof s.isaInitialBalanceKRW !== 'number' || isNaN(s.isaInitialBalanceKRW) || s.isaInitialBalanceKRW < 0) s.isaInitialBalanceKRW = 0;
   if (typeof s.isaAnnualUsedKRW !== 'number' || isNaN(s.isaAnnualUsedKRW) || s.isaAnnualUsedKRW < 0) s.isaAnnualUsedKRW = 0;
   if (typeof s.nasdaqDrawdownPct !== 'number' || isNaN(s.nasdaqDrawdownPct)) s.nasdaqDrawdownPct = 0;
 
