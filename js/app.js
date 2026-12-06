@@ -685,7 +685,10 @@ function renderAll() {
     logEl.innerHTML = state.logs.map(function(l) {
       var isSell = l.side === 'SELL', priceTxt = l.currency === 'USD' ? '$' + l.price : Number(l.price).toLocaleString('ko-KR') + '원';
       var gainHtml = isSell ? ' · <b style="color:' + ((Number(l.realizedGainKRW) || 0) >= 0 ? '#b91c1c' : '#1d4ed8') + ';">' + ((Number(l.realizedGainKRW) || 0) > 0 ? '+' : '') + formatKRW(Number(l.realizedGainKRW) || 0) + '</b>' : '';
-      return '<div class="trade-row"><div>' + (isSell ? '<span class="side-tag-sell">매도</span>' : '<span class="side-tag-buy">매수</span>') + '<b>' + l.name + '</b> · ' + (l.account || '일반') + ' ' + (isSell ? '-' : '+') + l.qty + ' (' + priceTxt + ')' + gainHtml + '<div style="font-size:0.67rem; color:#64748b; margin-top:1px;">' + l.date + '</div></div><button type="button" class="btn-del-sm" data-logid="' + l.logId + '">취소</button></div>';
+      var deductHtml = (!isSell && Number(l.cashDeductedQty) > 0)
+        ? ' · <span style="color:#047857; font-weight:700;">현금 -' + formatCashShortAmt(l.cashDeductedQty, l.currency === 'USD') + '</span>'
+        : '';
+      return '<div class="trade-row"><div>' + (isSell ? '<span class="side-tag-sell">매도</span>' : '<span class="side-tag-buy">매수</span>') + '<b>' + l.name + '</b> · ' + (l.account || '일반') + ' ' + (isSell ? '-' : '+') + l.qty + ' (' + priceTxt + ')' + gainHtml + deductHtml + '<div style="font-size:0.67rem; color:#64748b; margin-top:1px;">' + l.date + '</div></div><button type="button" class="btn-del-sm" data-logid="' + l.logId + '">취소</button></div>';
     }).join('');
   }
 
@@ -1517,6 +1520,6 @@ document.addEventListener('DOMContentLoaded', function() {
   populateBucketSelect();
   populateTradeSelect();
   renderAll();
-  setTradeSide('BUY');
+  if (typeof setTradeSide === 'function') setTradeSide('BUY');
   syncMarketData(false);
 });
