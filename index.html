@@ -12,7 +12,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" href="./icon-512.png" />
   <link rel="apple-touch-icon" href="./icon-512.png" />
-  <link rel="stylesheet" href="./styles.css?v=20261206_fixed_all" />
+  <link rel="stylesheet" href="./styles.css?v=20261206_final_v1" />
 </head>
 <body>
 
@@ -269,7 +269,7 @@
           <input type="number" id="tradePrice" class="field-input" placeholder="현재가 자동" step="any" min="0" />
         </div>
       </div>
-      <div id="sellPreviewBox" class="sell-preview-box"></div>
+      <div id="sellPreviewBox" class="sell-preview-box" style="display:block; visibility:visible;"></div>
       <button type="button" class="btn-main" id="btnAddTrade">체결 반영</button>
     </div>
 
@@ -613,10 +613,10 @@
   })();
   </script>
 
-  <script src="./js/store.js?v=20261206_fixed_all"></script>
-  <script src="./js/hybrid.js?v=20261206_fixed_all"></script>
-  <script src="./js/charts.js?v=20261206_fixed_all"></script>
-  <script src="./js/app.js?v=20261206_fixed_all"></script>
+  <script src="./js/store.js?v=20261206_final_v1"></script>
+  <script src="./js/hybrid.js?v=20261206_final_v1"></script>
+  <script src="./js/charts.js?v=20261206_final_v1"></script>
+  <script src="./js/app.js?v=20261206_final_v1"></script>
   <script>
   (function() {
     function keepBuyPreviewVisible() {
@@ -626,16 +626,25 @@
         : (btnBuy ? btnBuy.className.indexOf('active-buy') !== -1 : true);
       if (!isBuyMode) return;
       var box = document.getElementById('sellPreviewBox');
-      if (box) box.style.display = 'block';
+      if (box) {
+        box.style.display = 'block';
+        box.style.visibility = 'visible';
+      }
       if (typeof updateBuyPreview === 'function') updateBuyPreview();
     }
     document.addEventListener('DOMContentLoaded', function() {
       var qtyEl = document.getElementById('tradeQty');
       if (qtyEl) {
-        qtyEl.addEventListener('input', function() { setTimeout(keepBuyPreviewVisible, 0); });
-        qtyEl.addEventListener('keyup', function() { setTimeout(keepBuyPreviewVisible, 0); });
+        qtyEl.addEventListener('input', function() {
+          keepBuyPreviewVisible();
+          setTimeout(keepBuyPreviewVisible, 10);
+        });
+        qtyEl.addEventListener('keyup', function() {
+          keepBuyPreviewVisible();
+          setTimeout(keepBuyPreviewVisible, 10);
+        });
       }
-      setTimeout(keepBuyPreviewVisible, 120);
+      setTimeout(keepBuyPreviewVisible, 150);
     });
   })();
   </script>
