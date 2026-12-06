@@ -12,7 +12,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" href="./icon-512.png" />
   <link rel="apple-touch-icon" href="./icon-512.png" />
-  <link rel="stylesheet" href="./styles.css?v=20261207_full" />
+  <link rel="stylesheet" href="./styles.css?v=20261207_ux94" />
 </head>
 <body>
 
@@ -373,8 +373,9 @@
     <div class="panel-card">
       <div class="panel-header">
         <h2 class="panel-title">자산군(버킷) 및 비중</h2>
-        <div style="display:flex; align-items:center; gap:6px;">
+        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
           <span id="bucketTargetSummary" style="font-size:0.72rem; font-weight:700; color:#047857;">합계 100.0%</span>
+          <button type="button" class="btn-ghost" id="btnApplyRecCash">추천 현금 적용</button>
           <button type="button" class="btn-ghost" id="btnNormalizeTargets">100% 맞추기</button>
         </div>
       </div>
@@ -613,10 +614,10 @@
   })();
   </script>
 
-  <script src="./js/store.js?v=20261207_full"></script>
-  <script src="./js/hybrid.js?v=20261207_full"></script>
-  <script src="./js/charts.js?v=20261207_full"></script>
-  <script src="./js/app.js?v=20261207_full"></script>
+  <script src="./js/store.js?v=20261207_ux94"></script>
+  <script src="./js/hybrid.js?v=20261207_ux94"></script>
+  <script src="./js/charts.js?v=20261207_ux94"></script>
+  <script src="./js/app.js?v=20261207_ux94"></script>
   <script>
   (function() {
     function keepBuyPreviewVisible() {
