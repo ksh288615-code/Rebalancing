@@ -258,15 +258,12 @@ function getCashHoldingsSummaryKRW(fx) {
   };
 }
 
-function evaluateCashStance(fngScore, drawdownPct, cashInfo, grandTotal, contextOpts) {
+function evaluateCashStance(fngScore, drawdownPct, cashInfo, grandTotal) {
   var fng = Math.min(100, Math.max(0, Math.round(Number(fngScore) || 50)));
   var dd = Number(drawdownPct) || 0;
   var cashKRW = (cashInfo && Number(cashInfo.totalCashKRW)) || 0;
   var cashPct = grandTotal > 0 ? ((cashKRW / grandTotal) * 100) : 0;
   var cashTag = cashKRW > 0 ? (' · 보유 현금 ' + formatKRW(cashKRW) + ' (' + cashPct.toFixed(1) + '%)') : '';
-  var opts = contextOpts || {};
-  var hasOver30 = !!opts.hasOver30;
-  var noBuyEligible = !!opts.noBuyEligible;
 
   if (dd <= -15 || fng <= 30) {
     return {
@@ -282,16 +279,12 @@ function evaluateCashStance(fngScore, drawdownPct, cashInfo, grandTotal, context
       text: '심리 ' + fng + '점 · 나스닥 낙폭 ' + dd.toFixed(1) + '% — 대기 현금 일부를 분할 투입하되 추가 하락 대비 실탄도 남기는 구간' + cashTag
     };
   }
-  if (fng >= 65 || dd > -10 || hasOver30 || noBuyEligible) {
-    var triggerParts = [];
-    if (fng >= 65) triggerParts.push('탐욕·과열 ' + fng + '점');
-    if (dd > -10) triggerParts.push('나스닥 낙폭 ' + dd.toFixed(1) + '%');
-    if (hasOver30) triggerParts.push('30% 초과 버킷 존재');
-    if (noBuyEligible) triggerParts.push('RSI 매수 진입 대상 부재');
+  if (fng >= 65 || dd > -10) {
     return {
       mode: 'ACCUMULATE_CASH',
-      title: '현금 확보·비축 신호',
-      text: triggerParts.join(' · ') + ' — 추격 매수나 억지 진입 대신 현금 확보 및 매수 대기를 우선 검토' + cashTag
+      title: '현금 확보·비축 유리',
+      text: (fng >= 65 ? ('탐욕·과열(' + fng + '점) 구간 — ') : ('나스닥 낙폭 ' + dd.toFixed(1) + '%(고점권/얕은 조정) — ')) +
+        '무리한 추격 매수보다 현금 확보 및 대기 실탄 비축을 우선 검토' + cashTag
     };
   }
   return {
@@ -859,8 +852,7 @@ function renderRebalanceAlert(priorities, grandTotal) {
   var list = Array.isArray(priorities) ? priorities : [];
   var sellList = list.filter(function(p) { return p.sellRecommend; });
   var dilutionList = list.filter(function(p) { return !p.sellRecommend && p.suppressSellForDilution; });
-  var allEligibleList = list.filter(function(p) { return p.eligible; });
-  var buyList = allEligibleList.slice(0, 2);
+  var buyList = list.filter(function(p) { return p.eligible; }).slice(0, 2);
   var overRetOnlyList = list.filter(function(p) { return !p.sellRecommend && p.isOverReturn && p.principal > 0; });
   var dipList = list.filter(function(p) { return p.rsi <= 30 && !p.bioAdverse; });
   var fng = Number(state.fearGreed);
@@ -868,10 +860,7 @@ function renderRebalanceAlert(priorities, grandTotal) {
   var drawdownPct = Number(state.nasdaqDrawdownPct) || 0;
   var fx = (typeof state !== 'undefined' && state && Number(state.fxRate)) || 1327.73;
   var cashInfo = getCashHoldingsSummaryKRW(fx);
-  var cashStance = evaluateCashStance(fng, drawdownPct, cashInfo, grandTotal, {
-    hasOver30: sellList.length > 0 || list.some(function(p) { return p.isOver30; }),
-    noBuyEligible: allEligibleList.length === 0
-  });
+  var cashStance = evaluateCashStance(fng, drawdownPct, cashInfo, grandTotal);
   box.className = 'alert-banner';
 
   if (grandTotal <= 0) {
@@ -951,12 +940,6 @@ function renderRebalanceAlert(priorities, grandTotal) {
         '</div>'
       );
     });
-  } else if (list.length) {
-    lines.push(
-      '<div class="alert-line" style="padding:7px 10px; margin-bottom:7px; border-radius:8px; background:rgba(255,255,255,0.82); border-left:3px solid #d97706; word-break:keep-all;">' +
-        '<b style="color:#b45309;">매수 보류 · 현금 대기:</b> 추가 매수 진입 대상이 없어 억지 매수를 피하고 현금 비축 및 관망을 우선합니다.' +
-      '</div>'
-    );
   }
 
   if (overRetOnlyList.length) {
