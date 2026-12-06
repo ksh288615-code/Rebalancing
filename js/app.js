@@ -607,6 +607,23 @@ function renderAll() {
       var extActive = isExtendedConnectedForHolding(h);
       var sessionTag = isCashItem ? '<span class="src-tag">현금</span>' : (isGold1g ? '' : (extActive ? '<span class="ext-tag">장외</span>' : '<span class="src-tag">본장</span>'));
       var srcBadge = '';
+
+      var cashChangeBadge = '';
+      var cashChangeDetailHtml = '';
+      if (isCashItem && h.lastCashChangeText) {
+        var isPositiveCash = String(h.lastCashChangeText).indexOf('+') === 0;
+        var badgeBg = isPositiveCash ? '#ecfdf5' : '#fef3c7';
+        var badgeColor = isPositiveCash ? '#047857' : '#b45309';
+        var badgeBorder = isPositiveCash ? '#6ee7b7' : '#fcd34d';
+        cashChangeBadge = '<span style="margin-left:5px; font-size:0.65rem; font-weight:800; padding:1px 6px; border-radius:4px; background:' + badgeBg + '; color:' + badgeColor + '; border:1px solid ' + badgeBorder + ';">변동 ' + h.lastCashChangeText + '</span>';
+        var subParts = [];
+        if (h.lastCashChangeReason) subParts.push(h.lastCashChangeReason + (h.lastCashUpdatedAt ? ' (' + h.lastCashUpdatedAt + ')' : ''));
+        if (h.lastCashWarningText) subParts.push('⚠️ ' + h.lastCashWarningText);
+        if (subParts.length) {
+          cashChangeDetailHtml = '<div style="font-size:0.68rem; color:' + (h.lastCashWarningText ? '#b45309' : '#047857') + '; font-weight:700; margin-top:3px;">' + subParts.join(' · ') + '</div>';
+        }
+      }
+
       var freq = h.divFreq || 'quarterly', acct = h.account || '일반계좌';
       var avgTxt = isCashItem
         ? (h.currency === 'USD' ? '단가 $1' : '단가 1원')
@@ -639,12 +656,17 @@ function renderAll() {
       }
       actionBtns.push('<button type="button" class="btn-del-sm" data-removeid="' + h.id + '">삭제</button>');
 
+      var cardHighlightStyle = (isCashItem && h.lastCashChangeText)
+        ? ' style="border-left:3px solid ' + (String(h.lastCashChangeText).indexOf('+') === 0 ? '#047857' : '#d97706') + ';"'
+        : '';
+
       return (
-        '<div class="holding-card">' +
+        '<div class="holding-card"' + cardHighlightStyle + '>' +
           '<div class="h-top">' +
             '<div>' +
-              '<div class="h-title">' + h.name + '<span class="acct-tag">' + acct + '</span>' + sessionTag + srcBadge + '</div>' +
+              '<div class="h-title">' + h.name + '<span class="acct-tag">' + acct + '</span>' + sessionTag + srcBadge + cashChangeBadge + '</div>' +
               '<div class="h-sub">' + h.bucket + ' · ' + h.qty + unitLabel + ' · ' + avgTxt + ' · ' + (grandTotal > 0 ? (valKRW / grandTotal) * 100 : 0).toFixed(1) + '%</div>' +
+              cashChangeDetailHtml +
             '</div>' +
             '<div class="h-amount">' +
               '<div>' + formatKRW(valKRW) + '</div>' +
@@ -697,7 +719,10 @@ function renderAll() {
       var deductHtml = (!isSell && deductQty > 0)
         ? ' · <span style="color:#047857; font-weight:700;">현금 -' + formatCashShortAmt(deductQty, l.currency === 'USD') + '</span>'
         : '';
-      return '<div class="trade-row"><div>' + (isSell ? '<span class="side-tag-sell">매도</span>' : '<span class="side-tag-buy">매수</span>') + '<b>' + l.name + '</b> · ' + (l.account || '일반') + ' ' + (isSell ? '-' : '+') + l.qty + ' (' + priceTxt + ')' + gainHtml + creditHtml + deductHtml + '<div style="font-size:0.67rem; color:#64748b; margin-top:1px;">' + l.date + '</div></div><button type="button" class="btn-del-sm" data-logid="' + l.logId + '">취소</button></div>';
+      var warnHtml = l.cashWarningText
+        ? '<div style="font-size:0.66rem; color:#b45309; font-weight:700; margin-top:1px;">⚠️ ' + l.cashWarningText + '</div>'
+        : '';
+      return '<div class="trade-row"><div>' + (isSell ? '<span class="side-tag-sell">매도</span>' : '<span class="side-tag-buy">매수</span>') + '<b>' + l.name + '</b> · ' + (l.account || '일반') + ' ' + (isSell ? '-' : '+') + l.qty + ' (' + priceTxt + ')' + gainHtml + creditHtml + deductHtml + warnHtml + '<div style="font-size:0.67rem; color:#64748b; margin-top:1px;">' + l.date + '</div></div><button type="button" class="btn-del-sm" data-logid="' + l.logId + '">취소</button></div>';
     }).join('');
   }
 
