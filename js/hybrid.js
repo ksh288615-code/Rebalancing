@@ -20,6 +20,18 @@ var HYBRID_VOL_PROFILES = {
   BIOTECH:    { label: '바이오',   rsiLow: 28, rsiHigh: 68, wRsi: 0.55, wWeight: 0.9 }
 };
 
+function isCashBucketKeyOrAssets(bucketKey, bucketHoldings) {
+  var keyStr = String(bucketKey || '').trim();
+  if (/현금|예수금|대기|cash/i.test(keyStr)) return true;
+  var list = Array.isArray(bucketHoldings) ? bucketHoldings : [];
+  if (!list.length) return false;
+  return list.every(function(h) {
+    if (!h) return false;
+    var sym = String(h.symbol || h.id || '').toUpperCase().trim();
+    return typeof isCashSymbol === 'function' && isCashSymbol(sym);
+  });
+}
+
 function renderTopJpy100Display(jpy100) {
   var el = document.getElementById('jpy100RateDisplay');
   if (!el) return;
@@ -721,12 +733,15 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
 
   var items = state.buckets.map(function(b) {
     var hb = hybridMap[b.key];
+    var bucketHoldings = state.holdings.filter(function(h) { return h.bucket === b.key && Number(h.qty) > 0; });
+    var isCashBucket = isCashBucketKeyOrAssets(b.key, bucketHoldings);
+
     var targetPct = typeof b.targetPct === 'number' ? b.targetPct : getEqualTargetPct(state.buckets.length);
     var val = totals[b.key] || 0, principal = principalTotals[b.key] || 0, retPct = returnPctTotals[b.key] || 0;
     var pct = grandTotal > 0 ? (val / grandTotal) * 100 : 0, gapPct = targetPct - pct;
     var ind = state.indicators[b.key] || { rsi: 50, bb: 'mid' };
     var rsi = hb ? hb.bucketRsi : (Number(ind.rsi) || 50);
-    var volLabel = hb ? hb.profileLabel : '중변동';
+    var volLabel = isCashBucket ? '현금/대기' : (hb ? hb.profileLabel : '중변동');
     var volType = hb ? hb.volType : 'MID_VOL';
     var unifiedScore = hb ? hb.finalBucketScore : 0;
 
@@ -738,8 +753,8 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
       isaNote = 'ISA 잔여 한도 ' + formatKRW(isaStatus.effectiveRemainingKRW);
     }
 
-    var isBioBucket = volType === 'BIOTECH';
-    var bioImpact = evaluateBiotechNewsImpact(b.key, buyCandidates);
+    var isBioBucket = !isCashBucket && volType === 'BIOTECH';
+    var bioImpact = isCashBucket ? { adverse: false, positive: false, note: '', stockAlerts: [] } : evaluateBiotechNewsImpact(b.key, buyCandidates);
     var bioStockAlerts = bioImpact.stockAlerts || [];
     var bioAdverse = isBioBucket && !!bioImpact.adverse;
     var bioPositive = !!bioImpact.positive && !bioAdverse;
@@ -748,22 +763,24 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
       unifiedScore = Number((unifiedScore - 25).toFixed(2));
     } else if (isBioBucket && bioPositive) {
       unifiedScore = Number((unifiedScore + 10).toFixed(2));
-    } else if (!isBioBucket && bioStockAlerts.some(function(s) { return s.isCaution; })) {
+    } else if (!isCashBucket && !isBioBucket && bioStockAlerts.some(function(s) { return s.isCaution; })) {
       unifiedScore = Number((unifiedScore - 5).toFixed(2));
-    } else if (!isBioBucket && bioStockAlerts.some(function(s) { return s.isPositive; })) {
+    } else if (!isCashBucket && !isBioBucket && bioStockAlerts.some(function(s) { return s.isPositive; })) {
       unifiedScore = Number((unifiedScore + 3).toFixed(2));
     }
 
     var rel130Cut = Math.max(OVERWEIGHT_TRIM_PCT, targetPct * 1.3);
-    var isOver30 = grandTotal > 0 && (pct > OVERWEIGHT_TRIM_PCT || pct > rel130Cut);
-    var isOverReturn = principal > 0 && retPct >= sellRetLimit;
-    var rawSellFlag = grandTotal > 0 && (isOver30 || (isOverReturn && (isGreedMarket || rsi >= 65 || pct > targetPct + 5)));
-    var suppressSellForDilution = rawSellFlag && (isEarlyStage || retPct < 0 || isFearMarket);
-    var sellRecommend = rawSellFlag && !suppressSellForDilution;
+    var isOver30 = !isCashBucket && grandTotal > 0 && (pct > OVERWEIGHT_TRIM_PCT || pct > rel130Cut);
+    var isOverReturn = !isCashBucket && principal > 0 && retPct >= sellRetLimit;
+    var rawSellFlag = !isCashBucket && grandTotal > 0 && (isOver30 || (isOverReturn && (isGreedMarket || rsi >= 65 || pct > targetPct + 5)));
+    var suppressSellForDilution = !isCashBucket && rawSellFlag && (isEarlyStage || retPct < 0 || isFearMarket);
+    var sellRecommend = !isCashBucket && rawSellFlag && !suppressSellForDilution;
 
     var sellReasons = [];
-    if (isOver30) sellReasons.push('비중 30%/130% 초과 (' + pct.toFixed(1) + '%)');
-    if (isOverReturn) sellReasons.push('원금 수익률 +' + retPct.toFixed(1) + '%');
+    if (sellRecommend) {
+      if (isOver30) sellReasons.push('비중 30%/130% 초과 (' + pct.toFixed(1) + '%)');
+      if (isOverReturn) sellReasons.push('원금 수익률 +' + retPct.toFixed(1) + '%');
+    }
 
     var trimAmountKRW = 0;
     if (sellRecommend) {
@@ -772,7 +789,6 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
       else if (isOverReturn && val > 0) trimAmountKRW = Math.max(0, Math.round((val * 0.2) / 1000) * 1000);
     }
 
-    var bucketHoldings = state.holdings.filter(function(h) { return h.bucket === b.key && Number(h.qty) > 0; });
     var sellCandidates = bucketHoldings.map(function(h) {
       var sym = String(h.symbol || h.id || '').toUpperCase().trim();
       var p = (typeof isCashSymbol === 'function' && isCashSymbol(sym)) ? 1 : (Number(h.price) || 0);
@@ -802,6 +818,7 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
 
     return {
       key: b.key, color: b.color, mainTicker: b.mainTicker || b.key, volLabel: volLabel, volType: volType,
+      isCashBucket: isCashBucket,
       bioAdverse: bioAdverse,
       bioPositive: bioPositive,
       bioNote: bioImpact.note || '',
@@ -813,7 +830,7 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
       targetPct: targetPct, val: val, principal: principal, retPct: retPct, pct: pct, gapPct: gapPct,
       rsi: rsi, bb: ind.bb, isOver30: isOver30, isOverReturn: isOverReturn, sellReasons: sellReasons,
       sellRecommend: sellRecommend, suppressSellForDilution: suppressSellForDilution, trimAmountKRW: trimAmountKRW,
-      extremeOversold: !bioAdverse && (rsi <= volProfile.rsiLow || fng <= 30),
+      extremeOversold: !isCashBucket && !bioAdverse && (rsi <= volProfile.rsiLow || fng <= 30),
       eligible: eligible, score: unifiedScore,
       buyCandidates: buyCandidates,
       sellCandidates: sellCandidates
@@ -838,7 +855,7 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
       var bioFactor = item.volType === 'BIOTECH' ? (item.bioPositive ? 0.8 : 0.6) : 1;
       var w = rawW * bioFactor;
       item.allocKRW = Math.round((budgetKRW * (w / totalWeight)) / 1000) * 1000;
-      item.qtyHint = getBucketQtyHint(item.key, item.allocKRW, fx || 1327.73);
+      item.qtyHint = item.isCashBucket ? '' : getBucketQtyHint(item.key, item.allocKRW, fx || 1327.73);
     }
   });
 
@@ -850,11 +867,11 @@ function renderRebalanceAlert(priorities, grandTotal) {
   var box = document.getElementById('rebalAlertBox');
   if (!box) return;
   var list = Array.isArray(priorities) ? priorities : [];
-  var sellList = list.filter(function(p) { return p.sellRecommend; });
-  var dilutionList = list.filter(function(p) { return !p.sellRecommend && p.suppressSellForDilution; });
+  var sellList = list.filter(function(p) { return p.sellRecommend && !p.isCashBucket; });
+  var dilutionList = list.filter(function(p) { return !p.isCashBucket && !p.sellRecommend && p.suppressSellForDilution; });
   var buyList = list.filter(function(p) { return p.eligible; }).slice(0, 2);
-  var overRetOnlyList = list.filter(function(p) { return !p.sellRecommend && p.isOverReturn && p.principal > 0; });
-  var dipList = list.filter(function(p) { return p.rsi <= 30 && !p.bioAdverse; });
+  var overRetOnlyList = list.filter(function(p) { return !p.isCashBucket && !p.sellRecommend && p.isOverReturn && p.principal > 0; });
+  var dipList = list.filter(function(p) { return !p.isCashBucket && p.rsi <= 30 && !p.bioAdverse; });
   var fng = Number(state.fearGreed);
   if (isNaN(fng)) fng = 50;
   var drawdownPct = Number(state.nasdaqDrawdownPct) || 0;
