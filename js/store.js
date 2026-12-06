@@ -315,6 +315,16 @@ function getHoldingPrincipalKRW(h, fx) {
   return isFinite(calcPrin) ? Math.round(calcPrin) : 0;
 }
 
+function clearCashChangeMarks(cashHolding) {
+  if (!cashHolding) return;
+  cashHolding.lastCashDeltaQty = 0;
+  cashHolding.lastCashChangeText = '';
+  cashHolding.lastCashChangeReason = '';
+  cashHolding.lastCashWarningText = '';
+  cashHolding.lastCashUpdatedAt = '';
+  cashHolding.lastCashHighlightSeq = 0;
+}
+
 function ensureBucketsAndIndicators(targetState) {
   var s = targetState || state;
   if (!s || typeof s !== 'object') return;
@@ -371,11 +381,13 @@ function ensureBucketsAndIndicators(targetState) {
     if (symU === 'CASH_USD') h.currency = 'USD';
     if (isCashSymbol(symU)) {
       var cPrice = getCashUnitPrice(symU);
+      var qNow = Number(h.qty) || 0;
       h.price = cPrice;
       h.avgBuyPrice = cPrice;
       h.divYield = 0;
       h.divFreq = 'none';
-      h.principalKRW = Math.round((Number(h.qty) || 0) * cPrice * (h.currency === 'USD' ? fx : 1));
+      h.principalKRW = Math.round(qNow * cPrice * (h.currency === 'USD' ? fx : 1));
+      if (qNow <= 0) clearCashChangeMarks(h);
     }
     if (!h.account) h.account = h.currency === 'USD' ? '일반계좌' : '중개형 ISA';
     if (typeof h.avgBuyPrice !== 'number' || isNaN(h.avgBuyPrice) || h.avgBuyPrice <= 0) h.avgBuyPrice = Number(h.price) || 0;
@@ -698,6 +710,7 @@ function deductCashForBuyHolding(accountName, currencyCode, buyUnitAmount, fxRat
   targetCashHolding.divYield = 0;
   targetCashHolding.divFreq = 'none';
   targetCashHolding.principalKRW = Math.round(nextCashQty * (isUsd ? fx : 1));
+  if (nextCashQty <= 0) clearCashChangeMarks(targetCashHolding);
 
   return {
     cashId: targetCashHolding.id,
@@ -1200,625 +1213,6 @@ function getBucketTotals(useSnapshotBasePrice) {
   return { totals: totals, principalTotals: principalTotals, pnlTotals: pnlTotals, returnPctTotals: returnPctTotals, grandTotal: grandTotal, totalPrincipalKRW: totalPrincipalKRW, totalPnlKRW: totalPnlKRW, totalReturnPct: totalReturnPct, weightDeviationPct: weightDeviationPct, fx: fx };
 }
 
-function computeCapitalGainsTax() {
-  ensureBucketsAndIndicators(state);
-  var curYear = new Date().getFullYear();
-  var fx = Number(state.fxRate) || 1327.73;
-  if (!isFinite(fx) || fx <= 0) fx = 1327.73;
-  var sellLogs = (state.logs || []).filter(function(l) {
-    return l && l.side === 'SELL' && (!l.year || Number(l.year) === curYear);
-  });
-
-  var taxableNetGainKRW = 0;
-  var taxableGrossGainKRW = 0;
-  var taxableLossKRW = 0;
-  var exemptGainKRW = 0;
-
-  sellLogs.forEach(function(l) {
-    var gain = Number(l.realizedGainKRW) || 0;
-    if (!isFinite(gain)) gain = 0;
-    var isTaxable = typeof l.cgtSubject === 'boolean' ? l.cgtSubject : isOverseasCgtSubject(l);
-    if (isTaxable) {
-      taxableNetGainKRW += gain;
-      if (gain >= 0) taxableGrossGainKRW += gain;
-      else taxableLossKRW += Math.abs(gain);
-    } else {
-      exemptGainKRW += gain;
-    }
-  });
-
-  var unrealizedGainKRW = 0;
-  var unrealizedLossKRW = 0;
-  (state.holdings || []).forEach(function(h) {
-    if (!h || !isOverseasCgtSubject(h)) return;
-    var qty = Number(h.qty) || 0;
-    var price = Number(h.price) || 0;
-    if (!isFinite(qty)) qty = 0;
-    if (!isFinite(price)) price = 0;
-    var mult = h.currency === 'USD' ? fx : 1;
-    var curValKRW = qty * price * mult;
-    var prinKRW = Number(getHoldingPrincipalKRW(h, fx)) || 0;
-    var pnl = curValKRW - prinKRW;
-    if (!isFinite(pnl)) pnl = 0;
-    if (pnl > 0) unrealizedGainKRW += pnl;
-    else if (pnl < 0) unrealizedLossKRW += Math.abs(pnl);
-  });
-
-  var safeNetGain = Math.round(Number(taxableNetGainKRW) || 0);
-  if (!isFinite(safeNetGain)) safeNetGain = 0;
-  var remainingDeductionKRW = Math.max(0, CGT_BASIC_DEDUCTION_KRW - Math.max(0, safeNetGain));
-  var taxBaseKRW = Math.max(0, safeNetGain - CGT_BASIC_DEDUCTION_KRW);
-  var safeUnrealizedGain = Math.round(Number(unrealizedGainKRW) || 0);
-  var safeUnrealizedLoss = Math.round(Number(unrealizedLossKRW) || 0);
-  if (!isFinite(safeUnrealizedGain)) safeUnrealizedGain = 0;
-  if (!isFinite(safeUnrealizedLoss)) safeUnrealizedLoss = 0;
-
-  return {
-    year: curYear,
-    taxableGrossGainKRW: Math.round(Number(taxableGrossGainKRW) || 0),
-    taxableLossKRW: Math.round(Number(taxableLossKRW) || 0),
-    taxableNetGainKRW: safeNetGain,
-    remainingDeductionKRW: Math.round(remainingDeductionKRW),
-    taxBaseKRW: Math.round(taxBaseKRW),
-    estimatedTaxKRW: Math.round(taxBaseKRW * CGT_TAX_RATE),
-    exemptGainKRW: Math.round(Number(exemptGainKRW) || 0),
-    unrealizedGainKRW: safeUnrealizedGain,
-    unrealizedLossKRW: safeUnrealizedLoss
-  };
-}
-
-function renderCapitalGainsSection(cgt) {
-  var titleEl = document.getElementById('cgtCardTitle');
-  var box = document.getElementById('cgtSummaryBox');
-  var safeCgt = cgt || {};
-  var year = Number(safeCgt.year) || new Date().getFullYear();
-  var netGain = Number(safeCgt.taxableNetGainKRW) || 0;
-  var grossGain = Number(safeCgt.taxableGrossGainKRW) || 0;
-  var lossVal = Number(safeCgt.taxableLossKRW) || 0;
-  var remDed = Math.max(0, Number(safeCgt.remainingDeductionKRW) || 0);
-  var taxBase = Math.max(0, Number(safeCgt.taxBaseKRW) || 0);
-  var estTax = Math.max(0, Number(safeCgt.estimatedTaxKRW) || 0);
-  var exemptGain = Number(safeCgt.exemptGainKRW) || 0;
-  var unGain = Math.max(0, Number(safeCgt.unrealizedGainKRW) || 0);
-  var unLoss = Math.max(0, Number(safeCgt.unrealizedLossKRW) || 0);
-
-  if (titleEl) titleEl.textContent = year + '년 예상 양도소득세 (해외주식 기준)';
-  if (!box) return;
-
-  var netColor = netGain > 0 ? '#b91c1c' : (netGain < 0 ? '#1d4ed8' : '#0f172a');
-  var taxColor = estTax > 0 ? '#b91c1c' : '#047857';
-
-  var taxFreeCapKRW = Math.min(remDed, unGain);
-  if (!isFinite(taxFreeCapKRW)) taxFreeCapKRW = 0;
-  var lossHarvestCapKRW = Math.min(taxBase, unLoss);
-  if (!isFinite(lossHarvestCapKRW)) lossHarvestCapKRW = 0;
-  var estTaxSavedKRW = Math.round(lossHarvestCapKRW * CGT_TAX_RATE);
-
-  var simGuidance = taxBase > 0
-    ? '<b>연말 절세 시뮬레이션:</b> 과세표준 ' + formatKRW(taxBase) + ' 발생 중 · 보유 평가손실(' + formatKRW(unLoss) + ') 중 ' + formatKRW(lossHarvestCapKRW) + ' 손실 확정 시 약 <b>' + formatKRW(estTaxSavedKRW) + '</b> 절세 가능'
-    : '<b>연말 비과세 한도:</b> 잔여 기본공제 <b>' + formatKRW(remDed) + '</b> 남음 · 보유 평가이익(' + formatKRW(unGain) + ') 중 최대 ' + formatKRW(taxFreeCapKRW) + '까지 세금 0원 익절 가능';
-
-  box.innerHTML =
-    '<div class="div-kpi-row">' +
-      '<div class="div-kpi-box">' +
-        '<div class="k-lbl">과세대상 순양도차익 (이익-손실)</div>' +
-        '<div class="k-val" style="color:' + netColor + ';">' + (netGain > 0 ? '+' : '') + formatKRW(netGain) + '</div>' +
-        '<div class="k-sub">이익 ' + formatKRW(grossGain) + ' · 손실 ' + formatKRW(lossVal) + '</div>' +
-      '</div>' +
-      '<div class="div-kpi-box">' +
-        '<div class="k-lbl">예상 양도소득세 (공제 250만 후 22%)</div>' +
-        '<div class="k-val" style="color:' + taxColor + ';">' + formatKRW(estTax) + '</div>' +
-        '<div class="k-sub">과세표준 ' + formatKRW(taxBase) + ' · 잔여공제 ' + formatKRW(remDed) + '</div>' +
-      '</div>' +
-    '</div>' +
-    '<div class="tax-sim-banner">' + simGuidance + '</div>' +
-    '<div style="font-size:0.71rem; color:#64748b; line-height:1.45;">비과세·과세이연 계좌(중개형 ISA·연금저축) 및 국내주식 매도 실현손익: <b>' + (exemptGain > 0 ? '+' : '') + formatKRW(exemptGain) + '</b></div>';
-}
-
-function updateBuyPreview() {
-  var box = document.getElementById('sellPreviewBox');
-  if (!box) return;
-  if (activeTradeSide !== 'BUY') return;
-
-  var tradeableHoldings = (state.holdings || []).filter(function(x) {
-    return x && !isCashSymbol(String(x.symbol || x.id || '').toUpperCase().trim());
-  });
-
-  var sel = document.getElementById('tradeTicker');
-  var h = sel ? tradeableHoldings.find(function(x) { return x.id === sel.value; }) : null;
-  if (!h && tradeableHoldings.length > 0) {
-    h = tradeableHoldings[0];
-  }
-  if (!h) {
-    box.innerHTML = '<div>등록된 종목을 선택하면 예상 매수 금액이 표시됩니다.</div>';
-    box.style.display = 'block';
-    return;
-  }
-
-  var qtyInp = document.getElementById('tradeQty');
-  var priceInp = document.getElementById('tradePrice');
-  var rawQty = qtyInp ? parseFloat(qtyInp.value) : NaN;
-  var hasQtyInput = isFinite(rawQty) && rawQty > 0;
-  var qty = hasQtyInput ? rawQty : 0;
-
-  var symU = String(h.symbol || h.id || '').toUpperCase().trim();
-  var parsedPrice = priceInp ? parseFloat(priceInp.value) : NaN;
-  var fallbackPrice = Number(h.price) || Number(h.avgBuyPrice) || (state.regularPrices && (Number(state.regularPrices[symU]) || Number(state.regularPrices[h.id]))) || 0;
-  var buyPrice = (isFinite(parsedPrice) && parsedPrice > 0) ? parsedPrice : fallbackPrice;
-  if (!isFinite(buyPrice) || buyPrice < 0) buyPrice = 0;
-
-  var fx = Number(state.fxRate) || 1327.73;
-  if (!isFinite(fx) || fx <= 0) fx = 1327.73;
-
-  var totalUnitAmt = qty * buyPrice;
-  var unitPriceUsd = h.currency === 'USD' ? buyPrice : (buyPrice / fx);
-  var unitPriceKrw = h.currency === 'USD' ? (buyPrice * fx) : buyPrice;
-
-  var usdAmt = hasQtyInput ? (h.currency === 'USD' ? totalUnitAmt : (totalUnitAmt / fx)) : unitPriceUsd;
-  var krwAmt = hasQtyInput ? (h.currency === 'USD' ? (totalUnitAmt * fx) : totalUnitAmt) : unitPriceKrw;
-
-  var usdText = (isFinite(usdAmt) && usdAmt > 0)
-    ? ('$' + usdAmt.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
-    : '$0.00';
-  var krwText = (isFinite(krwAmt) && krwAmt > 0)
-    ? formatKRW(krwAmt)
-    : '0원';
-
-  var amountLine = hasQtyInput
-    ? (h.currency === 'USD'
-        ? ('예상 매수 금액: <b>' + usdText + ' <span style="color:#047857;">(약 ' + krwText + ')</span></b>')
-        : ('예상 매수 금액: <b>' + krwText + ' <span style="color:#047857;">(약 ' + usdText + ')</span></b>'))
-    : (h.currency === 'USD'
-        ? ('1단위 기준: <b>' + usdText + ' <span style="color:#64748b;">(약 ' + krwText + ')</span></b> · 수량 입력 시 합산')
-        : ('1단위 기준: <b>' + krwText + ' <span style="color:#64748b;">(약 ' + usdText + ')</span></b> · 수량 입력 시 합산'));
-
-  var st = getMatchingCashHoldingStatus(h.account || '일반계좌', h.currency || 'KRW', hasQtyInput ? totalUnitAmt : 0);
-  var cashLine = '';
-  if (!st.hasHolding) {
-    cashLine = '<div style="color:#64748b;">현금 차감: <b>미적용</b> (해당 계좌 현금 미등록 · 매수만 반영)</div>';
-  } else if (!hasQtyInput) {
-    cashLine = '<div style="color:#475569;">보유 현금: <b>' + formatCashShortAmt(st.availableQty, st.isUsd) + '</b> · 수량 입력 시 차감 예정 확인</div>';
-  } else if (st.canDeduct) {
-    cashLine = '<div style="color:#047857;">현금 차감 예정: <b>-' + formatCashShortAmt(totalUnitAmt, st.isUsd) + '</b> (잔고 ' + formatCashShortAmt(st.availableQty, st.isUsd) + ' → ' + formatCashShortAmt(st.remainingQty, st.isUsd) + ')</div>';
-  } else {
-    cashLine = '<div style="color:#b45309;">현금 차감 없음: <b>잔고 부족</b> (보유 ' + formatCashShortAmt(st.availableQty, st.isUsd) + ' < 필요 ' + formatCashShortAmt(totalUnitAmt, st.isUsd) + ' · 매수만 반영)</div>';
-  }
-
-  box.innerHTML =
-    '<div>계좌: <b>' + (h.account || '일반계좌') + '</b> · 보유 <b>' + (Number(h.qty) || 0) + '</b></div>' +
-    '<div>' + amountLine + '</div>' +
-    cashLine;
-  box.style.display = 'block';
-}
-
-function setTradeSide(side) {
-  activeTradeSide = side === 'SELL' ? 'SELL' : 'BUY';
-  var btnBuy = document.getElementById('btnModeBuy'), btnSell = document.getElementById('btnModeSell');
-  var qtyLbl = document.getElementById('tradeQtyLabel'), ratioRow = document.getElementById('sellRatioChips'), submitBtn = document.getElementById('btnAddTrade');
-  var amtHelper = document.getElementById('buyAmountHelperBox');
-  var qtyInp = document.getElementById('tradeQty');
-  var amtInp = document.getElementById('tradeAmountInput');
-
-  if (qtyInp) qtyInp.value = '';
-  if (amtInp) amtInp.value = '';
-
-  if (btnBuy) btnBuy.className = 'side-btn' + (activeTradeSide === 'BUY' ? ' active-buy' : '');
-  if (btnSell) btnSell.className = 'side-btn' + (activeTradeSide === 'SELL' ? ' active-sell' : '');
-  if (ratioRow) ratioRow.style.display = activeTradeSide === 'SELL' ? 'flex' : 'none';
-  if (amtHelper) amtHelper.style.display = activeTradeSide === 'BUY' ? 'flex' : 'none';
-  if (activeTradeSide === 'SELL') {
-    if (qtyLbl) qtyLbl.textContent = '매도 수량';
-    if (submitBtn) { submitBtn.textContent = '매도 반영 및 현금 합산'; submitBtn.classList.add('btn-sell-mode'); }
-    updateSellPreview();
-  } else {
-    if (qtyLbl) qtyLbl.textContent = '매수 수량';
-    if (submitBtn) { submitBtn.textContent = '매수 반영 및 비중 재계산'; submitBtn.classList.remove('btn-sell-mode'); }
-    updateBuyPreview();
-  }
-}
-
-function applySellRatio(ratio) {
-  var sel = document.getElementById('tradeTicker');
-  var h = sel ? state.holdings.find(function(x) { return x.id === sel.value; }) : null;
-  if (!h || !h.qty) return;
-  document.getElementById('tradeQty').value = ratio >= 1 ? Number(h.qty) : Number((h.qty * ratio).toFixed(4));
-  updateSellPreview();
-}
-
-function updateQtyFromAmountHelper() {
-  var sel = document.getElementById('tradeTicker');
-  var h = sel ? state.holdings.find(function(x) { return x.id === sel.value; }) : null;
-  var amtInp = document.getElementById('tradeAmountInput');
-  var priceInp = document.getElementById('tradePrice');
-  var qtyInp = document.getElementById('tradeQty');
-  if (!h || !amtInp || !priceInp || !qtyInp) return;
-  var amt = parseFloat(amtInp.value);
-  var symU = String(h.symbol || h.id || '').toUpperCase().trim();
-  var p = isCashSymbol(symU) ? getCashUnitPrice(symU) : (parseFloat(priceInp.value) || Number(h.price) || 0);
-  if (!amt || amt <= 0 || p <= 0) return;
-  qtyInp.value = Number((amt / p).toFixed(6));
-}
-
-function updateSellPreview() {
-  var box = document.getElementById('sellPreviewBox');
-  if (!box) return;
-  if (activeTradeSide !== 'SELL') { box.style.display = 'none'; return; }
-  var sel = document.getElementById('tradeTicker');
-  var h = sel ? state.holdings.find(function(x) { return x.id === sel.value; }) : null;
-  if (!h) { box.style.display = 'none'; return; }
-  var qty = parseFloat(document.getElementById('tradeQty').value) || 0;
-  var symU = String(h.symbol || h.id || '').toUpperCase().trim();
-  var sellPrice = isCashSymbol(symU) ? getCashUnitPrice(symU) : (parseFloat(document.getElementById('tradePrice').value) || 0);
-  var avgCost = Number(h.avgBuyPrice) || Number(h.price) || 0;
-  var fx = Number(state.fxRate) || 1327.73;
-  var gainKRW = h.currency === 'USD' ? (sellPrice - avgCost) * qty * fx : (sellPrice - avgCost) * qty;
-  var proceedsUnit = qty * sellPrice;
-  var proceedsTxt = proceedsUnit > 0
-    ? (h.currency === 'USD'
-        ? '$' + proceedsUnit.toLocaleString('en-US', { maximumFractionDigits: 2 }) + ' (약 ' + formatKRW(proceedsUnit * fx) + ')'
-        : formatKRW(proceedsUnit))
-    : '-';
-  box.style.display = 'block';
-  var unitTxt = h.currency === 'USD' ? '평단 $' + avgCost.toFixed(2) + ' → 매도 $' + sellPrice.toFixed(2) : '평단 ' + Math.round(avgCost).toLocaleString('ko-KR') + '원 → 매도 ' + Math.round(sellPrice).toLocaleString('ko-KR') + '원';
-  box.innerHTML =
-    '<div>계좌: <b>' + (h.account || '일반계좌') + '</b> · 보유 <b>' + h.qty + '</b> · ' + unitTxt + '</div>' +
-    (!isCashSymbol(symU) ? ('<div>매도 현금 합산 예정: <b style="color:#047857;">' + proceedsTxt + '</b></div>') : '') +
-    '<div>예상 실현손익: <b style="color:' + (gainKRW >= 0 ? '#b91c1c' : '#1d4ed8') + ';">' + (gainKRW > 0 ? '+' : '') + formatKRW(gainKRW) + '</b></div>';
-}
-
-function computeDividends(grandTotal, fx) {
-  ensureBucketsAndIndicators(state);
-  var taxEl = document.getElementById('divTaxRate');
-  var generalTaxRate = taxEl ? parseFloat(taxEl.value) : state.divTaxRate;
-  if (isNaN(generalTaxRate) || generalTaxRate < 0) generalTaxRate = 15.4;
-  state.divTaxRate = generalTaxRate;
-
-  var curMonth = new Date().getMonth() + 1;
-  var annualGrossKRW = 0, annualNetKRW = 0, thisMonthGrossKRW = 0, thisMonthNetKRW = 0;
-  var monthlyNetSeries = new Array(12).fill(0), accountTotals = {}, items = [];
-
-  state.holdings.forEach(function(h) {
-    var symU = String(h.symbol || h.id || '').toUpperCase().trim();
-    var acct = h.account || '일반계좌';
-    var p = isCashSymbol(symU) ? getCashUnitPrice(symU) : (Number(h.price) || 0);
-    var valKRW = h.currency === 'USD' ? h.qty * p * fx : h.qty * p;
-    accountTotals[acct] = (accountTotals[acct] || 0) + valKRW;
-    var appliedTaxRate = getAccountTaxRate(acct, generalTaxRate);
-    var taxFactor = Math.max(0, 1 - appliedTaxRate / 100);
-    var yPct = isCashSymbol(symU) ? 0 : Math.max(0, Number(h.divYield) || 0);
-    var freq = isCashSymbol(symU) ? 'none' : (h.divFreq || 'quarterly');
-    var annualGross = valKRW * (yPct / 100), annualNet = annualGross * taxFactor;
-    annualGrossKRW += annualGross; annualNetKRW += annualNet;
-
-    var paysThisMonth = false, payoutCount = 0, freqLabel = '무배당';
-    if (freq === 'monthly' && yPct > 0) { paysThisMonth = true; payoutCount = 12; freqLabel = '월배당'; for (var m = 0; m < 12; m++) monthlyNetSeries[m] += annualNet / 12; }
-    else if (freq === 'quarterly' && yPct > 0) { payoutCount = 4; paysThisMonth = (curMonth % 3 === 0); freqLabel = '분기배당 (3·6·9·12월)'; [2, 5, 8, 11].forEach(function(m) { monthlyNetSeries[m] += annualNet / 4; }); }
-    else if (freq === 'semiannual' && yPct > 0) { payoutCount = 2; paysThisMonth = (curMonth === 6 || curMonth === 12); freqLabel = '반기배당 (6·12월)'; [5, 11].forEach(function(m) { monthlyNetSeries[m] += annualNet / 2; }); }
-    else if (freq === 'annual' && yPct > 0) { payoutCount = 1; paysThisMonth = (curMonth === 12); freqLabel = '연배당 (12월)'; monthlyNetSeries[11] += annualNet; }
-
-    var monthGross = (paysThisMonth && payoutCount > 0) ? (annualGross / payoutCount) : 0;
-    var monthNet = monthGross * taxFactor;
-    thisMonthGrossKRW += monthGross; thisMonthNetKRW += monthNet;
-    items.push({ id: h.id, name: h.name, account: acct, appliedTaxRate: appliedTaxRate, divYield: yPct, freqLabel: freqLabel, paysThisMonth: paysThisMonth, annualNetKRW: annualNet, monthGrossKRW: monthGross, monthNetKRW: monthNet });
-  });
-
-  return { curMonth: curMonth, generalTaxRate: generalTaxRate, annualGrossKRW: annualGrossKRW, annualNetKRW: annualNetKRW, thisMonthGrossKRW: thisMonthGrossKRW, thisMonthNetKRW: thisMonthNetKRW, monthlyNetSeries: monthlyNetSeries, portfolioYieldPct: grandTotal > 0 ? (annualGrossKRW / grandTotal) * 100 : 0, accountTotals: accountTotals, items: items };
-}
-
-function renderDividendSection(divInfo, grandTotal) {
-  var m = divInfo.curMonth;
-  document.getElementById('bannerDivTitle').textContent = m + '월 예상 배당금 (세후 / 세전)';
-  document.getElementById('bannerDivNet').textContent = '세후 ' + formatKRW(divInfo.thisMonthNetKRW) + ' · 세전 ' + formatKRW(divInfo.thisMonthGrossKRW);
-  document.getElementById('bannerDivSub').textContent = '연간 예상 세후 ' + formatKRW(divInfo.annualNetKRW) + ' · 세전 ' + formatKRW(divInfo.annualGrossKRW);
-  document.getElementById('divCardTitle').textContent = m + '월 예상 배당금 상세';
-  document.getElementById('divYieldBadge').textContent = '연배당률 ' + divInfo.portfolioYieldPct.toFixed(2) + '%';
-  renderDividendCalendarChart(divInfo);
-
-  var detailBox = document.getElementById('dividendDetailBox');
-  if (!detailBox) return;
-  if (!divInfo.items.length) { detailBox.innerHTML = '<div class="empty-state">보유 종목을 추가하면 ' + m + '월 예상 배당금(세전·세후)이 계산됩니다.</div>'; return; }
-
-  var acctKeys = Object.keys(divInfo.accountTotals);
-  var acctHtml = acctKeys.length ? '<div class="acct-chips">' + acctKeys.map(function(ak) {
-    var v = divInfo.accountTotals[ak] || 0, pct = grandTotal > 0 ? ((v / grandTotal) * 100).toFixed(1) : '0.0';
-    var taxNote = isTaxFreeAccount(ak) ? '0%' : divInfo.generalTaxRate + '%';
-    return '<span class="acct-chip">' + ak + ' ' + pct + '% (' + formatKRW(v) + ' · 세율 ' + taxNote + ')</span>';
-  }).join('') + '</div>' : '';
-
-  var summaryHtml = '<div class="div-kpi-row"><div class="div-kpi-box"><div class="k-lbl">' + m + '월 예상 (세후 / 세전)</div><div class="k-val" style="color:#047857;">' + formatKRW(divInfo.thisMonthNetKRW) + '</div><div class="k-sub">세전 ' + formatKRW(divInfo.thisMonthGrossKRW) + '</div></div><div class="div-kpi-box"><div class="k-lbl">연간 예상 (세후 / 세전)</div><div class="k-val">' + formatKRW(divInfo.annualNetKRW) + '</div><div class="k-sub">세전 ' + formatKRW(divInfo.annualGrossKRW) + '</div></div></div>' + acctHtml;
-
-  var rowsHtml = divInfo.items.map(function(it) {
-    var statusBadge = it.paysThisMonth ? '<span class="pill-pay">' + m + '월 지급</span>' : '<span class="pill-nopay">미지급</span>';
-    var rightHtml = it.paysThisMonth
-      ? '<div style="text-align:right; flex-shrink:0;"><div style="font-weight:800; color:#047857;">세후 ' + formatKRW(it.monthNetKRW) + '</div><div style="font-size:0.69rem; color:#64748b;">세전 ' + formatKRW(it.monthGrossKRW) + ' (' + it.appliedTaxRate + '%)</div></div>'
-      : '<div style="text-align:right; flex-shrink:0;"><div style="font-weight:700; color:#94a3b8;">0원</div><div style="font-size:0.69rem; color:#94a3b8;">연 세후 ' + formatKRW(it.annualNetKRW) + '</div></div>';
-    return '<div class="div-row"><div><div style="font-weight:700; color:#0f172a;">' + it.name + '<span class="acct-tag">' + it.account + '</span>' + statusBadge + '</div><div style="font-size:0.7rem; color:#64748b; margin-top:2px;">연 ' + it.divYield.toFixed(1) + '% · ' + it.freqLabel + '</div></div>' + rightHtml + '</div>';
-  }).join('');
-  detailBox.innerHTML = summaryHtml + rowsHtml;
-}
-
-function populateTradeSelect() {
-  var sel = document.getElementById('tradeTicker');
-  var dcaSel = document.getElementById('dcaTickerSelect');
-  var tradeableHoldings = (state.holdings || []).filter(function(h) {
-    return h && !isCashSymbol(String(h.symbol || h.id || '').toUpperCase().trim());
-  });
-
-  var optsHtml = !tradeableHoldings.length
-    ? '<option value="">등록된 종목이 없습니다</option>'
-    : tradeableHoldings.map(function(h) {
-        var unitLbl = getHoldingUnitLabel(h);
-        var avgTxt = h.currency === 'USD'
-          ? '평단 $' + (Number(h.avgBuyPrice) || Number(h.price) || 0).toFixed(2)
-          : '평단 ' + Math.round(Number(h.avgBuyPrice) || Number(h.price) || 0).toLocaleString('ko-KR') + '원';
-        return '<option value="' + h.id + '">' + h.name + ' · ' + (h.account || '일반계좌') + ' (' + h.qty + unitLbl + ' · ' + avgTxt + ')</option>';
-      }).join('');
-
-  if (sel) {
-    var cur = sel.value;
-    sel.innerHTML = optsHtml;
-    if (cur && tradeableHoldings.some(function(h) { return h.id === cur; })) sel.value = cur;
-  }
-  if (dcaSel) {
-    var allOptsHtml = !(state.holdings || []).length
-      ? '<option value="">등록된 종목이 없습니다</option>'
-      : (state.holdings || []).map(function(h) {
-          var symU = String(h.symbol || h.id || '').toUpperCase().trim();
-          var unitLbl = getHoldingUnitLabel(h);
-          var avgTxt = isCashSymbol(symU)
-            ? (h.currency === 'USD' ? '단가 $1' : '단가 1원')
-            : (h.currency === 'USD'
-                ? '평단 $' + (Number(h.avgBuyPrice) || Number(h.price) || 0).toFixed(2)
-                : '평단 ' + Math.round(Number(h.avgBuyPrice) || Number(h.price) || 0).toLocaleString('ko-KR') + '원');
-          return '<option value="' + h.id + '">' + h.name + ' · ' + (h.account || '일반계좌') + ' (' + h.qty + unitLbl + ' · ' + avgTxt + ')</option>';
-        }).join('');
-    var curDca = dcaSel.value;
-    dcaSel.innerHTML = allOptsHtml;
-    if (curDca && (state.holdings || []).some(function(h) { return h.id === curDca; })) dcaSel.value = curDca;
-  }
-  prefillTradePrice();
-}
-
-function prefillTradePrice() {
-  var sel = document.getElementById('tradeTicker');
-  var h = sel ? state.holdings.find(function(x) { return x.id === sel.value; }) : null;
-  var helperLbl = document.getElementById('buyAmtHelperLabel');
-  if (!h) {
-    document.getElementById('tradePrice').value = '';
-    if (helperLbl) helperLbl.textContent = '금액 입력 시 수량 자동환산';
-    if (activeTradeSide === 'SELL') updateSellPreview();
-    else updateBuyPreview();
-    return;
-  }
-  var symU = String(h.symbol || h.id || '').toUpperCase().trim();
-  var unitTxt = h.currency === 'USD' ? 'USD' : 'KRW';
-  document.getElementById('tradePriceLabel').textContent = '체결 단가 (' + unitTxt + ')';
-  if (helperLbl) helperLbl.textContent = '금액 입력 시 수량 자동환산 (' + unitTxt + ')';
-  document.getElementById('tradePrice').value = isCashSymbol(symU) ? getCashUnitPrice(symU) : h.price;
-  if (activeTradeSide === 'SELL') updateSellPreview();
-  else updateBuyPreview();
-}
-
-async function verifyTickerAvailability(rawCode, matchedKnown) {
-  var code = String(rawCode || '').trim().toUpperCase();
-  if (!code) return { ok: false, price: null, reason: '종목이름 또는 티커를 입력해 주세요' };
-  if (isCashSymbol(code)) return { ok: true, price: getCashUnitPrice(code), reason: '' };
-  if (isPhysicalGoldSymbol(code)) return { ok: true, price: getLiveGoldKrw1g() || 155000, reason: '' };
-
-  try {
-    var res = await fetch('/api/market?tickers=' + encodeURIComponent(code) + '&t=' + Date.now(), { cache: 'no-store' });
-    if (res.ok) {
-      var data = await res.json();
-      var baseSym = code.replace(/\.(KS|KQ)$/i, '');
-      var liveP = data && data.prices && (data.prices[code] || data.prices[baseSym]);
-      if (typeof liveP === 'number' && !isNaN(liveP) && liveP > 0) return { ok: true, price: liveP, reason: '' };
-    }
-  } catch (e) {}
-
-  try {
-    var fb = await fetchFallbackYahooBars(code);
-    var lastBar = fb && fb.bars && fb.bars.length ? fb.bars[fb.bars.length - 1] : null;
-    var metaReg = fb && fb.meta && typeof fb.meta.regularMarketPrice === 'number' && fb.meta.regularMarketPrice > 0 ? fb.meta.regularMarketPrice : null;
-    var resolvedPrice = metaReg || (lastBar && typeof lastBar.c === 'number' && lastBar.c > 0 ? lastBar.c : null);
-    if (resolvedPrice) return { ok: true, price: resolvedPrice, reason: '' };
-  } catch (e) {}
-
-  if (!matchedKnown && !/^[A-Z0-9.\-^=]{1,12}$/.test(code)) {
-    return { ok: false, price: null, reason: '등록 오류: "' + code + '" 종목명을 자동 인식하지 못했습니다' };
-  }
-  return { ok: false, price: null, reason: '등록 오류: "' + code + '" 종목 시세를 인식할 수 없어 추가되지 않았습니다' };
-}
-
-async function addCustomStock() {
-  var addBtn = document.getElementById('btnAddCustomStock');
-  if (addBtn && addBtn.disabled) return;
-  var rawCodeInput = (document.getElementById('newTickerCode').value || '').trim();
-  if (!rawCodeInput) { showToast('등록 오류: 종목이름 또는 티커를 입력해 주세요'); return; }
-
-  var rawName = (document.getElementById('newTickerName').value || '').trim();
-  var bucket = document.getElementById('newTickerBucket').value;
-  var accountType = document.getElementById('newTickerAccount').value || '일반계좌';
-  var customAccount = (document.getElementById('newTickerCustomAccount').value || '').trim();
-  var finalAccount = customAccount || accountType;
-
-  var qty = parseFloat(document.getElementById('newTickerQty').value);
-  if (isNaN(qty) || qty < 0) qty = 0;
-  var rawAvgCost = parseFloat(document.getElementById('newTickerAvgCost').value);
-  var rawYield = parseFloat(document.getElementById('newTickerDivYield').value);
-  var rawFreq = document.getElementById('newTickerDivFreq').value;
-
-  var resolved = resolveTickerInput(rawCodeInput);
-  if (!resolved.matchedKnown && rawCodeInput) {
-    if (addBtn) { addBtn.disabled = true; addBtn.textContent = '종목 검색 중...'; }
-    var searched = await lookupTickerFromSearch(rawCodeInput);
-    if (searched) resolved = searched;
-  }
-  var rawCode = resolved.symbol;
-  if (addBtn) { addBtn.disabled = true; addBtn.textContent = '종목 인식 확인 중...'; }
-
-  try {
-    var check = await verifyTickerAvailability(rawCode, resolved.matchedKnown);
-    if (!check || !check.ok || !check.price || check.price <= 0) {
-      showToast((check && check.reason) || ('등록 오류: "' + rawCodeInput + '" 종목을 인식할 수 없습니다'));
-      return;
-    }
-    var isCashItem = isCashSymbol(rawCode);
-    var isGold1g = isPhysicalGoldSymbol(rawCode);
-    var isUsdCash = rawCode === 'CASH_USD';
-    var isKorean = isGold1g || (!isUsdCash && (isCashItem || /^\d{6}$/.test(rawCode) || /\.(KS|KQ)$/i.test(rawCode)));
-    var resolvedName = rawName || resolved.name || rawCode;
-    var fx = Number(state.fxRate) || 1327.73;
-    var verifiedPrice = isCashItem ? getCashUnitPrice(rawCode) : Number(check.price);
-    var initialAvgCost = isCashItem ? verifiedPrice : ((!isNaN(rawAvgCost) && rawAvgCost > 0) ? rawAvgCost : verifiedPrice);
-    var addPrincipalKRW = Math.round(qty * initialAvgCost * (isKorean ? 1 : fx));
-
-    var guessed = guessDividendInfo(rawCode, resolvedName, bucket);
-    var finalYield = isCashItem ? 0 : ((!isNaN(rawYield) && rawYield >= 0) ? Math.min(100, rawYield) : guessed.divYield);
-    var finalFreq = isCashItem ? 'none' : ((rawFreq && rawFreq !== 'auto') ? rawFreq : guessed.divFreq);
-    if (finalFreq === 'none') finalYield = 0;
-
-    if (!state.regularPrices) state.regularPrices = {};
-    if (!isGold1g && !isCashItem) state.regularPrices[rawCode] = verifiedPrice;
-
-    var existing = state.holdings.find(function(h) {
-      return (h.symbol || h.id) === rawCode && (h.account || '일반계좌') === finalAccount;
-    });
-
-    if (existing) {
-      var oldCostTotal = existing.qty * (existing.avgBuyPrice || existing.price);
-      var newQty = Number((existing.qty + qty).toFixed(6));
-      existing.qty = newQty;
-      if (!isCashItem && newQty > 0) existing.avgBuyPrice = Number(((oldCostTotal + qty * initialAvgCost) / newQty).toFixed(4));
-      if (isCashItem) existing.avgBuyPrice = verifiedPrice;
-      existing.principalKRW = getHoldingPrincipalKRW(existing, fx) + addPrincipalKRW;
-      if (rawName) existing.name = rawName;
-      existing.bucket = bucket; existing.price = verifiedPrice;
-      existing.divYield = finalYield; existing.divFreq = finalFreq;
-      delete existing.splitSnapshot;
-    } else {
-      state.holdings.push({
-        id: (isCashItem ? 'CASH_' : 'CUSTOM_') + rawCode + '_' + Date.now() + '_' + Math.floor(Math.random() * 100),
-        symbol: rawCode, name: resolvedName, bucket: bucket, account: finalAccount,
-        currency: isKorean ? 'KRW' : 'USD', qty: qty, price: verifiedPrice, avgBuyPrice: initialAvgCost,
-        principalKRW: addPrincipalKRW, divYield: finalYield, divFreq: finalFreq, builtIn: false
-      });
-    }
-
-    if (isIsaAccountName(finalAccount) && addPrincipalKRW > 0) {
-      adjustAnnualIsaDeposit(addPrincipalKRW);
-    }
-
-    ['newTickerCode', 'newTickerName', 'newTickerCustomAccount', 'newTickerQty', 'newTickerAvgCost', 'newTickerDivYield'].forEach(function(id) { document.getElementById(id).value = ''; });
-    document.getElementById('newTickerDivFreq').value = 'auto';
-    saveState(); populateTradeSelect(); renderAll();
-    if (!isCashItem) syncMarketData(false);
-    showToast(resolvedName + ' (' + finalAccount + ') 등록 완료');
-  } finally {
-    if (addBtn) { addBtn.disabled = false; addBtn.textContent = '종목 등록'; }
-  }
-}
-
-function removeHolding(id) {
-  var h = state.holdings.find(function(x) { return x.id === id; });
-  if (!h || !confirm(h.name + ' (' + (h.account || '일반계좌') + ') 종목을 삭제할까요?')) return;
-  state.holdings = state.holdings.filter(function(x) { return x.id !== id; });
-  state.dcaRules = state.dcaRules.filter(function(r) { return r.tickerId !== id; });
-  saveState(); populateTradeSelect(); renderAll(); showToast(h.name + ' 삭제 완료');
-}
-
-function submitTrade() {
-  var id = document.getElementById('tradeTicker').value;
-  var qty = parseFloat(document.getElementById('tradeQty').value);
-  var rawPrice = parseFloat(document.getElementById('tradePrice').value);
-  if (!id) { showToast('먼저 종목을 추가해 주세요'); return; }
-  var h = state.holdings.find(function(x) { return x.id === id; });
-  if (!h) return;
-  var symU = String(h.symbol || h.id || '').toUpperCase().trim();
-  var isCashItem = isCashSymbol(symU);
-  var price = isCashItem ? getCashUnitPrice(symU) : rawPrice;
-  if (!qty || qty <= 0 || (!isCashItem && (!price || price <= 0))) { showToast('수량과 체결 단가를 입력해 주세요'); return; }
-
-  var now = new Date(), dateStr = (now.getMonth() + 1) + '/' + now.getDate() + ' ' + String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
-  var fx = Number(state.fxRate) || 1327.73, mult = h.currency === 'USD' ? fx : 1;
-
-  if (activeTradeSide === 'SELL') {
-    if (qty > h.qty + 0.00001) { showToast('보유 수량(' + h.qty + ')보다 많이 매도할 수 없습니다'); return; }
-    var avgCost = Number(h.avgBuyPrice) || Number(h.price) || price;
-    var prevPrincipal = getHoldingPrincipalKRW(h, fx);
-    var sellRatio = h.qty > 0 ? Math.min(1, qty / h.qty) : 1;
-    var reducedPrincipalKRW = Math.round(prevPrincipal * sellRatio);
-    var realizedGainKRW = isCashItem ? 0 : Math.round((price - avgCost) * qty * mult);
-    var proceedsUnit = qty * price;
-    var cashCredit = !isCashItem
-      ? creditProceedsToCashHolding(h.account || '일반계좌', h.currency || 'KRW', proceedsUnit, h.bucket, fx)
-      : null;
-
-    h.qty = Math.max(0, Number((h.qty - qty).toFixed(6)));
-    h.principalKRW = Math.max(0, prevPrincipal - reducedPrincipalKRW);
-    if (!isCashItem) h.price = price;
-
-    state.logs.unshift({
-      logId: Date.now(), side: 'SELL', year: now.getFullYear(), date: dateStr, tickerId: h.id, name: h.name,
-      account: h.account || '일반계좌', currency: h.currency, qty: qty, price: price,
-      avgBuyPrice: avgCost, realizedGainKRW: realizedGainKRW, deltaPrincipalKRW: -reducedPrincipalKRW,
-      cgtSubject: isOverseasCgtSubject(h),
-      cashCreditedId: cashCredit ? cashCredit.cashId : null,
-      cashCreditedQty: cashCredit ? cashCredit.addedQty : 0
-    });
-    document.getElementById('tradeQty').value = '';
-    saveState(); populateTradeSelect(); renderAll();
-    if (cashCredit && cashCredit.addedQty > 0) {
-      var cashToastAmt = formatCashShortAmt(cashCredit.addedQty, h.currency === 'USD');
-      showToast(h.name + ' 매도 완료 · ' + cashToastAmt + ' 현금 합산');
-    } else {
-      showToast(h.name + ' (' + (h.account || '일반계좌') + ') -' + qty + ' 매도 완료');
-    }
-  } else {
-    var prevAvg = Number(h.avgBuyPrice) || Number(h.price) || price, prevQty = Number(h.qty) || 0;
-    var prevPrincipalBuy = getHoldingPrincipalKRW(h, fx);
-    var addedPrincipalKRW = Math.round(qty * price * mult);
-    var nextQty = Number((prevQty + qty).toFixed(6));
-    var buyUnitAmt = qty * price;
-    var cashDeduct = !isCashItem
-      ? deductCashForBuyHolding(h.account || '일반계좌', h.currency || 'KRW', buyUnitAmt, fx)
-      : null;
-
-    h.qty = nextQty;
-    h.avgBuyPrice = isCashItem ? price : Number((nextQty > 0 ? ((prevQty * prevAvg + qty * price) / nextQty) : price).toFixed(4));
-    h.principalKRW = prevPrincipalBuy + addedPrincipalKRW;
-    if (!isCashItem) h.price = price;
-
-    var isIsaTrade = isIsaAccountName(h.account);
-    var prevIsaBal = Math.max(0, Math.round(Number(state.isaInitialBalanceKRW) || 0));
-    if (isIsaTrade) {
-      adjustAnnualIsaDeposit(addedPrincipalKRW);
-    }
-    var nextIsaBal = Math.max(0, Math.round(Number(state.isaInitialBalanceKRW) || 0));
-    var isaBalDelta = isIsaTrade ? Math.max(0, nextIsaBal - prevIsaBal) : 0;
-
-    state.logs.unshift({
-      logId: Date.now(), side: 'BUY', year: now.getFullYear(), date: dateStr, tickerId: h.id, name: h.name,
-      account: h.account || '일반계좌', currency: h.currency, qty: qty, price: price,
-      prevAvgBuyPrice: prevAvg, deltaPrincipalKRW: addedPrincipalKRW,
-      isaAnnualAddedKRW: isIsaTrade ? addedPrincipalKRW : 0,
-      isaInitialBalanceAddedKRW: isaBalDelta,
-      cashDeductedId: cashDeduct ? cashDeduct.cashId : null,
-      cashDeductedQty: cashDeduct ? cashDeduct.deductedQty : 0
-    });
-    document.getElementById('tradeQty').value = '';
-    var amtInp = document.getElementById('tradeAmountInput');
-    if (amtInp) amtInp.value = '';
-    saveState(); populateTradeSelect(); renderAll();
-    if (cashDeduct && cashDeduct.deductedQty > 0) {
-      var deductToastAmt = formatCashShortAmt(cashDeduct.deductedQty, h.currency === 'USD');
-      var remToastAmt = formatCashShortAmt(cashDeduct.remainingQty, h.currency === 'USD');
-      showToast(h.name + ' (' + (h.account || '일반계좌') + ') +' + qty + ' 매수 완료 · 현금 -' + deductToastAmt + ' (잔고 ' + remToastAmt + ')');
-    } else {
-      showToast(h.name + ' (' + (h.account || '일반계좌') + ') +' + qty + ' 매수 완료 (현금 차감 없음)');
-    }
-  }
-}
-
 function deleteLog(logId) {
   var idx = state.logs.findIndex(function(l) { return l.logId === logId; });
   if (idx === -1) return;
@@ -1834,9 +1228,11 @@ function deleteLog(logId) {
       if (log.cashCreditedId && Number(log.cashCreditedQty) > 0) {
         var cashH = state.holdings.find(function(c) { return c && c.id === log.cashCreditedId; });
         if (cashH) {
-          var nextCashQ = Math.max(0, Number(((Number(cashH.qty) || 0) - Number(log.cashCreditedQty)).toFixed(4)));
+          var isUsdC = cashH.currency === 'USD';
+          var nextCashQ = Math.max(0, Number(((Number(cashH.qty) || 0) - Number(log.cashCreditedQty)).toFixed(isUsdC ? 4 : 0)));
           cashH.qty = nextCashQ;
-          cashH.principalKRW = Math.round(nextCashQ * (cashH.currency === 'USD' ? fx : 1));
+          cashH.principalKRW = Math.round(nextCashQ * (isUsdC ? fx : 1));
+          if (nextCashQ <= 0) clearCashChangeMarks(cashH);
         }
       }
     } else {
@@ -1846,9 +1242,11 @@ function deleteLog(logId) {
       if (log.cashDeductedId && Number(log.cashDeductedQty) > 0) {
         var cashBuyH = state.holdings.find(function(c) { return c && c.id === log.cashDeductedId; });
         if (cashBuyH) {
-          var restoredCashQ = Number(((Number(cashBuyH.qty) || 0) + Number(log.cashDeductedQty)).toFixed(4));
+          var isUsdB = cashBuyH.currency === 'USD';
+          var restoredCashQ = Number(((Number(cashBuyH.qty) || 0) + Number(log.cashDeductedQty)).toFixed(isUsdB ? 4 : 0));
           cashBuyH.qty = restoredCashQ;
-          cashBuyH.principalKRW = Math.round(restoredCashQ * (cashBuyH.currency === 'USD' ? fx : 1));
+          cashBuyH.principalKRW = Math.round(restoredCashQ * (isUsdB ? fx : 1));
+          if (restoredCashQ <= 0) clearCashChangeMarks(cashBuyH);
         }
       }
     }
@@ -1934,6 +1332,7 @@ function updateHoldingDirect(id, field, val) {
         h.price = cPrice;
         h.avgBuyPrice = cPrice;
         h.principalKRW = Math.round(num * cPrice * mult);
+        if (num <= 0) clearCashChangeMarks(h);
       } else {
         var avgCost = Number(h.avgBuyPrice) > 0 ? Number(h.avgBuyPrice) : Number(h.price);
         h.principalKRW = Math.round(num * avgCost * mult);
