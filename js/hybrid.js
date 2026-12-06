@@ -1,4 +1,4 @@
-var OVERWEIGHT_TRIM_PCT = 30.0;
+Var OVERWEIGHT_TRIM_PCT = 30.0;
 var ISA_ANNUAL_LIMIT_KRW = 20000000;
 var ISA_TOTAL_LIMIT_KRW = 100000000;
 var latestFxRates = null;
@@ -296,79 +296,11 @@ function getCashHoldingsSummaryKRW(fx) {
   };
 }
 
-function computeRecommendedCashAllocationInHybrid(bucketStats, grandTotal, fx, cashInfo) {
-  var safeGrand = Math.max(0, Number(grandTotal) || 0);
-  var fng = Math.min(100, Math.max(0, Math.round(Number(state.fearGreed) || 50)));
-  var dd = Number(state.nasdaqDrawdownPct) || 0;
-  var cashKRW = (cashInfo && Number(cashInfo.totalCashKRW)) || 0;
-
-  var basePct = 10.0;
-  var moodDelta = 0;
-  if (fng <= 25) moodDelta = -5.0;
-  else if (fng <= 45) moodDelta = -3.0;
-  else if (fng >= 75) moodDelta = 7.0;
-  else if (fng >= 65) moodDelta = 4.0;
-
-  var ddDelta = 0;
-  if (dd <= -20) ddDelta = -5.0;
-  else if (dd <= -15) ddDelta = -4.0;
-  else if (dd <= -10) ddDelta = -2.0;
-  else if (dd >= 5 && fng >= 60) ddDelta = 2.0;
-
-  var budgetInp = document.getElementById('todayBudget');
-  var budgetMan = budgetInp ? parseFloat(budgetInp.value) : Number(state.todayBudgetMan || 0);
-  var budgetKRW = (!isNaN(budgetMan) && budgetMan > 0) ? budgetMan * 10000 : 0;
-  var effectiveTotal = safeGrand + budgetKRW;
-  var totalRetPct = Number((bucketStats && bucketStats.totalReturnPct) || 0);
-  var isEarlyOrLoss = (effectiveTotal > 0 && effectiveTotal < 10000000) || totalRetPct < 0;
-
-  var hasOverweightGain = false;
-  var bucketCount = Math.max(1, (state.buckets || []).length);
-  (state.buckets || []).forEach(function(b) {
-    if (!b || !b.key) return;
-    var bVal = (bucketStats && bucketStats.totals && bucketStats.totals[b.key]) || 0;
-    var bRet = (bucketStats && bucketStats.returnPctTotals && bucketStats.returnPctTotals[b.key]) || 0;
-    var bPct = safeGrand > 0 ? (bVal / safeGrand) * 100 : 0;
-    var tPct = typeof b.targetPct === 'number' ? b.targetPct : getEqualTargetPct(bucketCount);
-    if (safeGrand > 0 && (bPct > OVERWEIGHT_TRIM_PCT || bPct > tPct * 1.3) && bRet > 0) {
-      hasOverweightGain = true;
-    }
-  });
-
-  var portDelta = 0;
-  if (hasOverweightGain && !isEarlyOrLoss) portDelta += 3.0;
-  if (isEarlyOrLoss) portDelta -= 2.0;
-
-  var recPct = Number(Math.min(25.0, Math.max(5.0, basePct + moodDelta + ddDelta + portDelta)).toFixed(1));
-  var actualPct = safeGrand > 0 ? Number(((cashKRW / safeGrand) * 100).toFixed(1)) : 0;
-  var gapPct = Number((actualPct - recPct).toFixed(1));
-  var recAmountKRW = Math.round(safeGrand * (recPct / 100));
-
-  var guide = '';
-  if (gapPct >= 3.0) {
-    guide = '실제 현금(' + actualPct.toFixed(1) + '%)이 추천(' + recPct.toFixed(1) + '%)보다 +' + gapPct.toFixed(1) + '%p 여유 → 저점·낙폭 시 실탄 분할 투입 유리';
-  } else if (gapPct <= -3.0) {
-    guide = '실제 현금(' + actualPct.toFixed(1) + '%)이 추천(' + recPct.toFixed(1) + '%)보다 ' + gapPct.toFixed(1) + '%p 부족 → 수익·초과분 익절 또는 적립 완충 검토';
-  } else {
-    guide = '실제 현금(' + actualPct.toFixed(1) + '%)이 추천(' + recPct.toFixed(1) + '%) 수준에 부합';
-  }
-
-  return {
-    recPct: recPct,
-    actualPct: actualPct,
-    gapPct: gapPct,
-    recAmountKRW: recAmountKRW,
-    isEarlyOrLoss: isEarlyOrLoss,
-    guide: guide
-  };
-}
-
-function evaluateCashStance(fngScore, drawdownPct, cashInfo, grandTotal, prioritiesList, recCashInfo) {
+function evaluateCashStance(fngScore, drawdownPct, cashInfo, grandTotal, prioritiesList) {
   var fng = Math.min(100, Math.max(0, Math.round(Number(fngScore) || 50)));
   var dd = Number(drawdownPct) || 0;
   var cashKRW = (cashInfo && Number(cashInfo.totalCashKRW)) || 0;
   var cashPct = grandTotal > 0 ? ((cashKRW / grandTotal) * 100) : 0;
-  var recPct = recCashInfo && typeof recCashInfo.recPct === 'number' ? recCashInfo.recPct : 10.0;
   var list = Array.isArray(prioritiesList) ? prioritiesList : [];
   var topBuyBucket = list.find(function(p) { return p && p.eligible && !p.isPureCashBucket; });
   var topBuyName = topBuyBucket ? topBuyBucket.key : '1순위 저점 버킷';
@@ -386,8 +318,8 @@ function evaluateCashStance(fngScore, drawdownPct, cashInfo, grandTotal, priorit
   if (dd <= -15 || fng <= 30) {
     var deploy50 = Math.round((cashKRW * 0.5) / 10000) * 10000;
     var actionTxt = cashKRW > 0
-      ? ('보유 현금 ' + formatKRW(cashKRW) + '(' + cashPct.toFixed(1) + '% / 추천 ' + recPct.toFixed(1) + '%) 중 약 <b>' + formatKRW(deploy50) + '</b>(50%)를 ' + topBuyName + ' 중심으로 분할 투입 준비하세요.')
-      : ('별도 대기 현금 잔고가 없습니다(추천 ' + recPct.toFixed(1) + '%) — 신규 적립금을 ' + topBuyName + '에 집중 투입 준비하세요.');
+      ? ('보유 현금 ' + formatKRW(cashKRW) + '(' + cashPct.toFixed(1) + '%) 중 약 <b>' + formatKRW(deploy50) + '</b>(50%)를 ' + topBuyName + ' 중심으로 분할 투입 준비하세요.')
+      : ('별도 대기 현금 잔고가 없습니다 — 신규 적립금을 ' + topBuyName + '에 집중 투입 준비하세요.');
     return {
       mode: 'DEPLOY_CASH',
       title: '현금 적극 투입 준비',
@@ -398,8 +330,8 @@ function evaluateCashStance(fngScore, drawdownPct, cashInfo, grandTotal, priorit
   if (dd <= -10 || fng <= 40) {
     var deploy30 = Math.round((cashKRW * 0.3) / 10000) * 10000;
     var partialTxt = cashKRW > 0
-      ? ('보유 현금 ' + formatKRW(cashKRW) + '(' + cashPct.toFixed(1) + '% / 추천 ' + recPct.toFixed(1) + '%) 중 1차 약 <b>' + formatKRW(deploy30) + '</b>(30%) 투입을 준비하고 나머지는 추가 하락 대비 실탄으로 남기세요.')
-      : ('대기 현금 잔고가 0원입니다(추천 ' + recPct.toFixed(1) + '%) — 오늘 투자금 전액을 ' + topBuyName + '에 분할 투입 준비하세요.');
+      ? ('보유 현금 ' + formatKRW(cashKRW) + '(' + cashPct.toFixed(1) + '%) 중 1차 약 <b>' + formatKRW(deploy30) + '</b>(30%) 투입을 준비하고 나머지는 추가 하락 대비 실탄으로 남기세요.')
+      : ('대기 현금 잔고가 0원입니다 — 오늘 투자금 전액을 ' + topBuyName + '에 분할 투입 준비하세요.');
     return {
       mode: 'PARTIAL_DEPLOY',
       title: '현금 1차 투입 준비',
@@ -407,10 +339,10 @@ function evaluateCashStance(fngScore, drawdownPct, cashInfo, grandTotal, priorit
     };
   }
 
-  if (fng >= 65 || trimCandidates.length > 0 || (recCashInfo && recCashInfo.gapPct <= -3.0 && !recCashInfo.isEarlyOrLoss)) {
+  if (fng >= 65 || trimCandidates.length > 0) {
     var holdTxt = cashKRW > 0
-      ? ('현재 보유 현금 ' + formatKRW(cashKRW) + '(' + cashPct.toFixed(1) + '% / 추천 ' + recPct.toFixed(1) + '%)는 유지하고, ')
-      : ('현재 대기 현금(' + cashPct.toFixed(1) + '% / 추천 ' + recPct.toFixed(1) + '%)이 부족하므로, ');
+      ? ('현재 보유 현금 ' + formatKRW(cashKRW) + '(' + cashPct.toFixed(1) + '%)는 유지하고, ')
+      : ('현재 대기 현금이 부족하므로, ');
     return {
       mode: 'ACCUMULATE_CASH',
       title: '현금 확보 권장',
@@ -419,8 +351,8 @@ function evaluateCashStance(fngScore, drawdownPct, cashInfo, grandTotal, priorit
   }
 
   var neutralTxt = cashKRW > 0
-    ? ('보유 현금 ' + formatKRW(cashKRW) + '(' + cashPct.toFixed(1) + '% / 추천 ' + recPct.toFixed(1) + '%)를 대기 실탄으로 유지하며 ' + topBuyName + ' 적립을 이어가세요.')
-    : ('현재 등록된 대기 현금은 없으며(추천 ' + recPct.toFixed(1) + '%), ' + secureSourceText);
+    ? ('보유 현금 ' + formatKRW(cashKRW) + '(' + cashPct.toFixed(1) + '%)를 대기 실탄으로 유지하며 ' + topBuyName + ' 적립을 이어가세요.')
+    : ('현재 등록된 대기 현금은 없으며, ' + secureSourceText);
   return {
     mode: 'NEUTRAL_CASH',
     title: '현금 보유·관리 안내',
@@ -847,8 +779,6 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
   var isaStatus = getIsaLimitStatus(fx, budgetKRW);
   var concentrationInfo = analyzeUnderlyingConcentration(fx);
   var switchInfo = evaluateGoldNasdaqSwitching(bucketStats, grandTotal, fx);
-  var cashSummary = getCashHoldingsSummaryKRW(fx);
-  var recCashInfo = computeRecommendedCashAllocationInHybrid(bucketStats, grandTotal, fx, cashSummary);
 
   var hybridBuckets = buildHybridBucketsInput(fx);
   var hybridResult = computePortfolioPriority(hybridBuckets, grandTotal, isaStatus, concentrationInfo, switchInfo);
@@ -895,17 +825,12 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
       unifiedScore = Number((unifiedScore + 3).toFixed(2));
     }
 
-    if (isPureCashBucket && recCashInfo) {
-      unifiedScore = Number(((-recCashInfo.gapPct) * 2).toFixed(2));
-    }
-
     var nonCashVal = Math.max(0, val - bucketCashInfo.cashKRW);
     var nonCashPct = grandTotal > 0 ? (nonCashVal / grandTotal) * 100 : 0;
     var rel130Cut = Math.max(OVERWEIGHT_TRIM_PCT, targetPct * 1.3);
     var isOver30 = !isPureCashBucket && grandTotal > 0 && (nonCashPct > OVERWEIGHT_TRIM_PCT || nonCashPct > rel130Cut);
     var isOverReturn = !isPureCashBucket && principal > 0 && retPct >= sellRetLimit;
-    var cashDeficitBoost = !isPureCashBucket && !hasCashInBucket && recCashInfo && recCashInfo.gapPct <= -3.0 && !isEarlyOrLoss && retPct > 0;
-    var rawSellFlag = !isPureCashBucket && grandTotal > 0 && (isOver30 || (isOverReturn && (isGreedMarket || rsi >= 65 || nonCashPct > targetPct + 5 || cashDeficitBoost)));
+    var rawSellFlag = !isPureCashBucket && grandTotal > 0 && (isOver30 || (isOverReturn && (isGreedMarket || rsi >= 65 || nonCashPct > targetPct + 5)));
     var suppressSellForDilution = !isPureCashBucket && !hasCashInBucket && rawSellFlag && (isEarlyStage || retPct < 0 || isFearMarket);
     var sellRecommend = !isPureCashBucket && rawSellFlag && !suppressSellForDilution && !hasCashInBucket;
 
@@ -913,7 +838,6 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
     if (sellRecommend) {
       if (isOver30) sellReasons.push('비중 30%/130% 초과 (' + nonCashPct.toFixed(1) + '%)');
       if (isOverReturn) sellReasons.push('원금 수익률 +' + retPct.toFixed(1) + '%');
-      if (cashDeficitBoost && !isOver30 && !isOverReturn) sellReasons.push('추천 현금(' + recCashInfo.recPct.toFixed(1) + '%) 대비 현금 보완');
     }
 
     var trimAmountKRW = 0;
@@ -921,7 +845,6 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
       var trimCapPct = Math.min(OVERWEIGHT_TRIM_PCT, rel130Cut);
       if (isOver30) trimAmountKRW = Math.max(0, Math.round((nonCashVal - grandTotal * (trimCapPct / 100)) / 1000) * 1000);
       else if (isOverReturn && nonCashVal > 0) trimAmountKRW = Math.max(0, Math.round((nonCashVal * 0.2) / 1000) * 1000);
-      else if (cashDeficitBoost && nonCashVal > 0) trimAmountKRW = Math.max(0, Math.round((nonCashVal * 0.1) / 1000) * 1000);
     }
 
     var sellCandidates = bucketHoldings.filter(function(h) {
@@ -960,10 +883,6 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
       isPureCashBucket: isPureCashBucket,
       hasCashInBucket: hasCashInBucket,
       bucketCashKRW: bucketCashInfo.cashKRW,
-      recCashPct: recCashInfo ? recCashInfo.recPct : 10.0,
-      recCashActualPct: recCashInfo ? recCashInfo.actualPct : 0,
-      recCashGapPct: recCashInfo ? recCashInfo.gapPct : 0,
-      recCashGuide: recCashInfo ? recCashInfo.guide : '',
       bioAdverse: bioAdverse,
       bioPositive: bioPositive,
       bioNote: bioImpact.note || '',
@@ -1025,12 +944,11 @@ function renderRebalanceAlert(priorities, grandTotal) {
   var drawdownPct = Number(state.nasdaqDrawdownPct) || 0;
   var fx = (typeof state !== 'undefined' && state && Number(state.fxRate)) || 1327.73;
   var cashInfo = getCashHoldingsSummaryKRW(fx);
-  var recCashInfo = computeRecommendedCashAllocationInHybrid({ totals: {}, principalTotals: {}, returnPctTotals: {}, totalReturnPct: 0 }, grandTotal, fx, cashInfo);
-  var cashStance = evaluateCashStance(fng, drawdownPct, cashInfo, grandTotal, list, recCashInfo);
+  var cashStance = evaluateCashStance(fng, drawdownPct, cashInfo, grandTotal, list);
   box.className = 'alert-banner';
 
   if (grandTotal <= 0) {
-    box.innerHTML = '<div class="alert-line">현재 심리: <b>' + getFearGreedLabel(fng) + '</b> · 추천 현금 비중: <b>' + recCashInfo.recPct.toFixed(1) + '%</b> · 종목 등록 후 매수 우선순위와 매도 추천이 표시됩니다.</div>';
+    box.innerHTML = '<div class="alert-line">현재 심리: <b>' + getFearGreedLabel(fng) + '</b> · 종목 등록 후 매수 우선순위와 매도 추천이 표시됩니다.</div>';
     return;
   }
 
@@ -1039,7 +957,7 @@ function renderRebalanceAlert(priorities, grandTotal) {
   var cashTitleColor = cashStance.mode === 'DEPLOY_CASH' ? '#047857' : (cashStance.mode === 'PARTIAL_DEPLOY' ? '#0369a1' : '#b45309');
   lines.push(
     '<div class="alert-line" style="padding:7px 10px; margin-bottom:7px; border-radius:8px; background:rgba(255,255,255,0.84); border-left:3px solid ' + cashBorderColor + '; word-break:keep-all;">' +
-      '<b style="color:' + cashTitleColor + ';">' + cashStance.title + ' (추천 ' + recCashInfo.recPct.toFixed(1) + '%):</b> ' + cashStance.text +
+      '<b style="color:' + cashTitleColor + ';">' + cashStance.title + ':</b> ' + cashStance.text +
     '</div>'
   );
 
