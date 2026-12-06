@@ -496,9 +496,9 @@ function renderAll() {
     if (firstWarnAlert) {
       bioCautionHtml = '<div class="bio-caution-line">' + p.key + ' 내 바이오 [' + firstWarnAlert.assetName + '] 주의: ' + firstWarnAlert.note + '</div>';
     } else if (firstPosAlert) {
-      bioCautionHtml = '<div class="bio-positive-line">' + p.key + ' 내 바이오 [' + firstPosAlert.assetName + '] 호재: ' + firstPosAlert.note + '</div>';
+      bioCautionHtml = '<div class="bio-positive-line">' + p.key + ' 내 바이오 [' + firstWarnAlert.assetName + '] 호재: ' + firstPosAlert.note + '</div>';
     } else if (firstAnyBioAlert) {
-      bioCautionHtml = '<div class="bio-caution-line">' + p.key + ' 내 바이오 [' + firstAnyBioAlert.assetName + '] 주의·점검: ' + (firstAnyBioAlert.note || '수주 기대 및 단기 변동성 점검') + '</div>';
+      bioCautionHtml = '<div class="bio-caution-line">' + p.key + ' 내 바이오 [' + firstWarnAlert.assetName + '] 주의·점검: ' + (firstAnyBioAlert.note || '수주 기대 및 단기 변동성 점검') + '</div>';
     }
 
     var sellDetailHtml = '';
