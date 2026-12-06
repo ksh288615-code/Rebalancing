@@ -1518,7 +1518,11 @@ document.addEventListener('DOMContentLoaded', function() {
     newCodeInp.addEventListener('input', syncNewTickerCashMode);
   }
 
-  document.getElementById('btnResetAll').addEventListener('click', resetAllData);
+  var btnResetAllEl = document.getElementById('btnResetAll');
+  if (btnResetAllEl) btnResetAllEl.addEventListener('click', resetAllData);
+  var btnClearLogsEl = document.getElementById('btnClearTradeLogs');
+  if (btnClearLogsEl) btnClearLogsEl.addEventListener('click', clearTradeLogs);
+
   document.getElementById('btnCopyReport').addEventListener('click', copyReport);
   var btnCopyAi = document.getElementById('btnCopyAiPrompt');
   if (btnCopyAi) btnCopyAi.addEventListener('click', copyAiReviewPrompt);
