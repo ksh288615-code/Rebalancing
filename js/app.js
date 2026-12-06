@@ -11,8 +11,12 @@ function evaluateBuyActionSignal(p) {
   var fng = Math.min(100, Math.max(0, Math.round(Number(state.fearGreed) || 50)));
   var isFearMarket = fng <= 40;
   var isGreedMarket = fng >= 70;
+  var budgetInp = document.getElementById('todayBudget');
+  var budgetMan = budgetInp ? parseFloat(budgetInp.value) : Number(state.todayBudgetMan || 0);
+  var budgetKRW = (!isNaN(budgetMan) && budgetMan > 0) ? budgetMan * 10000 : 0;
   var grandTotal = Number((latestPortfolioSnapshot && latestPortfolioSnapshot.grandTotal) || 0);
-  var isEarlyStage = grandTotal > 0 && grandTotal < 10000000;
+  var effectiveTotalForStage = Math.max(0, grandTotal) + budgetKRW;
+  var isEarlyStage = effectiveTotalForStage > 0 && effectiveTotalForStage < 10000000;
   var bucketRetPct = Number(p.retPct) || 0;
 
   if (p.sellRecommend || p.suppressSellForDilution) {
