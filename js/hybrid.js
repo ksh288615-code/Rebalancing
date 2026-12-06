@@ -584,9 +584,9 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
   items.sort(function(a, b) { return a.eligible !== b.eligible ? (a.eligible ? -1 : 1) : b.score - a.score; });
 
   var eligibleItems = items.filter(function(i) { return i.eligible; });
-  var totalWeight = eligibleItems.reduce(function(s, i) {
-    var baseW = Math.max(5, i.score + 50);
-    var bioFactor = i.volType === 'BIOTECH' ? (i.bioPositive ? 0.8 : 0.6) : 1;
+  var totalWeight = eligibleItems.reduce(function(s, item) {
+    var baseW = Math.max(5, item.score + 50);
+    var bioFactor = item.volType === 'BIOTECH' ? (item.bioPositive ? 0.8 : 0.6) : 1;
     return s + baseW * bioFactor;
   }, 0);
 
