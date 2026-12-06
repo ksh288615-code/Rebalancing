@@ -431,10 +431,18 @@ function renderAll() {
   targetSummaryEl.style.color = Math.abs(targetSum - 100) < 0.15 ? '#047857' : '#b45309';
   targetSummaryEl.textContent = '합계 ' + targetSum.toFixed(1) + '%';
 
-  var prevHist = Array.isArray(state.dailyHistory) && state.dailyHistory.length > 1
-    ? state.dailyHistory[state.dailyHistory.length - 2]
-    : null;
+  var prevHist = null;
+  if (Array.isArray(state.dailyHistory) && state.dailyHistory.length > 0) {
+    var todayStr = getTodayDateStr();
+    var olderList = state.dailyHistory.filter(function(item) { return item && item.date !== todayStr; });
+    if (olderList.length > 0) {
+      prevHist = olderList[olderList.length - 1];
+    } else if (state.dailyHistory.length > 1) {
+      prevHist = state.dailyHistory[state.dailyHistory.length - 2];
+    }
+  }
   var prevBucketPctMap = (prevHist && prevHist.bucketPct) || {};
+  var prevBucketValMap = (prevHist && prevHist.bucketVal) || {};
 
   recordDailySnapshot(grandTotal, totalPrincipalKRW, pnlTotals, totals);
   latestPortfolioSnapshot = {
@@ -586,20 +594,30 @@ function renderAll() {
 
     var hasPrevSnap = !!prevHist;
     var rawPrevPct = prevBucketPctMap.hasOwnProperty(b.key) ? Number(prevBucketPctMap[b.key]) : null;
-    if (rawPrevPct === null && prevHist && prevHist.total > 0) {
-      var prevPrin = Number(prevHist.principal) || 0;
-      var prevBucketPnl = (prevHist.bucketPnl && typeof prevHist.bucketPnl[b.key] === 'number') ? Number(prevHist.bucketPnl[b.key]) : null;
-      if (prevBucketPnl !== null && prevPrin > 0) {
-        var approxBucketVal = Math.max(0, (prevPrin / Math.max(1, state.buckets.length)) + prevBucketPnl);
-        rawPrevPct = (approxBucketVal / prevHist.total) * 100;
+    var prevBucketVal = prevBucketValMap.hasOwnProperty(b.key) ? Number(prevBucketValMap[b.key]) : null;
+
+    if (prevHist && prevHist.total > 0) {
+      if ((prevBucketVal === null || isNaN(prevBucketVal)) && rawPrevPct !== null && !isNaN(rawPrevPct)) {
+        prevBucketVal = (prevHist.total * rawPrevPct) / 100;
+      } else if (prevHist.bucketPnl && typeof prevHist.bucketPnl[b.key] === 'number') {
+        var prevPrin = Number(prevHist.principal) || 0;
+        var approxVal = Math.max(0, (prevPrin / Math.max(1, state.buckets.length)) + Number(prevHist.bucketPnl[b.key]));
+        if (prevBucketVal === null || isNaN(prevBucketVal)) prevBucketVal = approxVal;
+        if (rawPrevPct === null || isNaN(rawPrevPct)) rawPrevPct = (approxVal / prevHist.total) * 100;
       }
     }
+
     var pctDiff = (hasPrevSnap && typeof rawPrevPct === 'number' && !isNaN(rawPrevPct) && grandTotal > 0) ? (pct - rawPrevPct) : 0;
     var pctDiffHtml = (hasPrevSnap && grandTotal > 0)
-      ? ' <span style="color:' + (pctDiff > 0.04 ? '#b91c1c' : (pctDiff < -0.04 ? '#1d4ed8' : '#64748b')) + '; font-size:0.72rem; font-weight:800;">(' + (pctDiff > 0.04 ? '+' : (pctDiff < -0.04 ? '' : '')) + pctDiff.toFixed(1) + '%p)</span>'
+      ? ' <span style="color:' + (pctDiff > 0.04 ? '#b91c1c' : (pctDiff < -0.04 ? '#1d4ed8' : '#64748b')) + '; font-size:0.72rem; font-weight:800;">(' + (pctDiff > 0.04 ? '+' : '') + pctDiff.toFixed(1) + '%p)</span>'
       : '';
 
-    return '<div class="bucket-row-card"><div class="b-top"><span>' + b.key + overBadge + '</span><div class="b-right"><span class="target-box">목표 <input type="number" class="target-pct-input" data-bucket="' + b.key + '" value="' + tPct + '" min="0" max="100" step="0.5" />%</span>' + delBtnHtml + '</div></div><div class="progress-track"><div class="progress-fill" style="width:' + Math.min(100, pct) + '%; background:' + b.color + ';"></div><div class="progress-pin" style="left:' + Math.min(98, Math.max(2, tPct)).toFixed(1) + '%;"></div></div><div class="b-meta"><span><b>' + pct.toFixed(1) + '%</b>' + pctDiffHtml + ' · ' + formatKRW(val) + '</span><span style="color:' + pnlColor + '; font-weight:700;">' + pnlSign + formatKRW(pnl) + ' (' + pnlSign + retPct.toFixed(1) + '%)</span></div><div class="b-meta" style="margin-top:2px;"><span>원금 ' + formatKRW(principal) + '</span><span>부족 ' + formatKRW(gapVal) + '</span></div></div>';
+    var valDiff = (hasPrevSnap && typeof prevBucketVal === 'number' && !isNaN(prevBucketVal)) ? Math.round(val - prevBucketVal) : 0;
+    var valDiffHtml = (hasPrevSnap && Math.abs(valDiff) >= 1)
+      ? ' <span style="color:' + (valDiff > 0 ? '#b91c1c' : '#1d4ed8') + '; font-size:0.71rem; font-weight:800;">(' + (valDiff > 0 ? '+' : '') + formatKRW(valDiff) + ')</span>'
+      : '';
+
+    return '<div class="bucket-row-card"><div class="b-top"><span>' + b.key + overBadge + '</span><div class="b-right"><span class="target-box">목표 <input type="number" class="target-pct-input" data-bucket="' + b.key + '" value="' + tPct + '" min="0" max="100" step="0.5" />%</span>' + delBtnHtml + '</div></div><div class="progress-track"><div class="progress-fill" style="width:' + Math.min(100, pct) + '%; background:' + b.color + ';"></div><div class="progress-pin" style="left:' + Math.min(98, Math.max(2, tPct)).toFixed(1) + '%;"></div></div><div class="b-meta"><span><b>' + pct.toFixed(1) + '%</b>' + pctDiffHtml + ' · ' + formatKRW(val) + valDiffHtml + '</span><span style="color:' + pnlColor + '; font-weight:700;">' + pnlSign + formatKRW(pnl) + ' (' + pnlSign + retPct.toFixed(1) + '%)</span></div><div class="b-meta" style="margin-top:2px;"><span>원금 ' + formatKRW(principal) + '</span><span>부족 ' + formatKRW(gapVal) + '</span></div></div>';
   }).join('');
 
   var symbolCountMap = {};
@@ -637,10 +655,11 @@ function renderAll() {
       var itemPnlKRW = valKRW - pKRW;
       var itemRetPct = pKRW > 0 ? (itemPnlKRW / pKRW) * 100 : 0;
 
-      var cashDeltaQty = isCashItem ? (Number(h.lastCashDeltaQty) || 0) : 0;
+      var hasActiveCash = isCashItem && valKRW > 0 && Number(h.qty) > 0;
+      var cashDeltaQty = hasActiveCash ? (Number(h.lastCashDeltaQty) || 0) : 0;
       var cashDeltaKRW = isCashItem ? (cashDeltaQty * mult) : 0;
       var baseBeforeCashKRW = isCashItem ? Math.max(0, valKRW - cashDeltaKRW) : pKRW;
-      var cashChangePct = (isCashItem && cashDeltaKRW !== 0 && baseBeforeCashKRW > 0)
+      var cashChangePct = (hasActiveCash && cashDeltaKRW !== 0 && baseBeforeCashKRW > 0)
         ? ((cashDeltaKRW / baseBeforeCashKRW) * 100)
         : 0;
 
@@ -649,7 +668,7 @@ function renderAll() {
 
       var pnlClass = displayPnlKRW > 0 ? 'pnl-up' : (displayPnlKRW < 0 ? 'pnl-dn' : 'pnl-flat');
       var pnlSign = displayPnlKRW > 0 ? '+' : '';
-      var pctText = (isCashItem && cashDeltaKRW !== 0 && baseBeforeCashKRW <= 0)
+      var pctText = (hasActiveCash && cashDeltaKRW !== 0 && baseBeforeCashKRW <= 0)
         ? '신규'
         : (pnlSign + displayRetPct.toFixed(1) + '%');
 
@@ -663,7 +682,7 @@ function renderAll() {
 
       var cashChangeBadge = '';
       var cashChangeDetailHtml = '';
-      if (isCashItem && valKRW > 0 && h.lastCashChangeText) {
+      if (hasActiveCash && h.lastCashChangeText) {
         var isPositiveCash = String(h.lastCashChangeText).indexOf('+') === 0;
         var badgeBg = isPositiveCash ? '#fef2f2' : '#eff6ff';
         var badgeColor = isPositiveCash ? '#b91c1c' : '#1d4ed8';
@@ -713,7 +732,7 @@ function renderAll() {
       }
       actionBtns.push('<button type="button" class="btn-del-sm" data-removeid="' + h.id + '">삭제</button>');
 
-      var cardHighlightStyle = (isCashItem && valKRW > 0 && h.lastCashChangeText)
+      var cardHighlightStyle = (hasActiveCash && h.lastCashChangeText)
         ? ' style="border-left:3px solid ' + (String(h.lastCashChangeText).indexOf('+') === 0 ? '#b91c1c' : '#1d4ed8') + ';"'
         : '';
 
