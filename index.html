@@ -454,7 +454,10 @@
       <div class="panel-header">
         <h2 class="panel-title">현황 요약 복사</h2>
       </div>
-      <button type="button" class="btn-main" id="btnCopyReport">요약 텍스트 복사</button>
+      <div style="display:flex; gap:8px; align-items:center;">
+        <button type="button" class="btn-ghost" style="flex:1; padding:10px 12px; margin-top:2px;" id="btnCopyReport">요약 텍스트 복사</button>
+        <button type="button" class="btn-main" style="flex:1.4;" id="btnCopyAiPrompt">AI 평가 질문 복사</button>
+      </div>
       <textarea id="copyBox" class="code-area" readonly></textarea>
     </div>
 
