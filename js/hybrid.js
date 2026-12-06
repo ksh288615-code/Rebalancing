@@ -1,4 +1,6 @@
 var OVERWEIGHT_TRIM_PCT = 30.0;
+var ISA_ANNUAL_LIMIT_KRW = 20000000;
+var ISA_TOTAL_LIMIT_KRW = 100000000;
 var latestFxRates = null;
 var latestJpy100Krw = null;
 
@@ -102,6 +104,35 @@ function syncJpy100Rate() {
       refreshTopJpy100Krw();
       return null;
     });
+}
+
+function getIsaLimitStatus(fx, budgetKRW) {
+  var rate = Number(fx) || 1327.73;
+  var usedPrincipalKRW = 0;
+  (state.holdings || []).forEach(function(h) {
+    if (!h) return;
+    var acct = String(h.account || '').trim();
+    if (acct.indexOf('ISA') !== -1 || acct.indexOf('이사') !== -1) {
+      var pVal = typeof getHoldingPrincipalKRW === 'function'
+        ? getHoldingPrincipalKRW(h, rate)
+        : (Number(h.qty) || 0) * (Number(h.price) || 0) * (h.currency === 'USD' ? rate : 1);
+      usedPrincipalKRW += Math.max(0, Number(pVal) || 0);
+    }
+  });
+  var addKRW = Math.max(0, Number(budgetKRW) || 0);
+  var annualRemainingKRW = Math.max(0, ISA_ANNUAL_LIMIT_KRW - usedPrincipalKRW);
+  var totalRemainingKRW = Math.max(0, ISA_TOTAL_LIMIT_KRW - usedPrincipalKRW);
+  var effectiveRemainingKRW = Math.min(annualRemainingKRW, totalRemainingKRW);
+  var exceedsLimit = addKRW > effectiveRemainingKRW;
+  var nearLimit = !exceedsLimit && effectiveRemainingKRW <= 3000000;
+  return {
+    usedPrincipalKRW: usedPrincipalKRW,
+    annualRemainingKRW: annualRemainingKRW,
+    totalRemainingKRW: totalRemainingKRW,
+    effectiveRemainingKRW: effectiveRemainingKRW,
+    exceedsLimit: exceedsLimit,
+    nearLimit: nearLimit
+  };
 }
 
 function isBiotechAssetItem(asset) {
@@ -307,7 +338,7 @@ function scoreHybridAsset(asset, targetWeight, currentBucketWeight, volType) {
   };
 }
 
-function computePortfolioPriority(buckets, totalPortfolioValue) {
+function computePortfolioPriority(buckets, totalPortfolioValue, isaStatus) {
   var list = Array.isArray(buckets) ? buckets : [];
   var safeTotal = Number(totalPortfolioValue) > 0 ? Number(totalPortfolioValue) : 1;
   var defaultTarget = 100 / Math.max(1, list.length);
@@ -332,6 +363,18 @@ function computePortfolioPriority(buckets, totalPortfolioValue) {
         var assetVolType = inferHybridVolType(asset, bucket);
         var scored = scoreHybridAsset(asset, targetWeight, currentWeight, assetVolType);
         var bioItemImp = evaluateSingleAssetBiotechImpact(asset);
+        var acctName = String(asset.account || '일반계좌');
+        var isIsaAsset = acctName.indexOf('ISA') !== -1 || acctName.indexOf('이사') !== -1;
+        var isaPenalty = 0;
+        var isaBlockedByLimit = false;
+        if (isIsaAsset && isaStatus) {
+          if (isaStatus.exceedsLimit) {
+            isaPenalty = -35;
+            isaBlockedByLimit = true;
+          } else if (isaStatus.nearLimit) {
+            isaPenalty = -10;
+          }
+        }
 
         weightedRsiScore += scored.rsiScore * weightForRsi;
         weightedRsi += scored.rsi * weightForRsi;
@@ -339,7 +382,7 @@ function computePortfolioPriority(buckets, totalPortfolioValue) {
         var targetAssetShare = equalShare;
         var underweightInBucket = bucketValue > 0 ? Math.max(0, targetAssetShare - shareInBucket) : 0.25;
         var bioAdj = bioItemImp.adverse ? -20 : (bioItemImp.positive ? 6 : 0);
-        var internalBuyScore = (scored.rsiScore * 0.65) + (underweightInBucket * 100 * 0.35) + bioAdj;
+        var internalBuyScore = (scored.rsiScore * 0.65) + (underweightInBucket * 100 * 0.35) + bioAdj + isaPenalty;
 
         return Object.assign({}, asset, {
           value: val,
@@ -347,13 +390,15 @@ function computePortfolioPriority(buckets, totalPortfolioValue) {
           isBioAsset: bioItemImp.isBio,
           bioAssetCaution: !!bioItemImp.adverse,
           bioAssetPositive: !!bioItemImp.positive && !bioItemImp.adverse,
-          bioAssetNote: bioItemImp.note || ''
+          bioAssetNote: bioItemImp.note || '',
+          isaBlockedByLimit: isaBlockedByLimit
         }, scored, {
           internalBuyScore: Number(internalBuyScore.toFixed(2))
         });
       })
       .sort(function(a, b) {
         if (a.bioAssetCaution !== b.bioAssetCaution) return a.bioAssetCaution ? 1 : -1;
+        if (a.isaBlockedByLimit !== b.isaBlockedByLimit) return a.isaBlockedByLimit ? 1 : -1;
         return b.internalBuyScore - a.internalBuyScore;
       });
 
@@ -364,7 +409,9 @@ function computePortfolioPriority(buckets, totalPortfolioValue) {
     }
 
     var bucketWeightScore = ((targetWeight - currentWeight) / targetWeight) * 50 * bucketProfile.wWeight;
-    var finalBucketScore = Number((bucketWeightScore + weightedRsiScore).toFixed(2));
+    var isaAllBlocked = assets.length > 0 && rankedAssets.every(function(ra) { return !!ra.isaBlockedByLimit; });
+    var bucketIsaAdj = (isaStatus && isaStatus.exceedsLimit && isaAllBlocked) ? -12 : 0;
+    var finalBucketScore = Number((bucketWeightScore + weightedRsiScore + bucketIsaAdj).toFixed(2));
     var rebalanceThreshold = Number(bucket.rebalanceThreshold) || (targetWeight + 5);
 
     return {
@@ -489,9 +536,10 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
   var isFearMarket = fng <= 40, isGreedMarket = fng >= 70;
   var effectiveTotalForStage = Math.max(0, Number(grandTotal) || 0) + budgetKRW;
   var isEarlyStage = effectiveTotalForStage > 0 && effectiveTotalForStage < 10000000;
+  var isaStatus = getIsaLimitStatus(fx, budgetKRW);
 
   var hybridBuckets = buildHybridBucketsInput(fx);
-  var hybridResult = computePortfolioPriority(hybridBuckets, grandTotal);
+  var hybridResult = computePortfolioPriority(hybridBuckets, grandTotal, isaStatus);
   var hybridMap = {};
   (hybridResult.buyRanking || []).forEach(function(hb) { hybridMap[hb.name] = hb; });
 
@@ -507,6 +555,13 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
     var unifiedScore = hb ? hb.finalBucketScore : 0;
 
     var buyCandidates = hb && Array.isArray(hb.rankedAssets) ? hb.rankedAssets : [];
+    var isaNote = '';
+    if (isaStatus && isaStatus.exceedsLimit && buyCandidates.some(function(c) { return String(c.account || '').indexOf('ISA') !== -1; })) {
+      isaNote = 'ISA 한도 초과(잔여 ' + formatKRW(isaStatus.effectiveRemainingKRW) + ') → 타 계좌 우선';
+    } else if (isaStatus && isaStatus.nearLimit && buyCandidates.some(function(c) { return String(c.account || '').indexOf('ISA') !== -1; })) {
+      isaNote = 'ISA 잔여 한도 ' + formatKRW(isaStatus.effectiveRemainingKRW);
+    }
+
     var isBioBucket = volType === 'BIOTECH';
     var bioImpact = evaluateBiotechNewsImpact(b.key, buyCandidates);
     var bioStockAlerts = bioImpact.stockAlerts || [];
@@ -574,6 +629,8 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
       bioPositive: bioPositive,
       bioNote: bioImpact.note || '',
       bioStockAlerts: bioStockAlerts,
+      isaNote: isaNote,
+      isaStatus: isaStatus,
       targetPct: targetPct, val: val, principal: principal, retPct: retPct, pct: pct, gapPct: gapPct,
       rsi: rsi, bb: ind.bb, isOver30: isOver30, isOverReturn: isOverReturn, sellReasons: sellReasons,
       sellRecommend: sellRecommend, suppressSellForDilution: suppressSellForDilution, trimAmountKRW: trimAmountKRW,
