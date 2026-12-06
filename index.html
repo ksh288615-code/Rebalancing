@@ -12,7 +12,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" href="./icon-512.png" />
   <link rel="apple-touch-icon" href="./icon-512.png" />
-  <link rel="stylesheet" href="./styles.css?v=20261206_full_cat" />
+  <link rel="stylesheet" href="./styles.css?v=20261206_final_v1" />
 </head>
 <body>
 
@@ -41,7 +41,6 @@
     <span class="sync-text" id="syncStatus">시세·환율·차트 동기화 대기</span>
     <div style="display:flex; gap:6px; align-items:center;">
       <button type="button" class="btn-ghost" id="btnOpenManual">설명서</button>
-      <button type="button" class="btn-ghost" id="btnResetAll">전체 초기화</button>
       <button type="button" class="btn-sync" id="btnSyncMarket">업데이트</button>
     </div>
   </div>
@@ -277,6 +276,7 @@
     <div class="panel-card">
       <div class="panel-header">
         <h2 class="panel-title">체결 이력</h2>
+        <button type="button" class="btn-ghost" id="btnResetAll">초기화</button>
       </div>
       <div id="tradeLogList"></div>
     </div>
@@ -414,7 +414,7 @@
           <select id="newTickerBucket" class="field-input"></select>
         </div>
         <div class="field-group" style="min-width:0;">
-          <label style="display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">계좌 유형 (큰 카테고리)</label>
+          <label style="display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">계좌 유형</label>
           <select id="newTickerAccount" class="field-input">
             <option value="중개형 ISA">중개형 ISA (0%)</option>
             <option value="연금저축">연금저축 (0%)</option>
@@ -424,8 +424,8 @@
         </div>
       </div>
       <div class="field-group">
-        <label>계좌명 구분 (선택 · 예: 토스, KB증권)</label>
-        <input type="text" id="newTickerCustomAccount" class="field-input" placeholder="예: 토스, KB증권, 미래에셋" />
+        <label>계좌명 직접 입력 (선택)</label>
+        <input type="text" id="newTickerCustomAccount" class="field-input" placeholder="예: KB일반, 미래에셋일반, 토스ISA" />
       </div>
       <div id="newTickerQtyCostGrid" style="display:grid; grid-template-columns:1fr 1fr; gap:8px; align-items:start;">
         <div class="field-group" style="min-width:0;">
@@ -613,10 +613,10 @@
   })();
   </script>
 
-  <script src="./js/store.js?v=20261206_full_cat"></script>
-  <script src="./js/hybrid.js?v=20261206_full_cat"></script>
-  <script src="./js/charts.js?v=20261206_full_cat"></script>
-  <script src="./js/app.js?v=20261206_full_cat"></script>
+  <script src="./js/store.js?v=20261206_final_v1"></script>
+  <script src="./js/hybrid.js?v=20261206_final_v1"></script>
+  <script src="./js/charts.js?v=20261206_final_v1"></script>
+  <script src="./js/app.js?v=20261206_final_v1"></script>
   <script>
   (function() {
     function keepBuyPreviewVisible() {
