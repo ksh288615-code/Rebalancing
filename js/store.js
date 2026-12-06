@@ -1375,11 +1375,11 @@ function updateBuyPreview() {
     }
   }
 
-  box.style.display = 'block';
   box.innerHTML =
     '<div>계좌: <b>' + (h.account || '일반계좌') + '</b> · 보유 <b>' + (Number(h.qty) || 0) + '</b></div>' +
     '<div>' + amountLine + '</div>' +
     cashLine;
+  box.style.display = 'block';
 }
 
 function setTradeSide(side) {
