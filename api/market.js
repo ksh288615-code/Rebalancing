@@ -425,12 +425,12 @@ async function fetchYahooPrePostLastPrice(yahooSym) {
   }
 }
 
-async function fetchYahooChart(yahooSym, allowIntradayExt, includeDivEvents) {
+async function fetchYahooChart(yahooSym, allowIntradayExt, includeDivEvents, customRange) {
   if (!yahooSym) return null;
   const isFutures = /=F$/i.test(yahooSym);
   const isCrypto = /-USD$/i.test(yahooSym);
   const needIntraday = allowIntradayExt || isFutures || isCrypto;
-  const rangeStr = includeDivEvents ? '2y' : '3mo';
+  const rangeStr = customRange || (includeDivEvents ? '2y' : '3mo');
   const eventsQuery = includeDivEvents ? '&events=div' : '';
 
   const dailyUrl =
@@ -524,6 +524,7 @@ async function fetchYahooChart(yahooSym, allowIntradayExt, includeDivEvents) {
 
   return {
     bars: rawBars.slice(-45),
+    fullBars: rawBars,
     regularPrice,
     extPrice,
     dividendInfo,
@@ -565,7 +566,8 @@ async function resolveSymbolWithFallback(code, isHoldingTicker) {
   const yahooSym = toYahooSymbol(u);
   const isUsOrFutures = (!INDEX_SYMBOL_MAP[u] || !!FUTURES_KEYS[u]) && u !== 'GOLD' && u !== 'KRX_GOLD';
   const needDiv = isHoldingTicker && isUsOrFutures && !FUTURES_KEYS[u];
-  return await fetchYahooChart(yahooSym, isUsOrFutures, needDiv);
+  const customRange = u === 'NASDAQ' ? '1y' : null;
+  return await fetchYahooChart(yahooSym, isUsOrFutures, needDiv, customRange);
 }
 
 async function searchNaverStocks(queryText) {
@@ -907,6 +909,7 @@ export default async function handler(req, res) {
   const priceSources = {};
   const charts = {};
   const dividends = {};
+  let nasdaqFullBars = null;
 
   await Promise.all(
     allSymbols.map(async (sym) => {
@@ -916,6 +919,9 @@ export default async function handler(req, res) {
         if (!fetched) {
           dividends[sym] = ZERO_DIVIDEND_SYMBOLS[sym] || { divYield: 0, divFreq: 'none' };
           return;
+        }
+        if (sym === 'NASDAQ' && Array.isArray(fetched.fullBars) && fetched.fullBars.length) {
+          nasdaqFullBars = fetched.fullBars;
         }
         if (Array.isArray(fetched.bars) && fetched.bars.length) {
           charts[sym] = fetched.bars;
@@ -969,7 +975,7 @@ export default async function handler(req, res) {
   }
 
   const nasdaqLatest = prices.NASDAQ || regularPrices.NASDAQ || (charts.NASDAQ && charts.NASDAQ.length ? charts.NASDAQ[charts.NASDAQ.length - 1].c : null);
-  const nasdaqDrawdownPct = calcDrawdownFromBars(charts.NASDAQ, nasdaqLatest);
+  const nasdaqDrawdownPct = calcDrawdownFromBars(nasdaqFullBars || charts.NASDAQ, nasdaqLatest);
 
   const krxGoldData = await fetchKrxGold1gPrice();
   const goldOzUsd =
