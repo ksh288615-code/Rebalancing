@@ -1261,7 +1261,7 @@ function populateBucketSelect() {
   if (cur && state.buckets.some(function(b) { return b.key === cur; })) sel.value = cur;
 }
 
-function recordDailySnapshot(grandTotal, totalPrincipalKRW, bucketPnlMap) {
+function recordDailySnapshot(grandTotal, totalPrincipalKRW, bucketPnlMap, bucketTotalsMap) {
   if (!grandTotal || isNaN(grandTotal) || grandTotal <= 0) return;
   if (!Array.isArray(state.dailyHistory)) state.dailyHistory = [];
   var today = getTodayDateStr();
@@ -1273,14 +1273,22 @@ function recordDailySnapshot(grandTotal, totalPrincipalKRW, bucketPnlMap) {
       bMap[k] = Math.round(Number(bucketPnlMap[k]) || 0);
     });
   }
+  var bPctMap = {};
+  if (bucketTotalsMap && typeof bucketTotalsMap === 'object' && val > 0) {
+    Object.keys(bucketTotalsMap).forEach(function(k) {
+      var bVal = Number(bucketTotalsMap[k]) || 0;
+      bPctMap[k] = Number(((bVal / val) * 100).toFixed(2));
+    });
+  }
   var existing = state.dailyHistory.find(function(item) { return item.date === today; });
   if (existing) {
     existing.total = val;
     if (pVal > 0) existing.principal = pVal;
     else if (typeof existing.principal !== 'number' || isNaN(existing.principal)) existing.principal = 0;
     existing.bucketPnl = bMap;
+    existing.bucketPct = bPctMap;
   } else {
-    state.dailyHistory.push({ date: today, total: val, principal: pVal, bucketPnl: bMap });
+    state.dailyHistory.push({ date: today, total: val, principal: pVal, bucketPnl: bMap, bucketPct: bPctMap });
     state.dailyHistory.sort(function(a, b) { return a.date.localeCompare(b.date); });
     if (state.dailyHistory.length > 365) state.dailyHistory = state.dailyHistory.slice(-365);
   }
