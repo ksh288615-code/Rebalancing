@@ -347,6 +347,10 @@ function renderAll() {
       ? '<div class="p-pick-line">추천: ' + topBuy.name + ' [' + (topBuy.account || '일반') + '] · RSI ' + topBuy.rsi + '</div>'
       : '';
 
+    var isaHintHtml = (!isTrimActive && p.eligible && p.isaNote)
+      ? '<div class="p-qty-hint">' + p.isaNote + '</div>'
+      : '';
+
     var qtyHintHtml = (!isTrimActive && p.eligible && p.qtyHint)
       ? '<div class="p-qty-hint">' + p.qtyHint + '</div>'
       : '';
@@ -388,7 +392,7 @@ function renderAll() {
         '</div>';
     } else if (p.sellRecommend || p.suppressSellForDilution) {
       sellDetailHtml =
-        '<div class="p-qty-hint">초기 구간(1,000만 원 미만)이거나 손실·공포 구간이므로 매도 대신 신규 적립금 투입으로 비중 희석을 우선합니다.</div>';
+        '<div class="p-qty-hint">합산 1,000만 원 미만 초기 구간이거나 손실·공포 구간이므로 매도 대신 신규 적립금 투입으로 비중 희석을 우선합니다.</div>';
     }
 
     return (
@@ -406,6 +410,7 @@ function renderAll() {
           '<div class="p-rec">' +
             (sig.reason ? '<div class="p-qty-hint">' + sig.reason + '</div>' : '') +
             buyPickHtml +
+            isaHintHtml +
             qtyHintHtml +
             bioCautionHtml +
             sellDetailHtml +
