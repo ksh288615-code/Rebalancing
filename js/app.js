@@ -444,6 +444,11 @@ function renderAll() {
     ? computeRecommendedCashAllocation(res, grandTotal, fx)
     : null;
 
+  var btnApplyRecCashLabel = document.getElementById('btnApplyRecCash');
+  if (btnApplyRecCashLabel && recCashForCard) {
+    btnApplyRecCashLabel.textContent = '추천 현금 ' + recCashForCard.recPct.toFixed(1) + '% 적용';
+  }
+
   var targetSum = getTargetSum(), targetSummaryEl = document.getElementById('bucketTargetSummary');
   targetSummaryEl.style.color = Math.abs(targetSum - 100) < 0.15 ? '#047857' : '#b45309';
   targetSummaryEl.textContent = '합계 ' + targetSum.toFixed(1) + '%';
@@ -529,7 +534,7 @@ function renderAll() {
     if (firstWarnAlert) {
       compactBioTag = '<div class="p-bio-badge-row"><span class="p-bio-badge is-caution">' + firstWarnAlert.assetName + ' 주의</span></div>';
     } else if (firstPosAlert) {
-      compactBioTag = '<div class="p-bio-badge-row"><span class="p-bio-badge is-positive">' + firstWarnAlert.assetName + ' 호재</span></div>';
+      compactBioTag = '<div class="p-bio-badge-row"><span class="p-bio-badge is-positive">' + firstPosAlert.assetName + ' 호재</span></div>';
     } else if (firstAnyBioAlert) {
       compactBioTag = '<div class="p-bio-badge-row"><span class="p-bio-badge is-check">' + firstAnyBioAlert.assetName + ' 주의·점검</span></div>';
     }
@@ -1190,6 +1195,20 @@ document.addEventListener('DOMContentLoaded', function() {
       state.nasdaqDrawdownPct = !isNaN(v) ? v : 0;
       saveState();
       renderAll();
+    });
+  }
+
+  var btnApplyRecCashEl = document.getElementById('btnApplyRecCash');
+  if (btnApplyRecCashEl) {
+    btnApplyRecCashEl.addEventListener('click', function() {
+      var snapRes = getBucketTotals(false);
+      var recInfo = typeof computeRecommendedCashAllocation === 'function'
+        ? computeRecommendedCashAllocation(snapRes, snapRes.grandTotal, snapRes.fx)
+        : null;
+      var targetPct = recInfo ? recInfo.recPct : 10.0;
+      if (typeof applyCashTargetPctToBuckets === 'function') {
+        applyCashTargetPctToBuckets(targetPct);
+      }
     });
   }
 
