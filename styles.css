@@ -114,9 +114,9 @@ body {
 .fng-main-left { display: flex; align-items: baseline; gap: 7px; }
 .fng-score-big { font-size: 1.25rem; font-weight: 900; letter-spacing: -0.02em; color: var(--text); }
 .fng-state-pill { font-size: 0.7rem; font-weight: 800; padding: 2px 8px; border-radius: 99px; background: var(--card); border: 1px solid var(--border-strong); color: var(--subtext); }
-.fng-state-pill.is-fear { background: var(--positive-soft); border-color: #a7f3d0; color: var(--positive); }
-.fng-state-pill.is-greed { background: var(--negative-soft); border-color: #fecaca; color: var(--negative); }
-.fng-bar-wrap { position: relative; height: 9px; border-radius: 99px; background: linear-gradient(90deg, #047857 0%, #64748b 50%, #b91c1c 100%); margin: 6px 0; }
+.fng-state-pill.is-fear { background: var(--negative-soft); border-color: #fecaca; color: var(--negative); }
+.fng-state-pill.is-greed { background: var(--positive-soft); border-color: #a7f3d0; color: var(--positive); }
+.fng-bar-wrap { position: relative; height: 9px; border-radius: 99px; background: linear-gradient(90deg, #dc2626 0%, #94a3b8 50%, #047857 100%); margin: 6px 0; }
 .fng-marker { position: absolute; top: 50%; width: 13px; height: 13px; border-radius: 50%; background: #ffffff; border: 3px solid #0f172a; transform: translate(-50%, -50%); box-shadow: 0 1px 4px rgba(15, 23, 42, 0.35); transition: left 0.25s ease; }
 .fng-scale { display: flex; justify-content: space-between; font-size: 0.65rem; color: var(--muted); font-weight: 700; margin-bottom: 6px; }
 .fng-crypto-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 9px; margin-bottom: 6px; border-radius: 8px; background: var(--card); border: 1px solid var(--border); font-size: 0.71rem; }
@@ -127,14 +127,14 @@ body {
 .onboarding-box ol { padding-left: 16px; font-size: 0.72rem; color: #1e3a8a; display: grid; gap: 2px; }
 
 .alert-banner { background: var(--surface); border: 1px solid var(--border); border-radius: 11px; padding: 10px 11px; margin-bottom: 11px; font-size: 0.73rem; color: var(--subtext); line-height: 1.45; }
-.alert-banner .alert-line { margin-bottom: 5px; padding: 6px 8px; border-radius: 8px; background: rgba(255, 255, 255, 0.72); border: 1px solid rgba(148, 163, 184, 0.22); }
+.alert-banner .alert-line { margin-bottom: 5px; padding: 6px 8px; border-radius: 8px; background: rgba(255, 255, 255, 0.78); border: 1px solid rgba(148, 163, 184, 0.24); }
 .alert-banner .alert-line:last-child { margin-bottom: 0; }
 .alert-banner.is-warn { background: var(--negative-soft); border-color: #fecaca; color: var(--negative); }
-.alert-banner.is-dip { background: var(--positive-soft); border-color: #a7f3d0; color: var(--positive); }
-.alert-banner.is-mix { background: var(--warning-soft); border-color: #fde68a; color: var(--warning); }
+.alert-banner.is-dip { background: var(--surface); border-color: var(--border-strong); color: var(--text); }
+.alert-banner.is-mix { background: #fff7ed; border-color: #fed7aa; color: var(--text); }
 
 .rebal-list { display: flex; flex-direction: column; gap: 6px; }
-.rebal-item { padding: 8px 10px; border-radius: 8px; background: rgba(255, 255, 255, 0.84); border-left: 3px solid var(--negative); margin-bottom: 6px; }
+.rebal-item { padding: 8px 10px; border-radius: 8px; background: rgba(255, 255, 255, 0.86); border-left: 3px solid var(--negative); margin-bottom: 6px; }
 .rebal-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 2px; }
 .rebal-badge { font-weight: 800; font-size: 0.8rem; color: var(--negative); word-break: keep-all; }
 .rebal-amt { font-weight: 900; font-size: 0.8rem; color: var(--negative); white-space: nowrap; }
