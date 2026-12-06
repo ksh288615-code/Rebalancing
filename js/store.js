@@ -526,6 +526,46 @@ function formatCashShortAmt(qty, isUsd) {
     : formatKRW(q);
 }
 
+function revertCashAmountsFromLogs() {
+  if (!state || !Array.isArray(state.logs) || !Array.isArray(state.holdings)) return;
+  var fx = Number(state.fxRate) || 1327.73;
+  if (!isFinite(fx) || fx <= 0) fx = 1327.73;
+
+  state.logs.forEach(function(log) {
+    if (!log) return;
+    if (log.side === 'SELL' && log.cashCreditedId && Number(log.cashCreditedQty) > 0) {
+      var cashCredH = state.holdings.find(function(c) { return c && c.id === log.cashCreditedId; });
+      if (cashCredH) {
+        var isUsdC = cashCredH.currency === 'USD';
+        var nextCredQ = Math.max(0, Number(((Number(cashCredH.qty) || 0) - Number(log.cashCreditedQty)).toFixed(isUsdC ? 4 : 0)));
+        cashCredH.qty = nextCredQ;
+        cashCredH.principalKRW = Math.round(nextCredQ * (isUsdC ? fx : 1));
+      }
+    } else if (log.side !== 'SELL' && log.cashDeductedId && Number(log.cashDeductedQty) > 0) {
+      var cashDedH = state.holdings.find(function(c) { return c && c.id === log.cashDeductedId; });
+      if (cashDedH) {
+        var isUsdD = cashDedH.currency === 'USD';
+        var nextDedQ = Math.max(0, Number(((Number(cashDedH.qty) || 0) + Number(log.cashDeductedQty)).toFixed(isUsdD ? 4 : 0)));
+        cashDedH.qty = nextDedQ;
+        cashDedH.principalKRW = Math.round(nextDedQ * (isUsdD ? fx : 1));
+      }
+    }
+  });
+}
+
+function clearCashChangeMarks() {
+  if (!state || !Array.isArray(state.holdings)) return;
+  state.holdings.forEach(function(h) {
+    if (!h) return;
+    delete h.lastCashDeltaQty;
+    delete h.lastCashChangeText;
+    delete h.lastCashChangeReason;
+    delete h.lastCashWarningText;
+    delete h.lastCashUpdatedAt;
+    delete h.lastCashHighlightSeq;
+  });
+}
+
 function findCashHoldingCandidate(accountName, currencyCode, minNeedAmount, accountCategoryHint) {
   var acct = String(accountName || '일반계좌').trim() || '일반계좌';
   var compactAcct = acct.replace(/\s+/g, '');
@@ -1261,7 +1301,7 @@ function populateBucketSelect() {
   if (cur && state.buckets.some(function(b) { return b.key === cur; })) sel.value = cur;
 }
 
-function recordDailySnapshot(grandTotal, totalPrincipalKRW, bucketPnlMap) {
+function recordDailySnapshot(grandTotal, totalPrincipalKRW, bucketPnlMap, bucketTotalsMap) {
   if (!grandTotal || isNaN(grandTotal) || grandTotal <= 0) return;
   if (!Array.isArray(state.dailyHistory)) state.dailyHistory = [];
   var today = getTodayDateStr();
@@ -1273,14 +1313,22 @@ function recordDailySnapshot(grandTotal, totalPrincipalKRW, bucketPnlMap) {
       bMap[k] = Math.round(Number(bucketPnlMap[k]) || 0);
     });
   }
+  var bPctMap = {};
+  if (bucketTotalsMap && typeof bucketTotalsMap === 'object' && val > 0) {
+    Object.keys(bucketTotalsMap).forEach(function(k) {
+      var bVal = Number(bucketTotalsMap[k]) || 0;
+      bPctMap[k] = Number(((bVal / val) * 100).toFixed(2));
+    });
+  }
   var existing = state.dailyHistory.find(function(item) { return item.date === today; });
   if (existing) {
     existing.total = val;
     if (pVal > 0) existing.principal = pVal;
     else if (typeof existing.principal !== 'number' || isNaN(existing.principal)) existing.principal = 0;
     existing.bucketPnl = bMap;
+    existing.bucketPct = bPctMap;
   } else {
-    state.dailyHistory.push({ date: today, total: val, principal: pVal, bucketPnl: bMap });
+    state.dailyHistory.push({ date: today, total: val, principal: pVal, bucketPnl: bMap, bucketPct: bPctMap });
     state.dailyHistory.sort(function(a, b) { return a.date.localeCompare(b.date); });
     if (state.dailyHistory.length > 365) state.dailyHistory = state.dailyHistory.slice(-365);
   }
@@ -2129,12 +2177,15 @@ function updateHoldingDirect(id, field, val) {
 }
 
 function clearTradeLogs() {
-  if (!confirm('체결 이력을 모두 지울까요?')) return;
+  if (!confirm('체결 이력과 이력에 반영된 현금 증감분을 모두 되돌릴까요?')) return;
   if (!state || typeof state !== 'object') return;
+  revertCashAmountsFromLogs();
   state.logs = [];
+  clearCashChangeMarks();
   saveState();
+  populateTradeSelect();
   renderAll();
-  showToast('체결 이력이 초기화되었습니다');
+  showToast('체결 이력과 현금 변동 내역·금액이 복구되었습니다');
 }
 
 function resetAllData() {
