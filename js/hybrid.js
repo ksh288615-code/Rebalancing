@@ -520,19 +520,21 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
       unifiedScore = Number((unifiedScore + 3).toFixed(2));
     }
 
-    var isOver30 = grandTotal > 0 && pct > OVERWEIGHT_TRIM_PCT;
+    var rel130Cut = Math.max(OVERWEIGHT_TRIM_PCT, targetPct * 1.3);
+    var isOver30 = grandTotal > 0 && (pct > OVERWEIGHT_TRIM_PCT || pct > rel130Cut);
     var isOverReturn = principal > 0 && retPct >= sellRetLimit;
     var rawSellFlag = grandTotal > 0 && (isOver30 || (isOverReturn && (isGreedMarket || rsi >= 65 || pct > targetPct + 5)));
-    var suppressSellForDilution = rawSellFlag && (isEarlyStage || retPct < 0) && isFearMarket;
+    var suppressSellForDilution = rawSellFlag && (isEarlyStage || retPct < 0 || isFearMarket);
     var sellRecommend = rawSellFlag && !suppressSellForDilution;
 
     var sellReasons = [];
-    if (isOver30) sellReasons.push('비중 30% 초과 (' + pct.toFixed(1) + '%)');
+    if (isOver30) sellReasons.push('비중 30%/130% 초과 (' + pct.toFixed(1) + '%)');
     if (isOverReturn) sellReasons.push('원금 수익률 +' + retPct.toFixed(1) + '%');
 
     var trimAmountKRW = 0;
     if (sellRecommend) {
-      if (isOver30) trimAmountKRW = Math.max(0, Math.round((val - grandTotal * (OVERWEIGHT_TRIM_PCT / 100)) / 1000) * 1000);
+      var trimCapPct = Math.min(OVERWEIGHT_TRIM_PCT, rel130Cut);
+      if (isOver30) trimAmountKRW = Math.max(0, Math.round((val - grandTotal * (trimCapPct / 100)) / 1000) * 1000);
       else if (isOverReturn && val > 0) trimAmountKRW = Math.max(0, Math.round((val * 0.2) / 1000) * 1000);
     }
 
@@ -572,7 +574,7 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
       targetPct: targetPct, val: val, principal: principal, retPct: retPct, pct: pct, gapPct: gapPct,
       rsi: rsi, bb: ind.bb, isOver30: isOver30, isOverReturn: isOverReturn, sellReasons: sellReasons,
       sellRecommend: sellRecommend, suppressSellForDilution: suppressSellForDilution, trimAmountKRW: trimAmountKRW,
-      extremeOversold: !bioAdverse && (rsi <= volProfile.rsiLow || isFearMarket <= 30),
+      extremeOversold: !bioAdverse && (rsi <= volProfile.rsiLow || fng <= 30),
       eligible: eligible, score: unifiedScore,
       buyCandidates: buyCandidates,
       sellCandidates: sellCandidates
@@ -650,7 +652,7 @@ function renderRebalanceAlert(priorities, grandTotal) {
     lines.push(
       '<div class="alert-line" style="margin-top:4px; word-break:keep-all;"><b>매도 보류 · 적립 희석:</b> ' +
       dilutionList.map(function(d) { return d.key + ' (' + d.pct.toFixed(1) + '%)'; }).join(', ') +
-      ' — 손실/공포·초기 구간이므로 매도 대신 신규 적립금 투입으로 비중 희석을 우선합니다.</div>'
+      ' — 손실·공포 또는 1,000만 원 미만 초기 구간이므로 손절 매도 대신 신규 적립금 투입으로 비중 희석을 우선합니다.</div>'
     );
   }
 
