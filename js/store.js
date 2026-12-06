@@ -127,15 +127,15 @@ function isTaxFreeAccount(acct) {
 }
 
 function syncIsaInputsFromState() {
-  var annualMan = Math.round((Number(state.isaAnnualUsedKRW) || 0) / 10000);
-  var initMan = Math.round((Number(state.isaInitialBalanceKRW) || 0) / 10000);
+  var annualWon = Math.round(Number(state.isaAnnualUsedKRW) || 0);
+  var initWon = Math.round(Number(state.isaInitialBalanceKRW) || 0);
   ['isaAnnualUsedMan', 'portfolioIsaAnnualMan'].forEach(function(id) {
     var el = document.getElementById(id);
-    if (el && document.activeElement !== el) el.value = annualMan;
+    if (el && document.activeElement !== el) el.value = annualWon;
   });
   var initEl = document.getElementById('portfolioIsaBalanceMan');
   if (initEl && document.activeElement !== initEl) {
-    initEl.value = initMan;
+    initEl.value = initWon;
   }
 }
 
