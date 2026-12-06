@@ -659,6 +659,7 @@ function deductCashForBuyHolding(accountName, currencyCode, buyUnitAmount, fxRat
   }
 
   var acct = String(accountName || '일반계좌').trim() || '일반계좌';
+  var compactAcct = acct.replace(/\s+/g, '');
   var isUsd = String(currencyCode || 'KRW').toUpperCase() === 'USD';
   var cashSym = isUsd ? 'CASH_USD' : 'CASH_KRW';
   var fx = Number(fxRate) || Number(state.fxRate) || 1327.73;
@@ -667,8 +668,17 @@ function deductCashForBuyHolding(accountName, currencyCode, buyUnitAmount, fxRat
   var targetCashHolding = state.holdings.find(function(item) {
     if (!item) return false;
     var s = String(item.symbol || item.id || '').toUpperCase().trim();
-    return s === cashSym && String(item.account || '일반계좌').trim() === acct;
+    var itemAcctCompact = String(item.account || '일반계좌').trim().replace(/\s+/g, '');
+    return s === cashSym && itemAcctCompact === compactAcct;
   });
+
+  if (!targetCashHolding) {
+    targetCashHolding = state.holdings.find(function(item) {
+      if (!item) return false;
+      var s = String(item.symbol || item.id || '').toUpperCase().trim();
+      return s === cashSym && (Number(item.qty) || 0) >= needAmt - 0.00001;
+    });
+  }
 
   if (!targetCashHolding) return null;
 
@@ -1310,14 +1320,18 @@ function updateBuyPreview() {
   if (!box) return;
   if (activeTradeSide !== 'BUY') return;
 
+  var tradeableHoldings = (state.holdings || []).filter(function(x) {
+    return x && !isCashSymbol(String(x.symbol || x.id || '').toUpperCase().trim());
+  });
+
   var sel = document.getElementById('tradeTicker');
-  var h = sel ? state.holdings.find(function(x) { return x.id === sel.value; }) : null;
-  if (!h && Array.isArray(state.holdings) && state.holdings.length > 0) {
-    h = state.holdings[0];
+  var h = sel ? tradeableHoldings.find(function(x) { return x.id === sel.value; }) : null;
+  if (!h && tradeableHoldings.length > 0) {
+    h = tradeableHoldings[0];
   }
   if (!h) {
-    box.style.display = 'block';
     box.innerHTML = '<div>등록된 종목을 선택하면 예상 매수 금액이 표시됩니다.</div>';
+    box.style.display = 'block';
     return;
   }
 
@@ -1328,12 +1342,9 @@ function updateBuyPreview() {
   var qty = hasQtyInput ? rawQty : 0;
 
   var symU = String(h.symbol || h.id || '').toUpperCase().trim();
-  var isCashItem = isCashSymbol(symU);
   var parsedPrice = priceInp ? parseFloat(priceInp.value) : NaN;
   var fallbackPrice = Number(h.price) || Number(h.avgBuyPrice) || (state.regularPrices && (Number(state.regularPrices[symU]) || Number(state.regularPrices[h.id]))) || 0;
-  var buyPrice = isCashItem
-    ? getCashUnitPrice(symU)
-    : ((isFinite(parsedPrice) && parsedPrice > 0) ? parsedPrice : fallbackPrice);
+  var buyPrice = (isFinite(parsedPrice) && parsedPrice > 0) ? parsedPrice : fallbackPrice;
   if (!isFinite(buyPrice) || buyPrice < 0) buyPrice = 0;
 
   var fx = Number(state.fxRate) || 1327.73;
@@ -1361,18 +1372,16 @@ function updateBuyPreview() {
         ? ('1단위 기준: <b>' + usdText + ' <span style="color:#64748b;">(약 ' + krwText + ')</span></b> · 수량 입력 시 합산')
         : ('1단위 기준: <b>' + krwText + ' <span style="color:#64748b;">(약 ' + usdText + ')</span></b> · 수량 입력 시 합산'));
 
+  var st = getMatchingCashHoldingStatus(h.account || '일반계좌', h.currency || 'KRW', hasQtyInput ? totalUnitAmt : 0);
   var cashLine = '';
-  if (!isCashItem) {
-    var st = getMatchingCashHoldingStatus(h.account || '일반계좌', h.currency || 'KRW', hasQtyInput ? totalUnitAmt : 0);
-    if (!st.hasHolding) {
-      cashLine = '<div style="color:#64748b;">현금 차감: <b>미적용</b> (해당 계좌 현금 미등록 · 매수만 반영)</div>';
-    } else if (!hasQtyInput) {
-      cashLine = '<div style="color:#475569;">보유 현금: <b>' + formatCashShortAmt(st.availableQty, st.isUsd) + '</b> · 수량 입력 시 차감 예정 확인</div>';
-    } else if (st.canDeduct) {
-      cashLine = '<div style="color:#047857;">현금 차감 예정: <b>-' + formatCashShortAmt(totalUnitAmt, st.isUsd) + '</b> (잔고 ' + formatCashShortAmt(st.availableQty, st.isUsd) + ' → ' + formatCashShortAmt(st.remainingQty, st.isUsd) + ')</div>';
-    } else {
-      cashLine = '<div style="color:#b45309;">현금 차감 없음: <b>잔고 부족</b> (보유 ' + formatCashShortAmt(st.availableQty, st.isUsd) + ' < 필요 ' + formatCashShortAmt(totalUnitAmt, st.isUsd) + ' · 매수만 반영)</div>';
-    }
+  if (!st.hasHolding) {
+    cashLine = '<div style="color:#64748b;">현금 차감: <b>미적용</b> (해당 계좌 현금 미등록 · 매수만 반영)</div>';
+  } else if (!hasQtyInput) {
+    cashLine = '<div style="color:#475569;">보유 현금: <b>' + formatCashShortAmt(st.availableQty, st.isUsd) + '</b> · 수량 입력 시 차감 예정 확인</div>';
+  } else if (st.canDeduct) {
+    cashLine = '<div style="color:#047857;">현금 차감 예정: <b>-' + formatCashShortAmt(totalUnitAmt, st.isUsd) + '</b> (잔고 ' + formatCashShortAmt(st.availableQty, st.isUsd) + ' → ' + formatCashShortAmt(st.remainingQty, st.isUsd) + ')</div>';
+  } else {
+    cashLine = '<div style="color:#b45309;">현금 차감 없음: <b>잔고 부족</b> (보유 ' + formatCashShortAmt(st.availableQty, st.isUsd) + ' < 필요 ' + formatCashShortAmt(totalUnitAmt, st.isUsd) + ' · 매수만 반영)</div>';
   }
 
   box.innerHTML =
@@ -1531,28 +1540,41 @@ function renderDividendSection(divInfo, grandTotal) {
 function populateTradeSelect() {
   var sel = document.getElementById('tradeTicker');
   var dcaSel = document.getElementById('dcaTickerSelect');
-  var optsHtml = !state.holdings.length
+  var tradeableHoldings = (state.holdings || []).filter(function(h) {
+    return h && !isCashSymbol(String(h.symbol || h.id || '').toUpperCase().trim());
+  });
+
+  var optsHtml = !tradeableHoldings.length
     ? '<option value="">등록된 종목이 없습니다</option>'
-    : state.holdings.map(function(h) {
-        var symU = String(h.symbol || h.id || '').toUpperCase().trim();
+    : tradeableHoldings.map(function(h) {
         var unitLbl = getHoldingUnitLabel(h);
-        var avgTxt = isCashSymbol(symU)
-          ? (h.currency === 'USD' ? '단가 $1' : '단가 1원')
-          : (h.currency === 'USD'
-              ? '평단 $' + (Number(h.avgBuyPrice) || Number(h.price) || 0).toFixed(2)
-              : '평단 ' + Math.round(Number(h.avgBuyPrice) || Number(h.price) || 0).toLocaleString('ko-KR') + '원');
+        var avgTxt = h.currency === 'USD'
+          ? '평단 $' + (Number(h.avgBuyPrice) || Number(h.price) || 0).toFixed(2)
+          : '평단 ' + Math.round(Number(h.avgBuyPrice) || Number(h.price) || 0).toLocaleString('ko-KR') + '원';
         return '<option value="' + h.id + '">' + h.name + ' · ' + (h.account || '일반계좌') + ' (' + h.qty + unitLbl + ' · ' + avgTxt + ')</option>';
       }).join('');
 
   if (sel) {
     var cur = sel.value;
     sel.innerHTML = optsHtml;
-    if (cur && state.holdings.some(function(h) { return h.id === cur; })) sel.value = cur;
+    if (cur && tradeableHoldings.some(function(h) { return h.id === cur; })) sel.value = cur;
   }
   if (dcaSel) {
+    var allOptsHtml = !(state.holdings || []).length
+      ? '<option value="">등록된 종목이 없습니다</option>'
+      : (state.holdings || []).map(function(h) {
+          var symU = String(h.symbol || h.id || '').toUpperCase().trim();
+          var unitLbl = getHoldingUnitLabel(h);
+          var avgTxt = isCashSymbol(symU)
+            ? (h.currency === 'USD' ? '단가 $1' : '단가 1원')
+            : (h.currency === 'USD'
+                ? '평단 $' + (Number(h.avgBuyPrice) || Number(h.price) || 0).toFixed(2)
+                : '평단 ' + Math.round(Number(h.avgBuyPrice) || Number(h.price) || 0).toLocaleString('ko-KR') + '원');
+          return '<option value="' + h.id + '">' + h.name + ' · ' + (h.account || '일반계좌') + ' (' + h.qty + unitLbl + ' · ' + avgTxt + ')</option>';
+        }).join('');
     var curDca = dcaSel.value;
-    dcaSel.innerHTML = optsHtml;
-    if (curDca && state.holdings.some(function(h) { return h.id === curDca; })) dcaSel.value = curDca;
+    dcaSel.innerHTML = allOptsHtml;
+    if (curDca && (state.holdings || []).some(function(h) { return h.id === curDca; })) dcaSel.value = curDca;
   }
   prefillTradePrice();
 }
