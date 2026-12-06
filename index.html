@@ -12,7 +12,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" href="./icon-512.png" />
   <link rel="apple-touch-icon" href="./icon-512.png" />
-  <link rel="stylesheet" href="./styles.css?v=20261206_final_v1" />
+  <link rel="stylesheet" href="./styles.css?v=20261206_reset_split" />
 </head>
 <body>
 
@@ -41,6 +41,7 @@
     <span class="sync-text" id="syncStatus">시세·환율·차트 동기화 대기</span>
     <div style="display:flex; gap:6px; align-items:center;">
       <button type="button" class="btn-ghost" id="btnOpenManual">설명서</button>
+      <button type="button" class="btn-ghost" id="btnResetAll">초기화</button>
       <button type="button" class="btn-sync" id="btnSyncMarket">업데이트</button>
     </div>
   </div>
@@ -276,7 +277,7 @@
     <div class="panel-card">
       <div class="panel-header">
         <h2 class="panel-title">체결 이력</h2>
-        <button type="button" class="btn-ghost" id="btnResetAll">초기화</button>
+        <button type="button" class="btn-ghost" id="btnClearTradeLogs">초기화</button>
       </div>
       <div id="tradeLogList"></div>
     </div>
@@ -613,10 +614,10 @@
   })();
   </script>
 
-  <script src="./js/store.js?v=20261206_final_v1"></script>
-  <script src="./js/hybrid.js?v=20261206_final_v1"></script>
-  <script src="./js/charts.js?v=20261206_final_v1"></script>
-  <script src="./js/app.js?v=20261206_final_v1"></script>
+  <script src="./js/store.js?v=20261206_reset_split"></script>
+  <script src="./js/hybrid.js?v=20261206_reset_split"></script>
+  <script src="./js/charts.js?v=20261206_reset_split"></script>
+  <script src="./js/app.js?v=20261206_reset_split"></script>
   <script>
   (function() {
     function keepBuyPreviewVisible() {
