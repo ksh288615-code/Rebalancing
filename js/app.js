@@ -1359,6 +1359,68 @@ document.addEventListener('DOMContentLoaded', function() {
 
   document.getElementById('btnAddCustomStock').addEventListener('click', addCustomStock);
   document.getElementById('newTickerCode').addEventListener('keydown', function(e) { if (e.key === 'Enter') { e.preventDefault(); addCustomStock(); } });
+
+  function syncNewTickerCashMode() {
+    var codeInp = document.getElementById('newTickerCode');
+    var qtyLabel = document.getElementById('newTickerQtyLabel');
+    var qtyInp = document.getElementById('newTickerQty');
+    var avgGroup = document.getElementById('newTickerAvgCostGroup');
+    var divGrid = document.getElementById('newTickerDivGrid');
+    var guideBanner = document.getElementById('cashInputGuideBanner');
+    var submitBtn = document.getElementById('btnAddCustomStock');
+    if (!codeInp) return;
+
+    var raw = String(codeInp.value || '').trim().toUpperCase();
+    var isUsdCash = /^(달러현금|USD현금|CASH_USD|USD)$/.test(raw);
+    var isKrwCash = /^(현금|원화현금|예수금|CASH_KRW|CASH|KRW)$/.test(raw);
+    var isCashMode = isUsdCash || isKrwCash;
+
+    if (guideBanner) guideBanner.style.display = isCashMode ? 'block' : 'none';
+    if (avgGroup) avgGroup.style.display = isCashMode ? 'none' : 'block';
+    if (divGrid) divGrid.style.display = isCashMode ? 'none' : 'grid';
+
+    if (qtyLabel) {
+      qtyLabel.textContent = isUsdCash
+        ? '보유 달러 금액 ($)'
+        : (isKrwCash ? '보유 현금 금액 (원)' : '보유 수량 (주 / g)');
+    }
+    if (qtyInp) {
+      qtyInp.placeholder = isUsdCash
+        ? '예: 3000 ($)'
+        : (isKrwCash ? '예: 15000000 (원)' : '0');
+    }
+    if (submitBtn) {
+      submitBtn.textContent = isCashMode ? '현금 등록' : '종목 등록';
+    }
+  }
+
+  var quickCashBar = document.getElementById('quickCashPresetBar');
+  if (quickCashBar) {
+    quickCashBar.addEventListener('click', function(e) {
+      var btn = e.target.closest('[data-cashpreset]');
+      if (!btn) return;
+      var kind = btn.getAttribute('data-cashpreset');
+      var codeInp = document.getElementById('newTickerCode');
+      var qtyInp = document.getElementById('newTickerQty');
+      if (codeInp) {
+        codeInp.value = kind === 'USD' ? '달러현금' : '현금';
+      }
+      var buckets = Array.isArray(state.buckets) ? state.buckets : [];
+      var cashBucket = buckets.find(function(b) { return b && /현금|예수금|대기|cash/i.test(String(b.key || '')); });
+      var bucketSel = document.getElementById('newTickerBucket');
+      if (cashBucket && bucketSel) {
+        bucketSel.value = cashBucket.key;
+      }
+      syncNewTickerCashMode();
+      if (qtyInp) qtyInp.focus();
+    });
+  }
+
+  var newCodeInp = document.getElementById('newTickerCode');
+  if (newCodeInp) {
+    newCodeInp.addEventListener('input', syncNewTickerCashMode);
+  }
+
   document.getElementById('btnResetAll').addEventListener('click', resetAllData);
   document.getElementById('btnCopyReport').addEventListener('click', copyReport);
   var btnCopyAi = document.getElementById('btnCopyAiPrompt');
