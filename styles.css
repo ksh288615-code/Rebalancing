@@ -103,12 +103,13 @@ body {
 .side-btn.active-buy { background: var(--card); color: var(--accent); box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08); }
 .side-btn.active-sell { background: var(--card); color: var(--negative); box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08); }
 .sell-preview-box {
-  display: block;
-  visibility: visible;
+  display: block !important;
+  visibility: visible !important;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 9px;
   padding: 8px 10px;
+  margin-top: 9px;
   margin-bottom: 9px;
   font-size: 0.73rem;
   color: var(--subtext);
