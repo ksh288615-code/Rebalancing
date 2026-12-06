@@ -601,7 +601,9 @@ function renderAll() {
       var isCashItem = isCashSymbol(sym);
       var effPrice = isCashItem ? getCashUnitPrice(sym) : (Number(h.price) || 0);
       var mult = h.currency === 'USD' ? fx : 1, valKRW = h.qty * effPrice * mult, pKRW = getHoldingPrincipalKRW(h, fx);
-      var itemPnlKRW = valKRW - pKRW, itemRetPct = pKRW > 0 ? (itemPnlKRW / pKRW) * 100 : 0;
+      var hasActiveCash = isCashItem && valKRW > 0 && Number(h.qty) > 0;
+      var itemPnlKRW = hasActiveCash ? 0 : (valKRW - pKRW);
+      var itemRetPct = (!hasActiveCash && pKRW > 0) ? (itemPnlKRW / pKRW) * 100 : 0;
       var pnlClass = itemPnlKRW > 0 ? 'pnl-up' : (itemPnlKRW < 0 ? 'pnl-dn' : 'pnl-flat'), pnlSign = itemPnlKRW > 0 ? '+' : '';
       var isGold1g = isPhysicalGoldSymbol(sym), unitLabel = getHoldingUnitLabel(h);
       var extActive = isExtendedConnectedForHolding(h);
@@ -1447,7 +1449,8 @@ document.addEventListener('DOMContentLoaded', function() {
     newCodeInp.addEventListener('input', syncNewTickerCashMode);
   }
 
-  document.getElementById('btnResetAll').addEventListener('click', resetAllData);
+  var btnResetAllEl = document.getElementById('btnResetAll');
+  if (btnResetAllEl) btnResetAllEl.addEventListener('click', resetAllData);
   document.getElementById('btnCopyReport').addEventListener('click', copyReport);
   var btnCopyAi = document.getElementById('btnCopyAiPrompt');
   if (btnCopyAi) btnCopyAi.addEventListener('click', copyAiReviewPrompt);
