@@ -15,20 +15,22 @@ function evaluateBuyActionSignal(p) {
   var isEarlyStage = grandTotal > 0 && grandTotal < 10000000;
   var bucketRetPct = Number(p.retPct) || 0;
 
-  if (p.sellRecommend) {
-    var isLossInFearOrEarly = (isEarlyStage || bucketRetPct < 0) && isFearMarket;
-    if (isLossInFearOrEarly) {
+  if (p.sellRecommend || p.suppressSellForDilution) {
+    var shouldSuppress = !!p.suppressSellForDilution || ((isEarlyStage || bucketRetPct < 0 || isFearMarket) && p.sellRecommend);
+    if (shouldSuppress) {
       return {
         level: 'HOLD',
         badge: '매도 보류·적립 희석',
         reason: '손실/공포·초기 구간 손절 지양 → 신규 적립금으로 비중 희석'
       };
     }
-    return {
-      level: 'SELL',
-      badge: '매도·조절',
-      reason: '비중 초과 또는 목표 수익률 도달'
-    };
+    if (p.sellRecommend) {
+      return {
+        level: 'SELL',
+        badge: '매도·조절',
+        reason: '목표 대비 130%/30% 초과 또는 목표 수익률 도달'
+      };
+    }
   }
 
   if (p.bioAdverse) {
@@ -334,7 +336,7 @@ function renderAll() {
       ? '<span class="p-hold-pill">정리 ' + formatKRW(p.trimAmountKRW) + '</span>'
       : (p.eligible && p.allocKRW > 0
           ? '<span class="p-alloc-pill">' + formatKRW(p.allocKRW) + '</span>'
-          : '<span class="p-hold-pill">' + (p.bioAdverse ? '주의 보류' : (p.sellRecommend ? '적립 희석' : '관망/보류')) + '</span>');
+          : '<span class="p-hold-pill">' + (p.bioAdverse ? '주의 보류' : ((p.sellRecommend || p.suppressSellForDilution) ? '적립 희석' : '관망/보류')) + '</span>');
 
     var topBuy = p.buyCandidates && p.buyCandidates[0];
     var buyPickHtml = (!isTrimActive && p.eligible && topBuy)
@@ -380,9 +382,9 @@ function renderAll() {
           '<span class="sell-amount-strong">' + formatKRW(p.trimAmountKRW) + '</span>' +
           (sellListStr ? '<div class="sell-target-line">' + sellListStr + '</div>' : '') +
         '</div>';
-    } else if (p.sellRecommend) {
+    } else if (p.sellRecommend || p.suppressSellForDilution) {
       sellDetailHtml =
-        '<div class="p-qty-hint">비중 초과 신호가 있으나 손실/공포·초기 구간이므로 매도 대신 신규 적립금 투입으로 비중 희석을 우선합니다.</div>';
+        '<div class="p-qty-hint">초기 구간(1,000만 원 미만)이거나 손실·공포 구간이므로 매도 대신 신규 적립금 투입으로 비중 희석을 우선합니다.</div>';
     }
 
     return (
@@ -675,9 +677,11 @@ function copyAiReviewPrompt() {
     : { years: state.projYears || 10, points: [] };
   var lastP = proj.points && proj.points[proj.points.length - 1];
 
-  var computedYieldPct = (typeof divInfo.yieldPct === 'number' && !isNaN(divInfo.yieldPct) && divInfo.yieldPct > 0)
-    ? divInfo.yieldPct
-    : (res.grandTotal > 0 ? (((Number(divInfo.annualGrossKRW) || Number(divInfo.annualNetKRW) || 0) / res.grandTotal) * 100) : 0);
+  var computedYieldPct = (typeof divInfo.portfolioYieldPct === 'number' && !isNaN(divInfo.portfolioYieldPct) && divInfo.portfolioYieldPct > 0)
+    ? divInfo.portfolioYieldPct
+    : ((typeof divInfo.yieldPct === 'number' && !isNaN(divInfo.yieldPct) && divInfo.yieldPct > 0)
+        ? divInfo.yieldPct
+        : (res.grandTotal > 0 ? (((Number(divInfo.annualGrossKRW) || Number(divInfo.annualNetKRW) || 0) / res.grandTotal) * 100) : 0));
 
   var budgetMan = Number(state.todayBudgetMan);
   var budgetInp = document.getElementById('todayBudget');
@@ -707,7 +711,7 @@ function copyAiReviewPrompt() {
     var v = accountTotals[acct] || 0;
     var cnt = accountCounts[acct] || 0;
     if (v <= 0 && cnt === 0) {
-      return acct + ' 0원 (미보유)';
+      return acct + ' 0원 (미보유/미개설)';
     }
     var share = res.grandTotal > 0 ? ((v / res.grandTotal) * 100).toFixed(1) : '0.0';
     return acct + ' ' + formatKRW(v) + ' (' + share + '%, ' + cnt + '종목)';
@@ -742,25 +746,25 @@ function copyAiReviewPrompt() {
     '아래 내 현재 포트폴리오 현황과 버킷별 종목 구성을 보고 다음 5가지를 냉정하고 실전적으로 평가해 줘.',
     '',
     '[운용 원칙]',
-    '1. 비중 관리: 목표 비중 대비 30% 초과 시 리밸런싱 경고를 띄우되, 총자산 1,000만 원 미만 초기 구간이거나 손실(-%)·공포 구간에서는 기존 자산 손절매보다 \'신규 적립금 전액 우선 배분(무매도 리밸런싱)\'을 최우선 원칙으로 함.',
-    '2. 저점 매수: RSI·공포탐욕 기반 저점 우선 분할매수 (단, 동일 기초자산 중복 편중 경계).',
-    '3. 방어 및 스위칭: 방어 자산(KRX 금현물 등) 목표 비중 우선 확보. 금 비중이 목표의 50% 미만일 때는 하락장 스위칭을 보류하고 적립에만 집중하며, 이상 확보 시 나스닥 고점 대비 -15~-20% 하락 구간에서 단계적 스위칭 실행.',
-    '4. 절세 배분: 해외직접투자(일반계좌)는 성장주(매매차익, 연 250만 원 공제) 위주, 국내상장 해외ETF(중개형 ISA·연금저축)는 고배당·커버드콜(배당소득세 절세) 위주 배치.',
+    '1. 비중 관리: 목표 비중의 130%(예: 목표 25% 기준 32.5%, 앱 경고선 30%) 초과 시 리밸런싱 경고를 띄우되, 총자산 1,000만 원 미만 초기 구간이거나 손실(-%)·공포 구간에서는 기존 자산 손절매보다 \'신규 적립금 우선 배분(무매도 리밸런싱)\'을 최우선으로 함. (1,000만 원 이상이라도 손실·공포 구간에는 손절매식 리밸런싱을 지양하고 수익+과열 구간만 부분 조절 검토)',
+    '2. 저점 매수: RSI·공포탐욕 기반 저점 우선 분할매수 (단, 버킷을 초월한 동일 기초자산 중복·레버리지 편중 경계).',
+    '3. 방어 및 스위칭: 방어 자산(KRX 금현물 등) 목표 비중 우선 확보. 금 비중이 목표의 50% 미만일 때는 하락장 스위칭을 보류하고 적립에 집중하며, 50% 이상 확보 시 나스닥 고점 대비 -15~-20% 하락 구간에서 단계적 스위칭 실행.',
+    '4. 절세 배분: 일반계좌(해외직접투자)는 성장주(매매차익, 연 250만 원 공제) 위주, 중개형 ISA·연금저축은 고배당·커버드콜(배당소득세 절세) 위주, 금 현물은 KRX 금현물 계좌 위주로 배치.',
     '',
     '[산식 및 데이터 안내]',
     '- 버킷 RSI·점수·매수/매도 시그널은 앱의 통합 우선순위 산식(비중 괴리·RSI·변동성·수익률·심리 반영) 기준이며, 연배당률은 연간 예상 배당/총평가액 기준임.',
-    '- [3. 매수 우선순위]의 배분 금액은 현재 가용 예수금(또는 이번 회차 투입 예정금) 기준임.',
+    '- 가용 예수금(' + formatKRW(availableCashKRW) + ')은 이번 회차 즉시 투입 예정 현금이며, 총평가액(' + formatKRW(res.grandTotal) + ')은 현재 보유 종목 평가액 기준임.',
     '',
     '[평가 요청 5가지]',
-    '1) 버킷별 목표 비중 대비 괴리율 분석 및 30% 초과 버킷에 대한 \'매도 실행 vs 신규 적립금 희석\' 적합성 판정',
-    '2) 버킷을 초월한 기초자산(나스닥100 등) 실질 중복·레버리지 편중도 진단 및 오늘 추가 매수 우선순위 검증',
-    '3) 방어 자산(금 현물 등) 현재 달성도 평가 및 향후 지수 급락 시 스위칭 가동이 가능해지는 최소 확보 기준선 제시',
-    '4) 계좌별(일반계좌·중개형 ISA·연금저축·금현물계좌) 현재 종목 배치의 세무적 적정성 및 배당·양도세 절세 개선점',
-    '5) 1단계(월 ' + step1Man + '만 원) 적립 기간 동안 목표 비중을 달성하기 위한 월별 구체적 매수·리밸런싱 액션 플랜',
+    '1) 버킷별 목표 비중 대비 괴리율 분석 및 초과비중(목표 130% / 30% 기준) 버킷에 대한 \'매도 실행 vs 신규 적립금 희석\' 적합성 판정',
+    '2) 버킷을 초월한 기초자산(나스닥100 등) 실질 중복·레버리지 편중도 진단 및 당일 가용 예수금(' + formatKRW(availableCashKRW) + ') 매수 배분 검증',
+    '3) 방어 자산(금 현물 등) 현재 달성도 평가 및 스위칭 가동이 가능해지는 최소 확보 기준선(목표의 50% 도달 시점·금액) 제시',
+    '4) 계좌별(일반계좌·중개형 ISA·연금저축·금현물계좌) 현재 종목 배치의 세무적 적정성 및 미개설/0원 계좌 활용·절세 개선점',
+    '5) 1단계(월 ' + step1Man + '만 원 적립, ' + step2AfterYr + '년 후 2단계 월 ' + step2Man + '만 원 전환 전까지) 기간 동안 괴리를 줄이고 핵심 비중을 채우기 위한 월별 구체적 매수·리밸런싱 액션 플랜',
     '',
     '=== [1. 계좌·자산 총괄] ===',
     '- 총평가액: ' + formatKRW(res.grandTotal) + ' / 총원금: ' + formatKRW(res.totalPrincipalKRW) + ' / 손익: ' + pnlSign + formatKRW(res.totalPnlKRW) + ' (' + pnlSign + res.totalReturnPct.toFixed(2) + '%)',
-    '- 가용 예수금(투입 예정금): ' + formatKRW(availableCashKRW),
+    '- 가용 예수금(투입 예정금): ' + formatKRW(availableCashKRW) + ' (보유 종목 평가액과 별도 기준)',
     '- 계좌별 현황: ' + accountSummaryParts.join(' · '),
     '- 환율 기준: USD/KRW ' + Number(state.fxRate || 1327.73).toLocaleString('ko-KR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '원',
     '- 시장 심리: 미국 공포·탐욕 ' + getFearGreedLabel(state.fearGreed) + ' · 코인 공탐 ' + getFearGreedLabel(state.cryptoFearGreed),
@@ -779,13 +783,16 @@ function copyAiReviewPrompt() {
     var gapPct = bPct - tPct;
     var gapSign = gapPct > 0 ? '+' : '';
     var bRetSign = bRet > 0 ? '+' : '';
-    var over30Txt = (res.grandTotal > 0 && bPct > 30) ? ' [30%초과]' : '';
+    var over130Cut = Math.max(30, tPct * 1.3);
+    var overTag = (res.grandTotal > 0 && bPct > over130Cut)
+      ? ' [130%/30%초과]'
+      : ((res.grandTotal > 0 && bPct > 30) ? ' [30%초과]' : '');
 
     var prioMatch = priorities.find(function(p) { return p.key === b.key; });
     var extraMeta = prioMatch ? (' · 산식RSI ' + prioMatch.rsi + ' · 산식점수 ' + prioMatch.score + '점') : '';
 
     lines.push(
-      '■ 버킷: ' + b.key + over30Txt +
+      '■ 버킷: ' + b.key + overTag +
       ' | 현재 ' + bPct.toFixed(1) + '% (목표 ' + tPct.toFixed(1) + '%, 괴리 ' + gapSign + gapPct.toFixed(1) + '%p)' +
       ' | 평가 ' + formatKRW(bVal) + ' (원금 ' + formatKRW(bPrin) + ', ' + bRetSign + bRet.toFixed(1) + '%)' +
       extraMeta
@@ -832,7 +839,7 @@ function copyAiReviewPrompt() {
       : '';
     var sellTxt = p.sellRecommend
       ? ' · 매도신호(' + (p.sellReasons || []).join(', ') + ', 정리 ' + formatKRW(p.trimAmountKRW || 0) + ')'
-      : '';
+      : (p.suppressSellForDilution ? ' · 매도보류(적립희석 우선)' : '');
     lines.push(
       (idx + 1) + '순위 ' + p.key +
       ' [' + sig.badge + ']' +
