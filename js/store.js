@@ -128,8 +128,6 @@ function isCashSymbol(sym) {
 }
 
 function getCashUnitPrice(sym) {
-  var u = String(sym || '').toUpperCase().trim();
-  if (u === 'CASH_USD') return 1;
   return 1;
 }
 
@@ -159,28 +157,24 @@ function getHoldingAccountCategory(item) {
   return resolveAccountCategory(item.account || '일반계좌');
 }
 
-function sanitizeAccountParts(rawText, acctCat) {
-  var s = String(rawText || '').trim();
-  if (!s) return [];
-  var parts = s
+function formatAccountBadgeText(item) {
+  if (!item) return '일반계좌';
+  var acctCat = getHoldingAccountCategory(item);
+  var rawAcct = String(item.account || '').trim();
+  if (!rawAcct || rawAcct === acctCat) return acctCat;
+
+  var parts = rawAcct
     .split(/[·/|+]+/)
-    .map(function(p) { return p.trim(); })
+    .map(function(s) { return s.trim(); })
     .filter(Boolean);
+
   var cleaned = [];
   parts.forEach(function(part) {
     var norm = resolveAccountCategory(part);
     if (norm === acctCat && part !== acctCat && parts.indexOf(acctCat) !== -1) return;
     if (cleaned.indexOf(part) === -1) cleaned.push(part);
   });
-  return cleaned;
-}
 
-function formatAccountBadgeText(item) {
-  if (!item) return '일반계좌';
-  var acctCat = getHoldingAccountCategory(item);
-  var rawAcct = String(item.account || '').trim();
-  if (!rawAcct || rawAcct === acctCat) return acctCat;
-  var cleaned = sanitizeAccountParts(rawAcct, acctCat);
   if (cleaned.indexOf(acctCat) === -1) cleaned.push(acctCat);
   return cleaned.length ? cleaned.join(' · ') : acctCat;
 }
@@ -198,7 +192,19 @@ function buildEffectiveAccountLabel(accountType, customAccount) {
   var typeClean = resolveAccountCategory(accountType || '일반계좌');
   var customClean = String(customAccount || '').trim();
   if (!customClean) return typeClean;
-  var cleaned = sanitizeAccountParts(customClean, typeClean);
+
+  var parts = customClean
+    .split(/[·/|+]+/)
+    .map(function(s) { return s.trim(); })
+    .filter(Boolean);
+
+  var cleaned = [];
+  parts.forEach(function(part) {
+    var norm = resolveAccountCategory(part);
+    if (norm === typeClean && part !== typeClean && parts.indexOf(typeClean) !== -1) return;
+    if (cleaned.indexOf(part) === -1) cleaned.push(part);
+  });
+
   if (cleaned.indexOf(typeClean) === -1) cleaned.push(typeClean);
   return cleaned.length ? cleaned.join(' · ') : typeClean;
 }
@@ -528,21 +534,6 @@ function showToast(msg) {
   var t = document.getElementById('toast');
   if (!t) return;
   t.textContent = msg;
-  t.style.position = 'fixed';
-  t.style.bottom = '20px';
-  t.style.left = '50%';
-  t.style.right = 'auto';
-  t.style.transform = 'translateX(-50%)';
-  t.style.width = 'auto';
-  t.style.maxWidth = 'calc(100vw - 24px)';
-  t.style.boxSizing = 'border-box';
-  t.style.whiteSpace = 'normal';
-  t.style.overflow = 'visible';
-  t.style.textOverflow = 'clip';
-  t.style.wordBreak = 'keep-all';
-  t.style.overflowWrap = 'anywhere';
-  t.style.textAlign = 'center';
-  t.style.lineHeight = '1.35';
   t.style.display = 'block';
   clearTimeout(window._toastTimer);
   window._toastTimer = setTimeout(function() { t.style.display = 'none'; }, 2800);
@@ -677,9 +668,6 @@ function isExtendedConnectedForHolding(h) {
 }
 
 function resolvePreferredCashBucketKey(fallbackBucketKey) {
-  if (typeof ensureBucketsAndIndicators === 'function' && typeof state !== 'undefined' && state) {
-    ensureBucketsAndIndicators(state);
-  }
   var buckets = (typeof state !== 'undefined' && state && Array.isArray(state.buckets)) ? state.buckets : [];
   var cashBucket = buckets.find(function(b) {
     return b && /현금|예수금|대기|cash/i.test(String(b.key || ''));
@@ -694,9 +682,6 @@ function resolvePreferredCashBucketKey(fallbackBucketKey) {
 function creditProceedsToCashHolding(accountName, currencyCode, proceedsUnitAmount, fallbackBucketKey, fxRate, sourceAssetName, accountCategoryHint) {
   var addUnitAmt = Number(proceedsUnitAmount) || 0;
   if (!isFinite(addUnitAmt) || addUnitAmt <= 0) return null;
-  if (typeof ensureBucketsAndIndicators === 'function' && typeof state !== 'undefined' && state) {
-    ensureBucketsAndIndicators(state);
-  }
 
   var acct = String(accountName || '일반계좌').trim() || '일반계좌';
   var targetCat = resolveAccountCategory(accountCategoryHint || acct);
@@ -709,7 +694,6 @@ function creditProceedsToCashHolding(accountName, currencyCode, proceedsUnitAmou
 
   var addPrincipalKRW = Math.round(addQty * (isUsd ? fx : 1));
   var targetBucket = resolvePreferredCashBucketKey(fallbackBucketKey);
-
   var found = findCashHoldingCandidate(acct, currencyCode, 0, targetCat);
   var targetCashHolding = found.holding;
 
@@ -730,58 +714,27 @@ function creditProceedsToCashHolding(accountName, currencyCode, proceedsUnitAmou
     targetCashHolding.accountCategory = getHoldingAccountCategory(targetCashHolding);
     if (!targetCashHolding.bucket) targetCashHolding.bucket = targetBucket;
     targetCashHolding.principalKRW = Math.round(nextQ * (isUsd ? fx : 1));
-
-    var reasonLabel = (found.matchedAccountType === 'SAME_CATEGORY' && acct !== targetCashHolding.account)
-      ? ((sourceAssetName ? sourceAssetName + ' (' + acct + ') ' : acct + ' ') + '매도 합산')
-      : (sourceAssetName ? sourceAssetName + ' 매도 합산' : '매도 대금 합산');
-
+    var reasonLabel = sourceAssetName ? sourceAssetName + ' 매도 합산' : '매도 대금 합산';
     markCashHoldingChanged(targetCashHolding, addQty, isUsd, reasonLabel, missingIsaCashWarning);
-    return {
-      cashId: targetCashHolding.id,
-      addedQty: addQty,
-      addedPrincipalKRW: addPrincipalKRW,
-      currency: isUsd ? 'USD' : 'KRW',
-      bucket: targetCashHolding.bucket,
-      name: targetCashHolding.name || cashName
-    };
+    return { cashId: targetCashHolding.id, addedQty: addQty, addedPrincipalKRW: addPrincipalKRW, currency: isUsd ? 'USD' : 'KRW', bucket: targetCashHolding.bucket, name: targetCashHolding.name || cashName };
   }
 
   var createdAcct = targetCat === '중개형 ISA' ? '일반계좌' : targetCat;
   var newId = 'CASH_' + cashSym + '_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
   var newCashObj = {
-    id: newId,
-    symbol: cashSym,
-    name: cashName,
-    bucket: targetBucket,
-    account: createdAcct,
-    accountCategory: resolveAccountCategory(createdAcct),
-    currency: isUsd ? 'USD' : 'KRW',
-    qty: addQty,
-    price: 1,
-    avgBuyPrice: 1,
-    principalKRW: addPrincipalKRW,
-    divYield: 0,
-    divFreq: 'none',
-    builtIn: false
+    id: newId, symbol: cashSym, name: cashName, bucket: targetBucket,
+    account: createdAcct, accountCategory: resolveAccountCategory(createdAcct),
+    currency: isUsd ? 'USD' : 'KRW', qty: addQty, price: 1, avgBuyPrice: 1,
+    principalKRW: addPrincipalKRW, divYield: 0, divFreq: 'none', builtIn: false
   };
   markCashHoldingChanged(newCashObj, addQty, isUsd, sourceAssetName ? sourceAssetName + ' 매도 합산' : '매도 대금 합산', missingIsaCashWarning);
   state.holdings.push(newCashObj);
-  return {
-    cashId: newId,
-    addedQty: addQty,
-    addedPrincipalKRW: addPrincipalKRW,
-    currency: isUsd ? 'USD' : 'KRW',
-    bucket: targetBucket,
-    name: cashName
-  };
+  return { cashId: newId, addedQty: addQty, addedPrincipalKRW: addPrincipalKRW, currency: isUsd ? 'USD' : 'KRW', bucket: targetBucket, name: cashName };
 }
 
 function deductCashForBuyHolding(accountName, currencyCode, buyUnitAmount, fxRate, targetAssetName, accountCategoryHint) {
   var needAmt = Number(buyUnitAmount) || 0;
   if (!isFinite(needAmt) || needAmt <= 0) return null;
-  if (typeof ensureBucketsAndIndicators === 'function' && typeof state !== 'undefined' && state) {
-    ensureBucketsAndIndicators(state);
-  }
 
   var acct = String(accountName || '일반계좌').trim() || '일반계좌';
   var targetCat = resolveAccountCategory(accountCategoryHint || acct);
@@ -794,9 +747,7 @@ function deductCashForBuyHolding(accountName, currencyCode, buyUnitAmount, fxRat
   if (!targetCashHolding) return null;
 
   var curCashQty = Number(targetCashHolding.qty) || 0;
-  if (!isFinite(curCashQty) || curCashQty < needAmt - 0.00001) {
-    return null;
-  }
+  if (!isFinite(curCashQty) || curCashQty < needAmt - 0.00001) return null;
 
   var deductQty = Number(Math.min(curCashQty, needAmt).toFixed(isUsd ? 4 : 0));
   if (!isFinite(deductQty) || deductQty <= 0) return null;
@@ -810,19 +761,10 @@ function deductCashForBuyHolding(accountName, currencyCode, buyUnitAmount, fxRat
   targetCashHolding.divFreq = 'none';
   targetCashHolding.principalKRW = Math.round(nextCashQty * (isUsd ? fx : 1));
 
-  if (nextCashQty <= 0) {
-    clearCashChangeMarks(targetCashHolding);
-  } else {
-    markCashHoldingChanged(targetCashHolding, -deductQty, isUsd, targetAssetName ? targetAssetName + ' 매수 차감' : '매수 대금 차감', '');
-  }
+  if (nextCashQty <= 0) clearCashChangeMarks(targetCashHolding);
+  else markCashHoldingChanged(targetCashHolding, -deductQty, isUsd, targetAssetName ? targetAssetName + ' 매수 차감' : '매수 대금 차감', '');
 
-  return {
-    cashId: targetCashHolding.id,
-    deductedQty: deductQty,
-    remainingQty: nextCashQty,
-    currency: isUsd ? 'USD' : 'KRW',
-    name: targetCashHolding.name || (isUsd ? '달러 현금 (USD)' : '원화 현금 (KRW)')
-  };
+  return { cashId: targetCashHolding.id, deductedQty: deductQty, remainingQty: nextCashQty, currency: isUsd ? 'USD' : 'KRW', name: targetCashHolding.name || (isUsd ? '달러 현금 (USD)' : '원화 현금 (KRW)') };
 }
 
 function mergeSameSymbolHoldings(symbolKey) {
@@ -831,10 +773,7 @@ function mergeSameSymbolHoldings(symbolKey) {
   var matched = state.holdings.filter(function(h) {
     return String(h.symbol || h.id || '').toUpperCase().trim() === targetSym;
   });
-  if (matched.length < 2) {
-    showToast('합칠 동일 종목이 2개 이상 필요합니다');
-    return;
-  }
+  if (matched.length < 2) { showToast('합칠 동일 종목이 2개 이상 필요합니다'); return; }
 
   var primary = matched[0];
   var fx = Number(state.fxRate) || 1327.73;
@@ -872,9 +811,7 @@ function mergeSameSymbolHoldings(symbolKey) {
   state.logs.forEach(function(l) { if (l && secondaryIds.indexOf(l.tickerId) !== -1) l.tickerId = primary.id; });
   state.dcaRules.forEach(function(r) { if (r && secondaryIds.indexOf(r.tickerId) !== -1) r.tickerId = primary.id; });
 
-  saveState();
-  populateTradeSelect();
-  renderAll();
+  saveState(); populateTradeSelect(); renderAll();
   showToast(primary.name + ' ' + matched.length + '개 계좌 항목이 합쳐졌습니다');
 }
 
@@ -883,10 +820,7 @@ function splitMergedHolding(holdingId) {
   if (idx === -1) return;
   var target = state.holdings[idx];
   var snapList = Array.isArray(target.splitSnapshot) ? target.splitSnapshot : [];
-  if (!snapList.length) {
-    showToast('합치기 이력이 있는 항목만 원래 계좌별로 분리할 수 있습니다');
-    return;
-  }
+  if (!snapList.length) { showToast('합치기 이력이 있는 항목만 원래 계좌별로 분리할 수 있습니다'); return; }
 
   var fx = Number(state.fxRate) || 1327.73;
   var snapTotalQty = snapList.reduce(function(s, it) { return s + (Number(it.qty) || 0); }, 0);
@@ -918,9 +852,7 @@ function splitMergedHolding(holdingId) {
   state.dcaRules.forEach(function(r) { if (r && secondaryIds.indexOf(r.tickerId) !== -1) r.tickerId = restored[0].id; });
 
   state.holdings.splice.apply(state.holdings, [idx, 1].concat(restored));
-  saveState();
-  populateTradeSelect();
-  renderAll();
+  saveState(); populateTradeSelect(); renderAll();
   showToast(target.name + ' 항목이 ' + restored.length + '개 계좌로 분리되었습니다');
 }
 
@@ -1019,9 +951,7 @@ function executeDcaForRule(rule, occurrencesCount, customLabel) {
 
   var isIsaTrade = isIsaAccountName(getHoldingAccountCategory(h));
   var prevIsaBal = Math.max(0, Math.round(Number(state.isaInitialBalanceKRW) || 0));
-  if (isIsaTrade) {
-    adjustAnnualIsaDeposit(addedPrincipalKRW);
-  }
+  if (isIsaTrade) adjustAnnualIsaDeposit(addedPrincipalKRW);
   var nextIsaBal = Math.max(0, Math.round(Number(state.isaInitialBalanceKRW) || 0));
   var isaBalDelta = isIsaTrade ? Math.max(0, nextIsaBal - prevIsaBal) : 0;
 
@@ -1326,11 +1256,7 @@ function computeCapitalGainsTax() {
     return l && l.side === 'SELL' && (!l.year || Number(l.year) === curYear);
   });
 
-  var taxableNetGainKRW = 0;
-  var taxableGrossGainKRW = 0;
-  var taxableLossKRW = 0;
-  var exemptGainKRW = 0;
-
+  var taxableNetGainKRW = 0, taxableGrossGainKRW = 0, taxableLossKRW = 0, exemptGainKRW = 0;
   sellLogs.forEach(function(l) {
     var gain = Number(l.realizedGainKRW) || 0;
     if (!isFinite(gain)) gain = 0;
@@ -1344,12 +1270,10 @@ function computeCapitalGainsTax() {
     }
   });
 
-  var unrealizedGainKRW = 0;
-  var unrealizedLossKRW = 0;
+  var unrealizedGainKRW = 0, unrealizedLossKRW = 0;
   (state.holdings || []).forEach(function(h) {
     if (!h || !isOverseasCgtSubject(h)) return;
-    var qty = Number(h.qty) || 0;
-    var price = Number(h.price) || 0;
+    var qty = Number(h.qty) || 0, price = Number(h.price) || 0;
     if (!isFinite(qty)) qty = 0;
     if (!isFinite(price)) price = 0;
     var mult = h.currency === 'USD' ? fx : 1;
@@ -1367,8 +1291,6 @@ function computeCapitalGainsTax() {
   var taxBaseKRW = Math.max(0, safeNetGain - CGT_BASIC_DEDUCTION_KRW);
   var safeUnrealizedGain = Math.round(Number(unrealizedGainKRW) || 0);
   var safeUnrealizedLoss = Math.round(Number(unrealizedLossKRW) || 0);
-  if (!isFinite(safeUnrealizedGain)) safeUnrealizedGain = 0;
-  if (!isFinite(safeUnrealizedLoss)) safeUnrealizedLoss = 0;
 
   return {
     year: curYear,
@@ -1404,11 +1326,8 @@ function renderCapitalGainsSection(cgt) {
 
   var netColor = netGain > 0 ? '#b91c1c' : (netGain < 0 ? '#1d4ed8' : '#0f172a');
   var taxColor = estTax > 0 ? '#b91c1c' : '#047857';
-
   var taxFreeCapKRW = Math.min(remDed, unGain);
-  if (!isFinite(taxFreeCapKRW)) taxFreeCapKRW = 0;
   var lossHarvestCapKRW = Math.min(taxBase, unLoss);
-  if (!isFinite(lossHarvestCapKRW)) lossHarvestCapKRW = 0;
   var estTaxSavedKRW = Math.round(lossHarvestCapKRW * CGT_TAX_RATE);
 
   var simGuidance = taxBase > 0
@@ -1440,12 +1359,9 @@ function updateBuyPreview() {
   var tradeableHoldings = (state.holdings || []).filter(function(x) {
     return x && !isCashSymbol(String(x.symbol || x.id || '').toUpperCase().trim());
   });
-
   var sel = document.getElementById('tradeTicker');
   var h = sel ? tradeableHoldings.find(function(x) { return x.id === sel.value; }) : null;
-  if (!h && tradeableHoldings.length > 0) {
-    h = tradeableHoldings[0];
-  }
+  if (!h && tradeableHoldings.length > 0) h = tradeableHoldings[0];
   if (!h) {
     box.innerHTML = '<div>등록된 종목을 선택하면 예상 매수 금액이 표시됩니다.</div>';
     box.style.display = 'block';
@@ -1470,16 +1386,13 @@ function updateBuyPreview() {
   var totalUnitAmt = qty * buyPrice;
   var unitPriceUsd = h.currency === 'USD' ? buyPrice : (buyPrice / fx);
   var unitPriceKrw = h.currency === 'USD' ? (buyPrice * fx) : buyPrice;
-
   var usdAmt = hasQtyInput ? (h.currency === 'USD' ? totalUnitAmt : (totalUnitAmt / fx)) : unitPriceUsd;
   var krwAmt = hasQtyInput ? (h.currency === 'USD' ? (totalUnitAmt * fx) : totalUnitAmt) : unitPriceKrw;
 
   var usdText = (isFinite(usdAmt) && usdAmt > 0)
     ? ('$' + usdAmt.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
     : '$0.00';
-  var krwText = (isFinite(krwAmt) && krwAmt > 0)
-    ? formatKRW(krwAmt)
-    : '0원';
+  var krwText = (isFinite(krwAmt) && krwAmt > 0) ? formatKRW(krwAmt) : '0원';
 
   var amountLine = hasQtyInput
     ? (h.currency === 'USD'
@@ -1910,9 +1823,7 @@ function submitTrade() {
 
     var isIsaTrade = !isCashItem && isIsaAccountName(acctCat);
     var prevIsaBal = Math.max(0, Math.round(Number(state.isaInitialBalanceKRW) || 0));
-    if (isIsaTrade) {
-      adjustAnnualIsaDeposit(addedPrincipalKRW);
-    }
+    if (isIsaTrade) adjustAnnualIsaDeposit(addedPrincipalKRW);
     var nextIsaBal = Math.max(0, Math.round(Number(state.isaInitialBalanceKRW) || 0));
     var isaBalDelta = isIsaTrade ? Math.max(0, nextIsaBal - prevIsaBal) : 0;
 
@@ -2001,9 +1912,7 @@ function deleteLog(logId) {
 
   state.logs.splice(idx, 1);
   if (typeof syncIsaInputsFromState === 'function') syncIsaInputsFromState();
-  saveState();
-  populateTradeSelect();
-  renderAll();
+  saveState(); populateTradeSelect(); renderAll();
   showToast('체결 내역이 취소되었습니다');
 }
 
@@ -2011,10 +1920,7 @@ function promptAdjustPrincipal(id) {
   var h = state.holdings.find(function(x) { return x.id === id; });
   if (!h) return;
   var symU = String(h.symbol || h.id || '').toUpperCase().trim();
-  if (isCashSymbol(symU)) {
-    showToast('현금 항목은 수량(금액) 변경으로 바로 반영됩니다');
-    return;
-  }
+  if (isCashSymbol(symU)) { showToast('현금 항목은 수량(금액) 변경으로 바로 반영됩니다'); return; }
   var fx = Number(state.fxRate) || 1327.73;
   var curP = getHoldingPrincipalKRW(h, fx);
   var input = prompt(h.name + ' (' + formatAccountBadgeText(h) + ') 순투입 원금을 보정하시겠습니까?\n(현재 원금: ' + curP.toLocaleString('ko-KR') + '원)', String(curP));
@@ -2071,7 +1977,7 @@ function updateHoldingDirect(id, field, val) {
         h.principalKRW = Math.round(num * avgCost * mult);
       }
     } else if (field === 'divYield') {
-      if (isCashSymbol(symU)) { num = 0; }
+      if (isCashSymbol(symU)) num = 0;
       h.divManual = true;
     }
     h[field] = num;
@@ -2114,12 +2020,8 @@ function computeRecommendedCashAllocation(bucketStats, grandTotal, fx) {
     var symU = String(h.symbol || h.id || '').toUpperCase().trim();
     var p = isCashSymbol(symU) ? getCashUnitPrice(symU) : (Number(h.price) || 0);
     var val = Math.max(0, (Number(h.qty) || 0) * p * (h.currency === 'USD' ? safeFx : 1));
-    if (isCashSymbol(symU) || /현금|예수금|cash/i.test(String(h.name || ''))) {
-      actualCashKRW += val;
-    }
-    if (isPhysicalGoldSymbol(symU) || /금현물|gold/i.test(String(h.name || ''))) {
-      goldKRW += val;
-    }
+    if (isCashSymbol(symU) || /현금|예수금|cash/i.test(String(h.name || ''))) actualCashKRW += val;
+    if (isPhysicalGoldSymbol(symU) || /금현물|gold/i.test(String(h.name || ''))) goldKRW += val;
   });
 
   var hasOverweightGainBucket = false;
@@ -2131,9 +2033,7 @@ function computeRecommendedCashAllocation(bucketStats, grandTotal, fx) {
     var bRet = (bucketStats && bucketStats.returnPctTotals && bucketStats.returnPctTotals[b.key]) || 0;
     var bPct = safeGrand > 0 ? (bVal / safeGrand) * 100 : 0;
     var tPct = typeof b.targetPct === 'number' ? b.targetPct : getEqualTargetPct(bucketCount);
-    if (safeGrand > 0 && (bPct > overCut || bPct > tPct * 1.3) && bRet > 0) {
-      hasOverweightGainBucket = true;
-    }
+    if (safeGrand > 0 && (bPct > overCut || bPct > tPct * 1.3) && bRet > 0) hasOverweightGainBucket = true;
   });
 
   var budgetInp = document.getElementById('todayBudget');
@@ -2161,9 +2061,7 @@ function computeRecommendedCashAllocation(bucketStats, grandTotal, fx) {
     guide = '실제 현금(' + actualPct.toFixed(1) + '%)이 추천(' + recPct.toFixed(1) + '%) 수준에 부합';
   }
 
-  var goldBucket = (state.buckets || []).find(function(b) {
-    return b && /금|gold|헤지/i.test(String(b.key || ''));
-  });
+  var goldBucket = (state.buckets || []).find(function(b) { return b && /금|gold|헤지/i.test(String(b.key || '')); });
   var goldTargetPct = goldBucket ? (Number(goldBucket.targetPct) || 25) : 25;
   var goldPct = safeGrand > 0 ? (goldKRW / safeGrand) * 100 : 0;
   var goldNote = (dd <= -15 && goldPct < goldTargetPct * 0.5)
@@ -2176,10 +2074,6 @@ function computeRecommendedCashAllocation(bucketStats, grandTotal, fx) {
     actualCashKRW: Math.round(actualCashKRW),
     recAmountKRW: recAmountKRW,
     gapPct: gapPct,
-    moodDelta: moodDelta,
-    ddDelta: ddDelta,
-    portDelta: portDelta,
-    isEarlyOrLoss: isEarlyOrLoss,
     guide: guide + goldNote
   };
 }
@@ -2190,10 +2084,7 @@ function applyCashTargetPctToBuckets(targetCashPct) {
   var buckets = state.buckets || [];
   if (!buckets.length) return;
 
-  var cashBucket = buckets.find(function(b) {
-    return b && /현금|예수금|대기|cash/i.test(String(b.key || ''));
-  });
-
+  var cashBucket = buckets.find(function(b) { return b && /현금|예수금|대기|cash/i.test(String(b.key || '')); });
   if (cashBucket) {
     cashBucket.targetPct = cleanCashPct;
     var others = buckets.filter(function(b) { return b.key !== cashBucket.key; });
@@ -2202,9 +2093,8 @@ function applyCashTargetPctToBuckets(targetCashPct) {
     if (others.length) {
       var acc = 0;
       others.forEach(function(b, idx) {
-        if (idx === others.length - 1) {
-          b.targetPct = Math.max(0, Number((remainPct - acc).toFixed(1)));
-        } else {
+        if (idx === others.length - 1) b.targetPct = Math.max(0, Number((remainPct - acc).toFixed(1)));
+        else {
           var share = otherSum > 0 ? ((Number(b.targetPct) || 0) / otherSum) : (1 / others.length);
           var v = Number((remainPct * share).toFixed(1));
           b.targetPct = v;
@@ -2222,20 +2112,14 @@ function applyCashTargetPctToBuckets(targetCashPct) {
   var scale = nonCashSum > 0 ? ((100 - cleanCashPct) / nonCashSum) : 0;
   var accAll = 0;
   buckets.forEach(function(b, idx) {
-    if (idx === buckets.length - 1) {
-      b.targetPct = Math.max(0, Number((100 - cleanCashPct - accAll).toFixed(1)));
-    } else {
+    if (idx === buckets.length - 1) b.targetPct = Math.max(0, Number((100 - cleanCashPct - accAll).toFixed(1)));
+    else {
       var nextV = Number(((Number(b.targetPct) || 0) * scale).toFixed(1));
       b.targetPct = nextV;
       accAll += nextV;
     }
   });
-  buckets.push({
-    key: '현금',
-    color: '#0f766e',
-    mainTicker: '원화/달러 현금',
-    targetPct: cleanCashPct
-  });
+  buckets.push({ key: '현금', color: '#0f766e', mainTicker: '원화/달러 현금', targetPct: cleanCashPct });
   if (!state.indicators['현금']) state.indicators['현금'] = { rsi: 50, bb: 'mid' };
   saveState();
   if (typeof populateBucketSelect === 'function') populateBucketSelect();
