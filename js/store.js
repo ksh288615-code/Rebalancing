@@ -591,6 +591,52 @@ function creditProceedsToCashHolding(accountName, currencyCode, proceedsUnitAmou
   };
 }
 
+function deductCashForBuyHolding(accountName, currencyCode, buyUnitAmount, fxRate) {
+  var needAmt = Number(buyUnitAmount) || 0;
+  if (!isFinite(needAmt) || needAmt <= 0) return null;
+  if (typeof ensureBucketsAndIndicators === 'function' && typeof state !== 'undefined' && state) {
+    ensureBucketsAndIndicators(state);
+  }
+
+  var acct = String(accountName || '일반계좌').trim() || '일반계좌';
+  var isUsd = String(currencyCode || 'KRW').toUpperCase() === 'USD';
+  var cashSym = isUsd ? 'CASH_USD' : 'CASH_KRW';
+  var fx = Number(fxRate) || Number(state.fxRate) || 1327.73;
+  if (!isFinite(fx) || fx <= 0) fx = 1327.73;
+
+  var targetCashHolding = state.holdings.find(function(item) {
+    if (!item) return false;
+    var s = String(item.symbol || item.id || '').toUpperCase().trim();
+    return s === cashSym && String(item.account || '일반계좌').trim() === acct;
+  });
+
+  if (!targetCashHolding) return null;
+
+  var curCashQty = Number(targetCashHolding.qty) || 0;
+  if (!isFinite(curCashQty) || curCashQty < needAmt - 0.00001) {
+    return null;
+  }
+
+  var deductQty = Number(Math.min(curCashQty, needAmt).toFixed(isUsd ? 4 : 0));
+  if (!isFinite(deductQty) || deductQty <= 0) return null;
+
+  var nextCashQty = Math.max(0, Number((curCashQty - deductQty).toFixed(isUsd ? 4 : 0)));
+  targetCashHolding.qty = nextCashQty;
+  targetCashHolding.currency = isUsd ? 'USD' : 'KRW';
+  targetCashHolding.price = 1;
+  targetCashHolding.avgBuyPrice = 1;
+  targetCashHolding.divYield = 0;
+  targetCashHolding.divFreq = 'none';
+  targetCashHolding.principalKRW = Math.round(nextCashQty * (isUsd ? fx : 1));
+
+  return {
+    cashId: targetCashHolding.id,
+    deductedQty: deductQty,
+    currency: isUsd ? 'USD' : 'KRW',
+    name: targetCashHolding.name || (isUsd ? '달러 현금 (USD)' : '원화 현금 (KRW)')
+  };
+}
+
 function mergeSameSymbolHoldings(symbolKey) {
   var targetSym = String(symbolKey || '').toUpperCase().trim();
   if (!targetSym) return;
@@ -1626,6 +1672,11 @@ function submitTrade() {
     var prevPrincipalBuy = getHoldingPrincipalKRW(h, fx);
     var addedPrincipalKRW = Math.round(qty * price * mult);
     var nextQty = Number((prevQty + qty).toFixed(6));
+    var buyUnitAmt = qty * price;
+    var cashDeduct = !isCashItem
+      ? deductCashForBuyHolding(h.account || '일반계좌', h.currency || 'KRW', buyUnitAmt, fx)
+      : null;
+
     h.qty = nextQty;
     h.avgBuyPrice = isCashItem ? price : Number((nextQty > 0 ? ((prevQty * prevAvg + qty * price) / nextQty) : price).toFixed(4));
     h.principalKRW = prevPrincipalBuy + addedPrincipalKRW;
@@ -1644,13 +1695,22 @@ function submitTrade() {
       account: h.account || '일반계좌', currency: h.currency, qty: qty, price: price,
       prevAvgBuyPrice: prevAvg, deltaPrincipalKRW: addedPrincipalKRW,
       isaAnnualAddedKRW: isIsaTrade ? addedPrincipalKRW : 0,
-      isaInitialBalanceAddedKRW: isaBalDelta
+      isaInitialBalanceAddedKRW: isaBalDelta,
+      cashDeductedId: cashDeduct ? cashDeduct.cashId : null,
+      cashDeductedQty: cashDeduct ? cashDeduct.deductedQty : 0
     });
     document.getElementById('tradeQty').value = '';
     var amtInp = document.getElementById('tradeAmountInput');
     if (amtInp) amtInp.value = '';
     saveState(); populateTradeSelect(); renderAll();
-    showToast(h.name + ' (' + (h.account || '일반계좌') + ') +' + qty + ' 매수 완료');
+    if (cashDeduct && cashDeduct.deductedQty > 0) {
+      var deductToastAmt = h.currency === 'USD'
+        ? '$' + cashDeduct.deductedQty.toLocaleString('en-US', { maximumFractionDigits: 2 })
+        : formatKRW(cashDeduct.deductedQty);
+      showToast(h.name + ' (' + (h.account || '일반계좌') + ') +' + qty + ' 매수 완료 · 현금 ' + deductToastAmt + ' 차감');
+    } else {
+      showToast(h.name + ' (' + (h.account || '일반계좌') + ') +' + qty + ' 매수 완료');
+    }
   }
 }
 
@@ -1678,6 +1738,14 @@ function deleteLog(logId) {
       h.qty = Math.max(0, Number((h.qty - log.qty).toFixed(6)));
       if (typeof log.prevAvgBuyPrice === 'number' && log.prevAvgBuyPrice > 0) h.avgBuyPrice = log.prevAvgBuyPrice;
       if (typeof log.deltaPrincipalKRW === 'number') h.principalKRW = Math.max(0, curP - log.deltaPrincipalKRW);
+      if (log.cashDeductedId && Number(log.cashDeductedQty) > 0) {
+        var cashBuyH = state.holdings.find(function(c) { return c && c.id === log.cashDeductedId; });
+        if (cashBuyH) {
+          var restoredCashQ = Number(((Number(cashBuyH.qty) || 0) + Number(log.cashDeductedQty)).toFixed(4));
+          cashBuyH.qty = restoredCashQ;
+          cashBuyH.principalKRW = Math.round(restoredCashQ * (cashBuyH.currency === 'USD' ? fx : 1));
+        }
+      }
     }
   }
 
