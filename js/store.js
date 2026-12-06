@@ -631,9 +631,12 @@ function executeDcaForRule(rule, occurrencesCount, customLabel) {
   h.principalKRW = prevPrincipal + addedPrincipalKRW;
 
   var isIsaTrade = isIsaAccountName(h.account);
+  var prevIsaBal = Math.max(0, Math.round(Number(state.isaInitialBalanceKRW) || 0));
   if (isIsaTrade) {
     adjustAnnualIsaDeposit(addedPrincipalKRW);
   }
+  var nextIsaBal = Math.max(0, Math.round(Number(state.isaInitialBalanceKRW) || 0));
+  var isaBalDelta = isIsaTrade ? Math.max(0, nextIsaBal - prevIsaBal) : 0;
 
   var now = new Date();
   var dateStr = (now.getMonth() + 1) + '/' + now.getDate() + ' ' + String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
@@ -647,7 +650,8 @@ function executeDcaForRule(rule, occurrencesCount, customLabel) {
     date: dateStr + ' (' + (customLabel || ('자동적립 ' + freqLabel + ' ' + occurrencesCount + '회 · 회당 ' + amtLabel)) + ')',
     tickerId: h.id, name: h.name, account: h.account || '일반계좌', currency: h.currency,
     qty: addedQty, price: unitPrice, prevAvgBuyPrice: prevAvg, deltaPrincipalKRW: addedPrincipalKRW,
-    isaAnnualAddedKRW: isIsaTrade ? addedPrincipalKRW : 0
+    isaAnnualAddedKRW: isIsaTrade ? addedPrincipalKRW : 0,
+    isaInitialBalanceAddedKRW: isaBalDelta
   });
   return true;
 }
@@ -1297,15 +1301,19 @@ function submitTrade() {
     h.price = price;
 
     var isIsaTrade = isIsaAccountName(h.account);
+    var prevIsaBal = Math.max(0, Math.round(Number(state.isaInitialBalanceKRW) || 0));
     if (isIsaTrade) {
       adjustAnnualIsaDeposit(addedPrincipalKRW);
     }
+    var nextIsaBal = Math.max(0, Math.round(Number(state.isaInitialBalanceKRW) || 0));
+    var isaBalDelta = isIsaTrade ? Math.max(0, nextIsaBal - prevIsaBal) : 0;
 
     state.logs.unshift({
       logId: Date.now(), side: 'BUY', year: now.getFullYear(), date: dateStr, tickerId: h.id, name: h.name,
       account: h.account || '일반계좌', currency: h.currency, qty: qty, price: price,
       prevAvgBuyPrice: prevAvg, deltaPrincipalKRW: addedPrincipalKRW,
-      isaAnnualAddedKRW: isIsaTrade ? addedPrincipalKRW : 0
+      isaAnnualAddedKRW: isIsaTrade ? addedPrincipalKRW : 0,
+      isaInitialBalanceAddedKRW: isaBalDelta
     });
     document.getElementById('tradeQty').value = '';
     var amtInp = document.getElementById('tradeAmountInput');
@@ -1330,8 +1338,17 @@ function deleteLog(logId) {
       if (typeof log.prevAvgBuyPrice === 'number' && log.prevAvgBuyPrice > 0) h.avgBuyPrice = log.prevAvgBuyPrice;
       if (typeof log.deltaPrincipalKRW === 'number') h.principalKRW = Math.max(0, curP - log.deltaPrincipalKRW);
       if (typeof log.isaAnnualAddedKRW === 'number' && log.isaAnnualAddedKRW > 0) {
-        adjustAnnualIsaDeposit(-log.isaAnnualAddedKRW);
+        var curAnnual = Math.max(0, Math.round(Number(state.isaAnnualUsedKRW) || 0));
+        state.isaAnnualUsedKRW = Math.max(0, curAnnual - log.isaAnnualAddedKRW);
       }
+      var balRestore = (typeof log.isaInitialBalanceAddedKRW === 'number' && log.isaInitialBalanceAddedKRW > 0)
+        ? log.isaInitialBalanceAddedKRW
+        : ((typeof log.isaAnnualAddedKRW === 'number' && log.isaAnnualAddedKRW > 0) ? log.isaAnnualAddedKRW : 0);
+      if (balRestore > 0) {
+        var curBal = Math.max(0, Math.round(Number(state.isaInitialBalanceKRW) || 0));
+        state.isaInitialBalanceKRW = Math.max(0, curBal - balRestore);
+      }
+      if (typeof syncIsaInputsFromState === 'function') syncIsaInputsFromState();
     }
   }
   state.logs.splice(idx, 1);
