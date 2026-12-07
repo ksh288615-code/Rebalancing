@@ -49,7 +49,6 @@ async function fetchSingleYahooPrePostLastPrice(yahooSymbol) {
     var metaReg = (typeof meta.regularMarketPrice === 'number' && meta.regularMarketPrice > 0) ? Number(meta.regularMarketPrice.toFixed(4)) : null;
     var metaPost = (typeof meta.postMarketPrice === 'number' && meta.postMarketPrice > 0) ? Number(meta.postMarketPrice.toFixed(4)) : null;
     var metaPre = (typeof meta.preMarketPrice === 'number' && meta.preMarketPrice > 0) ? Number(meta.preMarketPrice.toFixed(4)) : null;
-
     if (mState === 'REGULAR') {
       return {
         marketState: mState,
@@ -58,11 +57,9 @@ async function fetchSingleYahooPrePostLastPrice(yahooSymbol) {
         lastIntraday: lastValidClose
       };
     }
-
     var extVal = mState === 'PRE'
       ? (metaPre || lastValidClose || metaPost || null)
       : (metaPost || metaPre || lastValidClose || null);
-
     return {
       marketState: mState,
       reg: metaReg,
@@ -167,7 +164,6 @@ async function hydrateMissingIndexCharts() {
         var meta = fetched.meta || {};
         var mState = String(meta.marketState || '').toUpperCase();
         var isRegularNow = mState === 'REGULAR';
-
         if (!Array.isArray(state.charts[item.key]) || state.charts[item.key].length < 2 || isCryptoKey || isRegularNow) {
           state.charts[item.key] = fetched.bars;
           updated = true;
@@ -175,7 +171,6 @@ async function hydrateMissingIndexCharts() {
         if (typeof meta.regularMarketPrice === 'number' && meta.regularMarketPrice > 0) {
           state.regularPrices[symKey] = meta.regularMarketPrice;
         }
-
         if (isRegularNow) {
           if (state.extPrices && state.extPrices.hasOwnProperty(symKey)) delete state.extPrices[symKey];
           if (!isPhysicalGoldSymbol(symKey)) state.priceSources[symKey] = '본장';
@@ -270,8 +265,6 @@ async function addCustomChartTicker(rawInput) {
         if (typeof extP === 'number' && extP > 0) {
           state.extPrices = state.extPrices || {};
           state.extPrices[code] = extP;
-        } else if (state.extPrices && state.extPrices.hasOwnProperty(code)) {
-          delete state.extPrices[code];
         }
         if (typeof apiData.fxRate === 'number' && apiData.fxRate > 0) state.fxRate = apiData.fxRate;
         if (typeof apiData.goldKrw1g === 'number' && apiData.goldKrw1g > 0) state.goldKrw1g = apiData.goldKrw1g;
