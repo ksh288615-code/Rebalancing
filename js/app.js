@@ -1055,6 +1055,7 @@ async function syncMarketData(manualNotify) {
     var priceMap = data.prices || {};
     var extMap = data.prePostPrices || {};
     var divMap = data.dividends || {};
+    if (data.dividends && typeof data.dividends === 'object') state.dividendMeta = Object.assign({}, state.dividendMeta || {}, data.dividends);
     var fxNow = Number(state.fxRate) || 1327.73;
 
     (state.holdings || []).forEach(function(h) {
@@ -1266,7 +1267,7 @@ function copyAiReviewPrompt() {
     '- 환율 기준: USD/KRW ' + Number(state.fxRate || 1327.73).toLocaleString('ko-KR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '원',
     '- 시장 심리: 미국 공포·탐욕 ' + getFearGreedLabel(state.fearGreed) + ' · 코인 공탐 ' + getFearGreedLabel(state.cryptoFearGreed),
     (recCashSt ? ('- 현금 비중 점검: 실제 ' + recCashSt.actualPct.toFixed(1) + '%(' + formatKRW(recCashSt.actualCashKRW) + ') vs 추천 ' + recCashSt.recPct.toFixed(1) + '%(' + formatKRW(recCashSt.recAmountKRW) + ')') : ''),
-    '- 배당 전망·실적: ' + divInfo.curMonth + '월 예상 세후 ' + formatKRW(divInfo.thisMonthNetKRW) + ' / 연간 예상 세후 ' + formatKRW(divInfo.annualNetKRW) + ' (연배당률 ' + computedYieldPct.toFixed(2) + '%, 절세 계좌 연간 절세액 ' + formatKRW(divInfo.annualTaxSavedKRW || 0) + ') / 올해 실제 수령 누적 ' + formatKRW(divInfo.receivedYearKRW || 0) + ' (전체 누적 ' + formatKRW(divInfo.receivedTotalKRW || 0) + ')',
+    '- 배당 전망·실적: ' + divInfo.curMonth + '월 세후 ' + formatSplitCurrencyLine(divInfo.thisMonthNetKRWOnly, divInfo.thisMonthNetUSDOnly) + ' (총 ' + formatKRW(divInfo.thisMonthNetKRW) + ') / 연간 예상 세후 ' + formatKRW(divInfo.annualNetKRW) + ' (연배당률 ' + computedYieldPct.toFixed(2) + '%, 절세 계좌 연간 절세액 ' + formatKRW(divInfo.annualTaxSavedKRW || 0) + ') / 올해 실제 수령 누적 ' + formatSplitCurrencyLine(divInfo.receivedYearKRWOnly, divInfo.receivedYearUSDOnly) + ' (총 ' + formatKRW(divInfo.receivedYearKRW || 0) + ')',
     '- 세금 전망: ' + cgtInfo.year + '년 예상 양도세(일반계좌 해외주식) ' + formatKRW(cgtInfo.estimatedTaxKRW) + ' (매도기준 +' + (state.sellReturnThreshold || 25) + '%)',
     '',
     '=== [2. 버킷별 현황 및 보유 종목] ==='
@@ -1368,17 +1369,26 @@ document.addEventListener('DOMContentLoaded', function() {
       var addBtn = e.target.closest('[data-adddivlog]');
       if (addBtn) {
         var selEl = document.getElementById('divReceiveTicker');
+        var curEl = document.getElementById('divReceiveCurrency');
         var amtEl = document.getElementById('divReceiveAmount');
         var chkEl = document.getElementById('divAddToCashChk');
         var hId = selEl ? selEl.value : '';
+        var curVal = curEl ? curEl.value : 'KRW';
         var amtVal = amtEl ? parseFloat(amtEl.value) : 0;
         var addCash = chkEl ? !!chkEl.checked : true;
-        if (typeof recordDividendReceipt === 'function') recordDividendReceipt(hId, amtVal, addCash, '');
+        if (typeof recordDividendReceipt === 'function') recordDividendReceipt(hId, amtVal, curVal, addCash, '');
         return;
       }
       var delBtn = e.target.closest('[data-deldivlog]');
       if (delBtn) {
         if (typeof deleteDividendLog === 'function') deleteDividendLog(Number(delBtn.getAttribute('data-deldivlog')));
+      }
+    });
+  }
+  if (divDetailEl) {
+    divDetailEl.addEventListener('change', function(e) {
+      if (e.target && (e.target.id === 'divReceiveTicker' || e.target.id === 'divReceiveCurrency')) {
+        if (typeof syncDivReceiveFormInputs === 'function') syncDivReceiveFormInputs();
       }
     });
   }
