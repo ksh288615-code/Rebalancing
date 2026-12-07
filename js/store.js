@@ -646,6 +646,13 @@ function markCashHoldingChanged(cashHolding, deltaSignedQty, isUsd, reasonText, 
   cashHolding.lastCashWarningText = warningText || '';
   cashHolding.lastCashUpdatedAt = timeStr;
   cashHolding.lastCashHighlightSeq = Date.now() + Math.floor(Math.random() * 1000);
+
+  cashHolding.cashTxCount = (Number(cashHolding.cashTxCount) || 0) + 1;
+  if (q < 0) {
+    cashHolding.cashSpentTotal = Number(((Number(cashHolding.cashSpentTotal) || 0) + Math.abs(q)).toFixed(isUsd ? 4 : 0));
+  } else {
+    cashHolding.cashAddedTotal = Number(((Number(cashHolding.cashAddedTotal) || 0) + q).toFixed(isUsd ? 4 : 0));
+  }
 }
 
 function getAutoConnectedPrice(h) {
@@ -1810,7 +1817,7 @@ function submitTrade() {
     saveState(); populateTradeSelect(); renderAll();
     if (cashCredit && cashCredit.addedQty > 0) {
       var cashToastAmt = formatCashShortAmt(cashCredit.addedQty, h.currency === 'USD');
-      showToast(h.name + ' 매도 완료 · ' + cashToastAmt + ' 현금 합산');
+      showToast(h.name + ' 매도 완료 · ' + cashToastAmt + ' (' + cashCredit.name + ') 합산');
     } else {
       showToast(h.name + ' (' + acctBadge + ') -' + qty + ' 매도 완료');
     }
@@ -1851,9 +1858,9 @@ function submitTrade() {
     if (cashDeduct && cashDeduct.deductedQty > 0) {
       var deductToastAmt = formatCashShortAmt(cashDeduct.deductedQty, h.currency === 'USD');
       var remToastAmt = formatCashShortAmt(cashDeduct.remainingQty, h.currency === 'USD');
-      showToast(h.name + ' (' + acctBadge + ') +' + qty + ' 매수 완료 · 현금 -' + deductToastAmt + ' (잔고 ' + remToastAmt + ')');
+      showToast(h.name + ' (' + acctBadge + ') +' + qty + ' 매수 완료 · ' + cashDeduct.name + ' -' + deductToastAmt + ' (잔고 ' + remToastAmt + ')');
     } else {
-      showToast(h.name + ' (' + acctBadge + ') +' + qty + ' 매수 완료 (현금 차감 없음)');
+      showToast(h.name + ' (' + acctBadge + ') +' + qty + ' 매수 완료 · 현금 차감 없음(잔고 부족 또는 미등록)');
     }
   }
 }
