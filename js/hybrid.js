@@ -105,7 +105,7 @@ function getCashDeploymentStageInfo(refCashKRW, grandTotal, fx) {
 
   if (dd <= -10 || fng <= 40) {
     var raw25 = Math.round((cashKRW * 0.25) / 10000) * 10000;
-    var deploy25 = excessCashKRW > 0 ? Math.min(raw25, excessCashKR) : raw25;
+    var deploy25 = excessCashKRW > 0 ? Math.min(raw25, excessCashKRW) : raw25;
     return {
       code: 'INITIAL_DEPLOY',
       badge: '조정 분할 투입',
