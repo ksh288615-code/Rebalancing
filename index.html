@@ -12,7 +12,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" href="./icon-512.png" />
   <link rel="apple-touch-icon" href="./icon-512.png" />
-  <link rel="stylesheet" href="./styles.css?v=20261207_sort" />
+  <link rel="stylesheet" href="./styles.css?v=20261207_cashsplit" />
 </head>
 <body>
 
@@ -460,6 +460,14 @@
 
     <div class="panel-card">
       <div class="panel-header">
+        <h2 class="panel-title">보유 현금 / 예수금</h2>
+        <span id="cashSectionSummary" style="font-size:0.72rem; font-weight:800; color:#0f766e;">0원</span>
+      </div>
+      <div id="cashHoldingsList"></div>
+    </div>
+
+    <div class="panel-card">
+      <div class="panel-header">
         <h2 class="panel-title">보유 종목</h2>
       </div>
       <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:9px 10px; margin-bottom:10px;">
@@ -621,10 +629,10 @@
   })();
   </script>
 
-  <script src="./js/store.js?v=20261207_sort"></script>
-  <script src="./js/hybrid.js?v=20261207_sort"></script>
-  <script src="./js/charts.js?v=20261207_sort"></script>
-  <script src="./js/app.js?v=20261207_sort"></script>
+  <script src="./js/store.js?v=20261207_cashsplit"></script>
+  <script src="./js/hybrid.js?v=20261207_cashsplit"></script>
+  <script src="./js/charts.js?v=20261207_cashsplit"></script>
+  <script src="./js/app.js?v=20261207_cashsplit"></script>
   <script>
   (function() {
     function keepBuyPreviewVisible() {
