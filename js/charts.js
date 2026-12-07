@@ -1,6 +1,6 @@
 var activeChartGroup = 'ALL';
 var activeSparkSpan = '1W';
-var activeHistoryMode = 'TOTAL';
+var activeHistoryMode = 'TOTAL'; // 'TOTAL' | 'BUCKETS_PNL'
 var expandedChartKeys = { SP500: true };
 var chartMetaByKey = {};
 var assetHistoryBarsCache = [];
