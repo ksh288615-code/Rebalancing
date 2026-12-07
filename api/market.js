@@ -6,6 +6,7 @@ const INDEX_SYMBOL_MAP = {
   YM: 'YM=F',
   RTY: 'RTY=F',
   SOX: '^SOX',
+  VIX: '^VIX',
   KOSPI: '^KS11',
   KOSDAQ: '^KQ11',
   KOSPI_NIGHT: 'EWY',
@@ -650,33 +651,48 @@ async function fetchCryptoFearGreed() {
   }
 }
 
-function estimateFallbackUsFearGreed(nasdaqBars, nasdaqDrawdownPct, cryptoFearGreed) {
+function estimateFallbackUsFearGreed(nasdaqBars, nqBars, vixPrice, nasdaqDrawdownPct, cryptoFearGreed) {
   let score = 50;
-  if (Array.isArray(nasdaqBars) && nasdaqBars.length >= 2) {
-    const lastBar = nasdaqBars[nasdaqBars.length - 1];
+  const srcBars = (Array.isArray(nasdaqBars) && nasdaqBars.length >= 2)
+    ? nasdaqBars
+    : ((Array.isArray(nqBars) && nqBars.length >= 2) ? nqBars : null);
+
+  if (srcBars) {
+    const lastBar = srcBars[srcBars.length - 1];
     const lastRsi = Number(lastBar && lastBar.rsi);
     if (!isNaN(lastRsi) && lastRsi > 0) {
-      score = (score + lastRsi) / 2;
+      score = score * 0.45 + lastRsi * 0.55;
     }
-    const recentSlice = nasdaqBars.slice(-10);
+    const recentSlice = srcBars.slice(-10);
     const firstC = Number(recentSlice[0] && recentSlice[0].c);
     const lastC = Number(lastBar && lastBar.c);
     if (firstC > 0 && lastC > 0) {
       const momPct = ((lastC - firstC) / firstC) * 100;
-      score += momPct * 2.2;
+      score += momPct * 2.4;
     }
   }
+
+  const vix = Number(vixPrice);
+  if (!isNaN(vix) && vix > 0) {
+    if (vix >= 30) score -= 14;
+    else if (vix >= 22) score -= 8;
+    else if (vix <= 13) score += 8;
+  }
+
   const dd = Number(nasdaqDrawdownPct) || 0;
   if (dd < 0) {
-    score += dd * 1.4;
+    score += dd * 1.3;
   }
+
   if (typeof cryptoFearGreed === 'number' && !isNaN(cryptoFearGreed)) {
-    score = score * 0.75 + cryptoFearGreed * 0.25;
+    score = score * 0.8 + cryptoFearGreed * 0.2;
   }
-  return Math.min(100, Math.max(0, Math.round(score)));
+
+  const rounded = Math.min(95, Math.max(5, Math.round(score)));
+  return rounded === 50 && (dd < -5 || (typeof cryptoFearGreed === 'number' && cryptoFearGreed < 25)) ? 34 : rounded;
 }
 
-async function fetchUsFearGreed(fallbackBars, fallbackDrawdownPct, fallbackCryptoScore) {
+async function fetchUsFearGreed(nasdaqBars, nqBars, vixPrice, fallbackDrawdownPct, fallbackCryptoScore) {
   const endpoints = [
     {
       url: 'https://production.dataviz.cnn.io/index/fearandgreed/graphdata',
@@ -708,7 +724,7 @@ async function fetchUsFearGreed(fallbackBars, fallbackDrawdownPct, fallbackCrypt
     } catch (e) {}
   }
 
-  return estimateFallbackUsFearGreed(fallbackBars, fallbackDrawdownPct, fallbackCryptoScore);
+  return estimateFallbackUsFearGreed(nasdaqBars, nqBars, vixPrice, fallbackDrawdownPct, fallbackCryptoScore);
 }
 
 function classifyBiotechIssue(title, summary) {
@@ -798,19 +814,22 @@ async function fetchRssBiotechFeed(feedUrl, regionLabel, maxItems) {
   const limit = maxItems || 8;
   try {
     const res = await fetch(feedUrl, {
-      headers: { 'User-Agent': 'Mozilla/5.0' }
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+        Accept: 'application/rss+xml, application/xml, text/xml, */*'
+      }
     });
     if (!res.ok) return [];
     const xml = await res.text();
-    const itemMatches = xml.match(/<item>[\s\S]*?<\/item>/gi) || [];
+    const itemMatches = xml.match(/<(?:item|entry)[\s>][\s\S]*?<\/(?:item|entry)>/gi) || [];
     return itemMatches
       .slice(0, limit)
       .map((block, idx) => {
-        const titleMatch = block.match(/<title>([\s\S]*?)<\/title>/i);
-        const linkMatch = block.match(/<link>([\s\S]*?)<\/link>/i);
-        const pubMatch = block.match(/<pubDate>([\s\S]*?)<\/pubDate>/i);
+        const titleMatch = block.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+        const linkMatch = block.match(/<link[^>]*>([\s\S]*?)<\/link>/i) || block.match(/<link[^>]*href="([^"]+)"/i);
+        const pubMatch = block.match(/<(?:pubDate|published|updated)[^>]*>([\s\S]*?)<\/(?:pubDate|published|updated)>/i);
         const title = decodeXmlEntities(titleMatch ? titleMatch[1] : '');
-        const link = decodeXmlEntities(linkMatch ? linkMatch[1] : '');
+        const link = decodeXmlEntities(linkMatch ? (linkMatch[1] || linkMatch[2] || '') : '');
         const pubDate = decodeXmlEntities(pubMatch ? pubMatch[1] : '');
         const meta = classifyBiotechIssue(title, '');
         return {
@@ -845,27 +864,27 @@ async function fetchBiotechNews(bioNamesList) {
     const isAscii = /^[A-Za-z0-9\s.&-]+$/.test(name);
     const feedUrl = isAscii
       ? 'https://news.google.com/rss/search?q=' +
-        encodeURIComponent(name + ' (biotech OR FDA OR trial OR drug OR stock)') +
+        encodeURIComponent(name + ' biotech OR FDA OR clinical') +
         '&hl=en-US&gl=US&ceid=US:en'
       : 'https://news.google.com/rss/search?q=' +
-        encodeURIComponent(name) +
+        encodeURIComponent(name + ' 바이오 OR 제약') +
         '&hl=ko&gl=KR&ceid=KR:ko';
     return fetchRssBiotechFeed(feedUrl, isAscii ? '해외' : '국내', 3);
   });
 
   const krFeed =
     'https://news.google.com/rss/search?q=' +
-    encodeURIComponent('바이오 임상 OR FDA OR 기술이전') +
+    encodeURIComponent('바이오 OR 제약') +
     '&hl=ko&gl=KR&ceid=KR:ko';
   const usFeed =
     'https://news.google.com/rss/search?q=' +
-    encodeURIComponent('biotech FDA OR clinical trial OR licensing') +
+    encodeURIComponent('biotech OR FDA OR pharma') +
     '&hl=en-US&gl=US&ceid=US:en';
 
   const [targetLists, krList, usList] = await Promise.all([
     Promise.all(targetFeedPromises),
-    fetchRssBiotechFeed(krFeed, '국내', 5),
-    fetchRssBiotechFeed(usFeed, '해외', 5)
+    fetchRssBiotechFeed(krFeed, '국내', 6),
+    fetchRssBiotechFeed(usFeed, '해외', 6)
   ]);
 
   const seenTitles = {};
@@ -897,6 +916,19 @@ async function fetchBiotechNews(bioNamesList) {
       warningPoint: '유상증자 후 물량 출회 및 단기 주가 변동성 주의',
       reason: '호재(수주·파이프라인 기대)와 주의(신주 물량·단기 변동성) 동반 점검',
       title: '국내 바이오 수주·임상 모멘텀 및 단기 수급 변동성 점검',
+      link: '',
+      publishedAt: ''
+    },
+    {
+      id: 'fallback_kr_2',
+      region: '국내',
+      category: '임상',
+      signal: '호재+주의',
+      tone: 'mixed',
+      positivePoint: '주요 신약 후보물질 임상 데이터 공개 및 기술이전 기대',
+      warningPoint: '임상 일정 지연·경쟁 약물 대비 데이터 비교 변수 주의',
+      reason: '호재(임상·기술이전 기대)와 주의(일정·비교 데이터 변수) 동반 점검',
+      title: '국내 제약·바이오 임상 모멘텀 및 섹터 수급 점검',
       link: '',
       publishedAt: ''
     },
@@ -944,7 +976,7 @@ export default async function handler(req, res) {
     : [];
 
   const allSymbols = Array.from(
-    new Set(['FX', 'JPY100', 'GOLD', 'SP500', 'NASDAQ', 'NQ', 'ES', 'YM', 'RTY', 'SOX', 'KOSPI', 'KOSDAQ', 'KOSPI_NIGHT', 'BTC', 'ETH', ...requestedTickers, ...requestedExtras])
+    new Set(['FX', 'JPY100', 'GOLD', 'SP500', 'NASDAQ', 'NQ', 'ES', 'YM', 'RTY', 'SOX', 'VIX', 'KOSPI', 'KOSDAQ', 'KOSPI_NIGHT', 'BTC', 'ETH', ...requestedTickers, ...requestedExtras])
   );
 
   const prices = {};
@@ -1062,8 +1094,9 @@ export default async function handler(req, res) {
   }
 
   const cryptoFearGreed = await fetchCryptoFearGreed();
+  const vixPrice = prices.VIX || regularPrices.VIX || (charts.VIX && charts.VIX.length ? charts.VIX[charts.VIX.length - 1].c : null);
   const [fearGreed, biotechNews] = await Promise.all([
-    fetchUsFearGreed(charts.NASDAQ || charts.NQ, nasdaqDrawdownPct, cryptoFearGreed),
+    fetchUsFearGreed(charts.NASDAQ, charts.NQ, vixPrice, nasdaqDrawdownPct, cryptoFearGreed),
     fetchBiotechNews(requestedBioNames)
   ]);
 
