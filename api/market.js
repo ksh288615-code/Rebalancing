@@ -80,30 +80,81 @@ function isKoreanStockCode(code) {
 }
 
 function inferDividendFromEvents(divEventsObj, refPrice) {
+  const empty = {
+    divYield: 0,
+    divFreq: 'none',
+    lastDps: 0,
+    avgRecentDps: 0,
+    lastPayDate: '',
+    confirmedYear: new Date().getUTCFullYear(),
+    confirmedByMonth: {},
+    recentEvents: []
+  };
   if (!divEventsObj || typeof divEventsObj !== 'object' || !refPrice || refPrice <= 0) {
-    return { divYield: 0, divFreq: 'none' };
+    return empty;
   }
   const nowSec = Math.floor(Date.now() / 1000);
   const oneYearAgoSec = nowSec - 366 * 86400;
+  const curYear = new Date().getUTCFullYear();
 
-  const entries = Object.values(divEventsObj)
+  const allValid = Object.values(divEventsObj)
     .map((ev) => ({
       amount: Number(ev && ev.amount),
       date: Number(ev && ev.date)
     }))
-    .filter((ev) => !isNaN(ev.amount) && ev.amount > 0 && !isNaN(ev.date) && ev.date >= oneYearAgoSec)
+    .filter((ev) => !isNaN(ev.amount) && ev.amount > 0 && !isNaN(ev.date) && ev.date > 0)
     .sort((a, b) => a.date - b.date);
 
-  if (!entries.length) {
-    return { divYield: 0, divFreq: 'none' };
+  if (!allValid.length) {
+    return empty;
   }
+
+  const confirmedByMonth = {};
+  allValid.forEach((ev) => {
+    const dt = new Date(ev.date * 1000);
+    const y = dt.getUTCFullYear();
+    const m = dt.getUTCMonth() + 1;
+    if (y === curYear) {
+      confirmedByMonth[m] = Number(((confirmedByMonth[m] || 0) + ev.amount).toFixed(6));
+    }
+  });
+
+  const entries = allValid.filter((ev) => ev.date >= oneYearAgoSec);
+  const recentSource = entries.length ? entries : allValid.slice(-4);
+  const lastEntry = recentSource[recentSource.length - 1];
+  const lastDt = new Date(lastEntry.date * 1000);
+  const lastPayDate =
+    lastDt.getUTCFullYear() +
+    '-' +
+    String(lastDt.getUTCMonth() + 1).padStart(2, '0') +
+    '-' +
+    String(lastDt.getUTCDate()).padStart(2, '0');
+  const lastDps = Number(lastEntry.amount.toFixed(6));
+  const recent3 = recentSource.slice(-3);
+  const avgRecentDps = Number(
+    (recent3.reduce((s, e) => s + e.amount, 0) / recent3.length).toFixed(6)
+  );
+  const recentEvents = allValid.slice(-15).map((ev) => {
+    const d = new Date(ev.date * 1000);
+    return {
+      year: d.getUTCFullYear(),
+      month: d.getUTCMonth() + 1,
+      date:
+        d.getUTCFullYear() +
+        '-' +
+        String(d.getUTCMonth() + 1).padStart(2, '0') +
+        '-' +
+        String(d.getUTCDate()).padStart(2, '0'),
+      amount: Number(ev.amount.toFixed(6))
+    };
+  });
 
   const annualSum = entries.reduce((sum, ev) => sum + ev.amount, 0);
   const rawYield = (annualSum / refPrice) * 100;
   const divYield = Number(Math.min(100, Math.max(0, rawYield)).toFixed(2));
 
-  if (divYield <= 0) {
-    return { divYield: 0, divFreq: 'none' };
+  if (divYield <= 0 && lastDps <= 0) {
+    return empty;
   }
 
   let divFreq = 'quarterly';
@@ -131,7 +182,16 @@ function inferDividendFromEvents(divEventsObj, refPrice) {
     divFreq = 'annual';
   }
 
-  return { divYield, divFreq };
+  return {
+    divYield,
+    divFreq,
+    lastDps,
+    avgRecentDps,
+    lastPayDate,
+    confirmedYear: curYear,
+    confirmedByMonth,
+    recentEvents
+  };
 }
 
 function parseNaverCandleXml(xmlText) {
