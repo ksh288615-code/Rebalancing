@@ -6,7 +6,6 @@ const INDEX_SYMBOL_MAP = {
   YM: 'YM=F',
   RTY: 'RTY=F',
   SOX: '^SOX',
-  VIX: '^VIX',
   KOSPI: '^KS11',
   KOSDAQ: '^KQ11',
   KOSPI_NIGHT: 'EWY',
@@ -651,80 +650,55 @@ async function fetchCryptoFearGreed() {
   }
 }
 
-function estimateFallbackUsFearGreed(nasdaqBars, nqBars, vixPrice, nasdaqDrawdownPct, cryptoFearGreed) {
-  let score = 50;
-  const srcBars = (Array.isArray(nasdaqBars) && nasdaqBars.length >= 2)
+function calcMarketSentimentFallback(nasdaqBars, nqBars, nasdaqDrawdownPct, cryptoFearGreed) {
+  const bars = (Array.isArray(nasdaqBars) && nasdaqBars.length >= 2)
     ? nasdaqBars
     : ((Array.isArray(nqBars) && nqBars.length >= 2) ? nqBars : null);
 
-  if (srcBars) {
-    const lastBar = srcBars[srcBars.length - 1];
-    const lastRsi = Number(lastBar && lastBar.rsi);
-    if (!isNaN(lastRsi) && lastRsi > 0) {
-      score = score * 0.45 + lastRsi * 0.55;
+  let score = 48;
+  if (bars) {
+    const lastBar = bars[bars.length - 1];
+    const rsi = Number(lastBar && lastBar.rsi);
+    if (!isNaN(rsi) && rsi > 0) {
+      score = score * 0.4 + rsi * 0.6;
     }
-    const recentSlice = srcBars.slice(-10);
-    const firstC = Number(recentSlice[0] && recentSlice[0].c);
-    const lastC = Number(lastBar && lastBar.c);
-    if (firstC > 0 && lastC > 0) {
-      const momPct = ((lastC - firstC) / firstC) * 100;
-      score += momPct * 2.4;
+    const recent = bars.slice(-10);
+    const startC = Number(recent[0] && recent[0].c);
+    const endC = Number(lastBar && lastBar.c);
+    if (startC > 0 && endC > 0) {
+      score += ((endC - startC) / startC) * 100 * 2.2;
     }
-  }
-
-  const vix = Number(vixPrice);
-  if (!isNaN(vix) && vix > 0) {
-    if (vix >= 30) score -= 14;
-    else if (vix >= 22) score -= 8;
-    else if (vix <= 13) score += 8;
   }
 
   const dd = Number(nasdaqDrawdownPct) || 0;
-  if (dd < 0) {
-    score += dd * 1.3;
-  }
+  if (dd < 0) score += dd * 1.1;
 
   if (typeof cryptoFearGreed === 'number' && !isNaN(cryptoFearGreed)) {
-    score = score * 0.8 + cryptoFearGreed * 0.2;
+    score = score * 0.78 + cryptoFearGreed * 0.22;
   }
 
-  const rounded = Math.min(95, Math.max(5, Math.round(score)));
-  return rounded === 50 && (dd < -5 || (typeof cryptoFearGreed === 'number' && cryptoFearGreed < 25)) ? 34 : rounded;
+  return Math.min(95, Math.max(5, Math.round(score)));
 }
 
-async function fetchUsFearGreed(nasdaqBars, nqBars, vixPrice, fallbackDrawdownPct, fallbackCryptoScore) {
-  const endpoints = [
-    {
-      url: 'https://production.dataviz.cnn.io/index/fearandgreed/graphdata',
+async function fetchUsFearGreed(nasdaqBars, nqBars, nasdaqDrawdownPct, cryptoFearGreed) {
+  try {
+    const res = await fetch('https://production.dataviz.cnn.io/index/fearandgreed/graphdata', {
       headers: {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
         Referer: 'https://www.cnn.com/markets/fear-and-greed',
         Accept: 'application/json,text/plain,*/*'
       }
-    },
-    {
-      url: 'https://production.dataviz.cnn.io/index/fearandgreed/graphdata/',
-      headers: {
-        'User-Agent': 'Mozilla/5.0',
-        Accept: '*/*'
-      }
-    }
-  ];
-
-  for (let i = 0; i < endpoints.length; i++) {
-    try {
-      const ep = endpoints[i];
-      const res = await fetch(ep.url, { headers: ep.headers });
-      if (!res || !res.ok) continue;
+    });
+    if (res && res.ok) {
       const data = await res.json();
       const score = Number(data && data.fear_and_greed && data.fear_and_greed.score);
       if (!isNaN(score) && isFinite(score)) {
         return Math.min(100, Math.max(0, Math.round(score)));
       }
-    } catch (e) {}
-  }
+    }
+  } catch (e) {}
 
-  return estimateFallbackUsFearGreed(nasdaqBars, nqBars, vixPrice, fallbackDrawdownPct, fallbackCryptoScore);
+  return calcMarketSentimentFallback(nasdaqBars, nqBars, nasdaqDrawdownPct, cryptoFearGreed);
 }
 
 function classifyBiotechIssue(title, summary) {
@@ -976,7 +950,7 @@ export default async function handler(req, res) {
     : [];
 
   const allSymbols = Array.from(
-    new Set(['FX', 'JPY100', 'GOLD', 'SP500', 'NASDAQ', 'NQ', 'ES', 'YM', 'RTY', 'SOX', 'VIX', 'KOSPI', 'KOSDAQ', 'KOSPI_NIGHT', 'BTC', 'ETH', ...requestedTickers, ...requestedExtras])
+    new Set(['FX', 'JPY100', 'GOLD', 'SP500', 'NASDAQ', 'NQ', 'ES', 'YM', 'RTY', 'SOX', 'KOSPI', 'KOSDAQ', 'KOSPI_NIGHT', 'BTC', 'ETH', ...requestedTickers, ...requestedExtras])
   );
 
   const prices = {};
@@ -1094,9 +1068,8 @@ export default async function handler(req, res) {
   }
 
   const cryptoFearGreed = await fetchCryptoFearGreed();
-  const vixPrice = prices.VIX || regularPrices.VIX || (charts.VIX && charts.VIX.length ? charts.VIX[charts.VIX.length - 1].c : null);
   const [fearGreed, biotechNews] = await Promise.all([
-    fetchUsFearGreed(charts.NASDAQ, charts.NQ, vixPrice, nasdaqDrawdownPct, cryptoFearGreed),
+    fetchUsFearGreed(charts.NASDAQ, charts.NQ, nasdaqDrawdownPct, cryptoFearGreed),
     fetchBiotechNews(requestedBioNames)
   ]);
 
