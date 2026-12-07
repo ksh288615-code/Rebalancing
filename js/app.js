@@ -69,14 +69,11 @@ function renderBucketFilterStrip(nonCashHoldings) {
     activeHoldingBucketFilter = 'ALL';
   }
 
-  var chips = [
-    '<button type="button" class="filter-chip' + (activeHoldingBucketFilter === 'ALL' ? ' active' : '') + '" data-hbucket="ALL">전체 버킷</button>'
-  ];
+  var chips = ['<button type="button" class="filter-chip' + (activeHoldingBucketFilter === 'ALL' ? ' active' : '') + '" data-hbucket="ALL">전체 버킷</button>'];
   bucketKeys.forEach(function(k) {
     var isAct = activeHoldingBucketFilter === k;
-    chips.push(
-      '<button type="button" class="filter-chip' + (isAct ? ' active' : '') + '" data-hbucket="' + encodeURIComponent(k) + '">' + k + '</button>'
-    );
+    var safeKey = encodeURIComponent(k);
+    chips.push('<button type="button" class="filter-chip' + (isAct ? ' active' : '') + '" data-hbucket="' + safeKey + '">' + k + '</button>');
   });
   stripEl.innerHTML = chips.join('');
 }
@@ -1689,28 +1686,19 @@ document.addEventListener('DOMContentLoaded', function() {
     var chip = e.target.closest('.filter-chip');
     if (!chip) return;
     activeAccountFilter = chip.getAttribute('data-acct') || 'ALL';
-    document.querySelectorAll('#accountFilterStrip .filter-chip').forEach(function(c) {
-      c.classList.toggle('active', (c.getAttribute('data-acct') || 'ALL') === activeAccountFilter);
-    });
+    document.querySelectorAll('#accountFilterStrip .filter-chip').forEach(function(c) { c.classList.toggle('active', c === chip); });
     renderAll();
   });
 
   var bucketFilterStripEl = document.getElementById('bucketFilterStrip');
   if (bucketFilterStripEl) {
-    function handleBucketFilterTap(e) {
-      var targetNode = e.target && e.target.nodeType === 1 ? e.target : (e.target && e.target.parentElement);
-      var chip = targetNode ? targetNode.closest('[data-hbucket]') : null;
+    bucketFilterStripEl.addEventListener('click', function(e) {
+      var chip = e.target.closest('.filter-chip');
       if (!chip) return;
       var rawB = chip.getAttribute('data-hbucket') || 'ALL';
       activeHoldingBucketFilter = rawB === 'ALL' ? 'ALL' : decodeURIComponent(rawB);
-      bucketFilterStripEl.querySelectorAll('[data-hbucket]').forEach(function(c) {
-        var cVal = c.getAttribute('data-hbucket') || 'ALL';
-        var cDec = cVal === 'ALL' ? 'ALL' : decodeURIComponent(cVal);
-        c.classList.toggle('active', cDec === activeHoldingBucketFilter);
-      });
       renderAll();
-    }
-    bucketFilterStripEl.addEventListener('click', handleBucketFilterTap);
+    });
   }
 
   var sortStripEl = document.getElementById('holdingSortStrip');
@@ -1720,7 +1708,7 @@ document.addEventListener('DOMContentLoaded', function() {
       if (!btn) return;
       activeHoldingSort = btn.getAttribute('data-hsort') || 'DEFAULT';
       sortStripEl.querySelectorAll('[data-hsort]').forEach(function(b) {
-        var isSel = (b.getAttribute('data-hsort') || 'DEFAULT') === activeHoldingSort;
+        var isSel = b === btn;
         b.classList.toggle('active', isSel);
         b.style.background = isSel ? '#eff6ff' : '';
         b.style.color = isSel ? '#1d4ed8' : '';
