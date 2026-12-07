@@ -343,32 +343,39 @@ function renderDividendCalendarChart(divInfo) {
 }
 
 function estimateBucketAnnualReturnPct(bucket) {
-  var key = String((bucket && bucket.key) || '').toLowerCase();
-  var sym = String((bucket && bucket.mainTicker) || '').toUpperCase();
+  var key = String((bucket && bucket.key) || '');
+  var sym = String((bucket && bucket.mainTicker) || '');
+  var combined = (key + ' ' + sym).toUpperCase();
   var baseRate = 8.0;
 
-  if (/qld|레버리지|2x|나스닥|성장|qqq|m7/i.test(key + ' ' + sym)) {
-    baseRate = 11.5;
-  } else if (/schd|배당성장|배당/i.test(key + ' ' + sym)) {
-    baseRate = 7.5;
-  } else if (/gpiq|커버드콜|인컴|콜/i.test(key + ' ' + sym)) {
+  if (/(현금|예수금|CMA|파킹|SGOV|BIL|CASH)/i.test(combined)) {
+    return 2.5;
+  } else if (/(채권|국채|TLT|IEF|AGG|BOND)/i.test(combined)) {
+    baseRate = 4.5;
+  } else if (/(금|GOLD|KRX|헤지|GLD|IAU)/i.test(combined)) {
+    baseRate = 6.0;
+  } else if (/(방어주|필수소비재|유틸리티|리츠|REIT|XLP|XLU)/i.test(combined)) {
+    baseRate = 6.5;
+  } else if (/(커버드콜|GPIQ|GPIX|JEPI|JEPQ|QYLD|인컴|콜)/i.test(combined)) {
     baseRate = 8.0;
-  } else if (/금|gold|헤지|채권|현금/i.test(key + ' ' + sym)) {
-    baseRate = 5.5;
-  } else if (/바이오|제약|헬스케어|bio|biotech|pharma/i.test(key + ' ' + sym)) {
+  } else if (/(SCHD|배당성장|배당다우|배당|VIG)/i.test(combined)) {
+    baseRate = 7.5;
+  } else if (/(바이오|제약|헬스케어|의료|BIO|BIOTECH|PHARMA)/i.test(combined)) {
     baseRate = 9.0;
+  } else if (/(QLD|TQQQ|SOXL|레버리지|2X|3X|나스닥|성장|QQQ|QQQM|M7)/i.test(combined)) {
+    baseRate = 11.5;
+  } else if (/(반도체|AI|NVDA|SNDK|샌디스크|하이닉스|삼성전기|AVGO|INTC|MRVL|SOX)/i.test(combined)) {
+    baseRate = 10.0;
   }
 
   var heldInBucket = (state.holdings || []).filter(function(h) {
     return h && h.bucket === bucket.key && Number(h.divYield) > 0;
   });
-  if (heldInBucket.length) {
+  if (heldInBucket.length && /(커버드콜|GPIQ|GPIX|JEPI|JEPQ|QYLD|인컴|콜)/i.test(combined)) {
     var avgDiv = heldInBucket.reduce(function(sum, h) {
       return sum + Number(h.divYield || 0);
     }, 0) / heldInBucket.length;
-    if (/gpiq|커버드콜|인컴|배당/i.test(key)) {
-      baseRate = Math.max(baseRate, Math.min(14, Number((avgDiv * 0.7 + 2.5).toFixed(1))));
-    }
+    baseRate = Math.max(baseRate, Math.min(9.0, Number((avgDiv * 0.55 + 2.0).toFixed(1))));
   }
   return baseRate;
 }
@@ -396,6 +403,22 @@ function computeAutoTargetReturnPct() {
   return Number(weighted.toFixed(1));
 }
 
+function computeCurrentWeightReturnPct() {
+  var buckets = Array.isArray(state.buckets) && state.buckets.length ? state.buckets : [];
+  if (!buckets.length || typeof getBucketTotals !== 'function') return computeAutoTargetReturnPct();
+  var res = getBucketTotals(false);
+  var grandTotal = Number(res && res.grandTotal) || 0;
+  if (grandTotal <= 0) return computeAutoTargetReturnPct();
+
+  var weighted = 0;
+  buckets.forEach(function(b) {
+    var bVal = Math.max(0, Number((res.totals && res.totals[b.key]) || 0));
+    if (bVal <= 0) return;
+    weighted += (bVal / grandTotal) * estimateBucketAnnualReturnPct(b);
+  });
+  return Number(weighted.toFixed(2));
+}
+
 function syncProjectionInputs() {
   var autoRate = computeAutoTargetReturnPct();
   if (!state.projRateManual) {
@@ -418,18 +441,20 @@ function syncProjectionInputs() {
 
 function computeProjectionSeries(snap) {
   var years = Math.min(30, Math.max(1, Math.round(Number(state.projYears) || 5)));
-  var rateSource = state.projRateManual ? Number(state.projReturnPct) : computeAutoTargetReturnPct();
+  var autoTargetPct = computeAutoTargetReturnPct();
+  var autoCurrentPct = computeCurrentWeightReturnPct();
+  var rateSource = state.projRateManual ? Number(state.projReturnPct) : autoTargetPct;
   var targetAnnualRate = (Number(rateSource) || 0) / 100;
+  var curWeightDiffPct = autoCurrentPct - autoTargetPct;
+  var curWeightAnnualRate = Math.max(-0.2, targetAnnualRate + (curWeightDiffPct / 100));
+  var hybridAnnualRate = targetAnnualRate + 0.007;
+
   var step1AddKRW = Math.max(0, Number(state.projMonthlyAddMan) || 0) * 10000;
   var step2AfterYear = Math.max(0, Number(state.projStep2AfterYear) || 0);
   var step2AddKRW = Math.max(0, Number(state.projStep2MonthlyMan) || 0) * 10000;
 
   var startAsset = Math.max(0, Number(snap.grandTotal) || 0);
   var startPrincipal = Math.max(0, Number(snap.totalPrincipalKRW) || 0);
-
-  var devPenalty = Math.min(0.015, ((Number(snap.currentWeightGapScore) || 0) / 100) * 0.015);
-  var curWeightAnnualRate = Math.max(-0.2, targetAnnualRate - devPenalty);
-  var hybridAnnualRate = targetAnnualRate + 0.012;
 
   var aCur = startAsset, aTarget = startAsset, aHybrid = startAsset, principal = startPrincipal;
 
