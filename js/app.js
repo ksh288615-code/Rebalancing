@@ -1186,6 +1186,7 @@ function copyAiReviewPrompt() {
   var isaSt = typeof getIsaLimitStatus === 'function' ? getIsaLimitStatus(res.fx, availableCashKRW) : null;
   var concSt = typeof analyzeUnderlyingConcentration === 'function' ? analyzeUnderlyingConcentration(res.fx) : null;
   var swSt = typeof evaluateGoldNasdaqSwitching === 'function' ? evaluateGoldNasdaqSwitching(res, res.grandTotal, res.fx) : null;
+  var recCashSt = typeof computeRecommendedCashAllocation === 'function' ? computeRecommendedCashAllocation(res, res.grandTotal, res.fx) : null;
 
   var accountTotals = {}, accountCounts = {};
   (state.holdings || []).forEach(function(h) {
@@ -1264,7 +1265,8 @@ function copyAiReviewPrompt() {
     '- 계좌별 현황: ' + accountSummaryParts.join(' · '),
     '- 환율 기준: USD/KRW ' + Number(state.fxRate || 1327.73).toLocaleString('ko-KR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '원',
     '- 시장 심리: 미국 공포·탐욕 ' + getFearGreedLabel(state.fearGreed) + ' · 코인 공탐 ' + getFearGreedLabel(state.cryptoFearGreed),
-    '- 배당 전망: ' + divInfo.curMonth + '월 세후 ' + formatKRW(divInfo.thisMonthNetKRW) + ' (세전 ' + formatKRW(divInfo.thisMonthGrossKRW) + ') / 연간 세후 ' + formatKRW(divInfo.annualNetKRW) + ' (연배당률 ' + computedYieldPct.toFixed(2) + '%)',
+    (recCashSt ? ('- 현금 비중 점검: 실제 ' + recCashSt.actualPct.toFixed(1) + '%(' + formatKRW(recCashSt.actualCashKRW) + ') vs 추천 ' + recCashSt.recPct.toFixed(1) + '%(' + formatKRW(recCashSt.recAmountKRW) + ')') : ''),
+    '- 배당 전망·실적: ' + divInfo.curMonth + '월 예상 세후 ' + formatKRW(divInfo.thisMonthNetKRW) + ' / 연간 예상 세후 ' + formatKRW(divInfo.annualNetKRW) + ' (연배당률 ' + computedYieldPct.toFixed(2) + '%, 절세 계좌 연간 절세액 ' + formatKRW(divInfo.annualTaxSavedKRW || 0) + ') / 올해 실제 수령 누적 ' + formatKRW(divInfo.receivedYearKRW || 0) + ' (전체 누적 ' + formatKRW(divInfo.receivedTotalKRW || 0) + ')',
     '- 세금 전망: ' + cgtInfo.year + '년 예상 양도세(일반계좌 해외주식) ' + formatKRW(cgtInfo.estimatedTaxKRW) + ' (매도기준 +' + (state.sellReturnThreshold || 25) + '%)',
     '',
     '=== [2. 버킷별 현황 및 보유 종목] ==='
@@ -1352,8 +1354,32 @@ document.addEventListener('DOMContentLoaded', function() {
   if (divDetailEl) {
     divDetailEl.addEventListener('click', function(e) {
       var resetBtn = e.target.closest('[data-resetdivmonth]');
-      if (!resetBtn) return;
-      if (typeof selectDividendMonth === 'function') selectDividendMonth(null);
+      if (resetBtn) {
+        if (typeof selectDividendMonth === 'function') selectDividendMonth(null);
+        return;
+      }
+      var batchBtn = e.target.closest('[data-batchdiv]');
+      if (batchBtn) {
+        var chkB = document.getElementById('divAddToCashChk');
+        var addCashB = chkB ? !!chkB.checked : true;
+        if (typeof receiveSelectedMonthDividendsBatch === 'function') receiveSelectedMonthDividendsBatch(addCashB);
+        return;
+      }
+      var addBtn = e.target.closest('[data-adddivlog]');
+      if (addBtn) {
+        var selEl = document.getElementById('divReceiveTicker');
+        var amtEl = document.getElementById('divReceiveAmount');
+        var chkEl = document.getElementById('divAddToCashChk');
+        var hId = selEl ? selEl.value : '';
+        var amtVal = amtEl ? parseFloat(amtEl.value) : 0;
+        var addCash = chkEl ? !!chkEl.checked : true;
+        if (typeof recordDividendReceipt === 'function') recordDividendReceipt(hId, amtVal, addCash, '');
+        return;
+      }
+      var delBtn = e.target.closest('[data-deldivlog]');
+      if (delBtn) {
+        if (typeof deleteDividendLog === 'function') deleteDividendLog(Number(delBtn.getAttribute('data-deldivlog')));
+      }
     });
   }
   document.getElementById('todayBudget').addEventListener('input', renderAll);
