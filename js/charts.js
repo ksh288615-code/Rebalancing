@@ -304,133 +304,42 @@ function removeCustomChartTicker(code) {
   showToast(target + ' 차트가 삭제되었습니다');
 }
 
-async function syncMarketData(manual) {
-  var statusEl = document.getElementById('syncStatus');
-  var btn = document.getElementById('btnSyncMarket');
-  if (btn) btn.disabled = true;
-  if (statusEl) statusEl.textContent = '시세·환율·장외·선물 동기화 중...';
-
-  var symbols = state.holdings.map(function(h) {
-    return String(h.symbol || h.id || '').trim().toUpperCase();
-  }).filter(function(sym) {
-    return sym && !(typeof isCashSymbol === 'function' && isCashSymbol(sym));
-  });
-  var extraAll = ['SP500', 'NQ', 'ES', 'YM', 'RTY', 'SOX', 'KOSPI', 'KOSPI_NIGHT', 'BTC', 'ETH', 'GOLD'].concat(state.customChartSymbols || []);
-  var bioParam = typeof getUserBioSearchQueryParam === 'function' ? getUserBioSearchQueryParam() : '';
-  var controller = new AbortController();
-  var timeoutId = setTimeout(function() { controller.abort(); }, 15000);
-
-  try {
-    var res = await fetch('/api/market?tickers=' + encodeURIComponent(symbols.join(',')) + '&extra=' + encodeURIComponent(Array.from(new Set(extraAll)).join(',')) + '&extended=1' + bioParam + '&t=' + Date.now(), { cache: 'no-store', signal: controller.signal });
-    clearTimeout(timeoutId);
-    if (!res.ok) throw new Error('API 오류');
-    var data = await res.json();
-    if (!data.ok) throw new Error('데이터 오류');
-
-    if (typeof data.fxRate === 'number' && data.fxRate > 0) state.fxRate = data.fxRate;
-    if (typeof data.goldKrw1g === 'number' && data.goldKrw1g > 0) state.goldKrw1g = data.goldKrw1g;
-    if (typeof data.fearGreed === 'number' && !isNaN(data.fearGreed)) state.fearGreed = Math.min(100, Math.max(0, Math.round(data.fearGreed)));
-    if (typeof data.cryptoFearGreed === 'number' && !isNaN(data.cryptoFearGreed)) state.cryptoFearGreed = Math.min(100, Math.max(0, Math.round(data.cryptoFearGreed)));
-    if (Array.isArray(data.biotechNews)) state.biotechNews = data.biotechNews;
-    if (data.priceSources) {
-      state.priceSources = Object.assign({}, state.priceSources || {}, data.priceSources);
-      if (data.priceSources.GOLD) state.goldSource = data.priceSources.GOLD;
-    }
-    if (data.charts) {
-      state.charts = Object.assign({}, state.charts || {}, data.charts);
-      Object.keys(data.charts).forEach(function(k) {
-        if (Array.isArray(data.charts[k]) && data.charts[k].length >= 2) state.charts['CUSTOM_' + k] = data.charts[k];
-      });
-    }
-
-    var derivedGold = getLiveGoldKrw1g();
-    if (derivedGold) {
-      state.goldKrw1g = derivedGold;
-      state.goldSource = 'KRX 금(1g)';
-      state.priceSources.GOLD = 'KRX 금(1g)';
-    }
-
-    if (data.regularPrices && typeof data.regularPrices === 'object') {
-      state.regularPrices = Object.assign({}, state.regularPrices || {}, data.regularPrices);
-    }
-    var incomingExt = data.prePostPrices || data.extendedPrices || null;
-    state.extPrices = (incomingExt && typeof incomingExt === 'object') ? Object.assign({}, incomingExt) : {};
-
-    var fxNow = Number(state.fxRate) || 1327.73;
-    if (data.prices || incomingExt || data.regularPrices) {
-      var pMap = data.prices || {};
-      var rMap = data.regularPrices || {};
-      state.holdings.forEach(function(h) {
-        var sym = String(h.symbol || h.id || '').toUpperCase().trim();
-        var baseSym = sym.replace(/\.(KS|KQ)$/i, '');
-        if (typeof isCashSymbol === 'function' && isCashSymbol(sym)) {
-          var cPrice = typeof getCashUnitPrice === 'function' ? getCashUnitPrice(sym) : 1;
-          h.price = cPrice;
-          h.avgBuyPrice = cPrice;
-          h.divYield = 0;
-          h.divFreq = 'none';
-          h.principalKRW = Math.round((Number(h.qty) || 0) * cPrice * (h.currency === 'USD' ? fxNow : 1));
-          return;
-        }
-        if (isPhysicalGoldSymbol(sym)) {
-          if (derivedGold && derivedGold > 0) h.price = derivedGold;
-          return;
-        }
-        var extP = (incomingExt && (incomingExt[sym] || incomingExt[baseSym] || incomingExt[h.id])) || null;
-        var liveP = (typeof extP === 'number' && extP > 0)
-          ? extP
-          : (pMap[sym] || pMap[baseSym] || pMap[h.id] || rMap[sym] || rMap[baseSym] || rMap[h.id]);
-        if (typeof liveP === 'number' && liveP > 0) {
-          h.price = liveP;
-        } else {
-          var autoP = getAutoConnectedPrice(h);
-          if (autoP > 0) h.price = autoP;
-        }
-      });
-    }
-
-    if (data.indicators) {
-      Object.keys(data.indicators).forEach(function(bucket) {
-        if (state.indicators.hasOwnProperty(bucket)) state.indicators[bucket] = data.indicators[bucket];
-      });
-    }
-
-    if (typeof processScheduledDca === 'function') processScheduledDca(false);
-    await hydrateMissingIndexCharts();
-
-    var now = new Date();
-    var label = (now.getMonth() + 1) + '/' + now.getDate() + ' ' + String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
-    state.lastSync = label;
-    saveState();
-    if (typeof prefillTradePrice === 'function') prefillTradePrice();
-    renderAll();
-    if (statusEl) statusEl.textContent = '본장·장외 시세 동기화 완료 (' + label + ')';
-    if (manual) showToast('최신 시세가 반영되었습니다');
-  } catch (err) {
-    clearTimeout(timeoutId);
-    await hydrateMissingIndexCharts();
-    renderAll();
-    if (statusEl) statusEl.textContent = state.lastSync ? '오프라인 모드 · 마지막 갱신 ' + state.lastSync : '시세 서버 연결 대기 중';
-    if (manual) showToast('시세 서버 연결에 실패했습니다');
-  } finally {
-    if (btn) btn.disabled = false;
-  }
-}
-
 function renderDividendCalendarChart(divInfo) {
   var box = document.getElementById('dividendCalendarChart');
   if (!box) return;
   var series = divInfo.monthlyNetSeries || [], maxVal = Math.max.apply(null, series);
   if (!maxVal || maxVal <= 0) { box.innerHTML = ''; return; }
-  var W = 460, H = 92, padL = 10, padR = 10, padT = 14, padB = 18, plotW = W - padL - padR, plotH = H - padT - padB, colW = plotW / 12, barW = colW * 0.56, curIdx = divInfo.curMonth - 1;
+  var W = 460, H = 98, padL = 10, padR = 10, padT = 16, padB = 20, plotW = W - padL - padR, plotH = H - padT - padB;
+  var colW = plotW / 12, barW = colW * 0.58;
+  var curIdx = (divInfo.curMonth || 1) - 1;
+  var selIdx = (divInfo.selectedMonth || divInfo.curMonth || 1) - 1;
+
   var barsSvg = series.map(function(val, idx) {
-    var cx = padL + idx * colW + colW / 2, bh = Math.max(2, (val / maxVal) * plotH), by = padT + plotH - bh, isCur = idx === curIdx;
-    var manTxt = val >= 10000 ? Math.round(val / 10000) + '만' : '';
-    return '<rect x="' + (cx - barW / 2).toFixed(1) + '" y="' + by.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + bh.toFixed(1) + '" fill="' + (isCur ? '#047857' : '#94a3b8') + '" opacity="' + (isCur ? '1' : '0.45') + '" rx="2.5" />' +
-      (manTxt && (isCur || idx % 3 === 2) ? '<text x="' + cx.toFixed(1) + '" y="' + Math.max(9, by - 3).toFixed(1) + '" text-anchor="middle" fill="' + (isCur ? '#047857' : '#64748b') + '" font-size="8" font-weight="bold">' + manTxt + '</text>' : '') +
-      '<text x="' + cx.toFixed(1) + '" y="' + (H - 4) + '" text-anchor="middle" fill="' + (isCur ? '#047857' : '#64748b') + '" font-size="8.5" font-weight="' + (isCur ? 'bold' : 'normal') + '">' + (idx + 1) + '월</text>';
+    var colX = padL + idx * colW;
+    var cx = colX + colW / 2;
+    var bh = Math.max(3, (val / maxVal) * plotH);
+    var by = padT + plotH - bh;
+    var isSel = idx === selIdx;
+    var isCur = idx === curIdx;
+    var valTxt = val >= 10000
+      ? Math.round(val / 10000) + '만'
+      : (val >= 1000 ? (val / 10000).toFixed(1) + '만' : '');
+    var barFill = isSel ? '#047857' : (isCur ? '#1d4ed8' : '#94a3b8');
+    var barOpacity = isSel ? '1' : (isCur ? '0.68' : '0.42');
+    var labelFill = isSel ? '#047857' : (isCur ? '#1d4ed8' : '#64748b');
+    var showValTxt = valTxt && (isSel || idx % 3 === 2);
+
+    return (
+      '<g class="div-bar-col" data-divmonth="' + (idx + 1) + '" style="cursor:pointer;">' +
+        '<rect x="' + colX.toFixed(1) + '" y="0" width="' + colW.toFixed(1) + '" height="' + H + '" fill="transparent" />' +
+        '<rect x="' + (cx - barW / 2).toFixed(1) + '" y="' + by.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + bh.toFixed(1) + '" fill="' + barFill + '" opacity="' + barOpacity + '" rx="2.8" />' +
+        (showValTxt ? '<text x="' + cx.toFixed(1) + '" y="' + Math.max(10, by - 3).toFixed(1) + '" text-anchor="middle" fill="' + labelFill + '" font-size="8" font-weight="bold">' + valTxt + '</text>' : '') +
+        '<text x="' + cx.toFixed(1) + '" y="' + (H - 5) + '" text-anchor="middle" fill="' + labelFill + '" font-size="8.5" font-weight="' + (isSel || isCur ? 'bold' : 'normal') + '">' + (idx + 1) + '월</text>' +
+      '</g>'
+    );
   }).join('');
-  box.innerHTML = '<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%; height:92px; display:block; background:#f8fafc; border-radius:9px;" preserveAspectRatio="none">' + barsSvg + '</svg>';
+
+  box.innerHTML = '<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%; height:98px; display:block; background:#f8fafc; border-radius:9px; user-select:none;" preserveAspectRatio="none">' + barsSvg + '</svg>';
 }
 
 function estimateBucketAnnualReturnPct(bucket) {
