@@ -3,6 +3,7 @@ var isBioNewsExpanded = false;
 var expandedPriorityKeys = {};
 var expandedHoldingEditIds = {};
 var activeHoldingSort = 'DEFAULT';
+var activeHoldingBucketFilter = 'ALL';
 
 var HOLDING_SORT_LABELS = {
   DEFAULT: '등록순',
@@ -52,6 +53,31 @@ function sortHoldingsList(list, sortMode, fx) {
   });
 }
 
+function renderBucketFilterStrip(nonCashHoldings) {
+  var stripEl = document.getElementById('bucketFilterStrip');
+  if (!stripEl) return;
+
+  var bucketKeys = [];
+  (state.buckets || []).forEach(function(b) {
+    if (b && b.key && bucketKeys.indexOf(b.key) === -1) bucketKeys.push(b.key);
+  });
+  (nonCashHoldings || []).forEach(function(h) {
+    if (h && h.bucket && bucketKeys.indexOf(h.bucket) === -1) bucketKeys.push(h.bucket);
+  });
+
+  if (activeHoldingBucketFilter !== 'ALL' && bucketKeys.indexOf(activeHoldingBucketFilter) === -1) {
+    activeHoldingBucketFilter = 'ALL';
+  }
+
+  var chips = ['<button type="button" class="filter-chip' + (activeHoldingBucketFilter === 'ALL' ? ' active' : '') + '" data-hbucket="ALL">전체 버킷</button>'];
+  bucketKeys.forEach(function(k) {
+    var isAct = activeHoldingBucketFilter === k;
+    var safeKey = encodeURIComponent(k);
+    chips.push('<button type="button" class="filter-chip' + (isAct ? ' active' : '') + '" data-hbucket="' + safeKey + '">' + k + '</button>');
+  });
+  stripEl.innerHTML = chips.join('');
+}
+
 function renderCashHoldingsSection(fx, grandTotal) {
   var listEl = document.getElementById('cashHoldingsList');
   var sumEl = document.getElementById('cashSectionSummary');
@@ -85,8 +111,8 @@ function renderCashHoldingsSection(fx, grandTotal) {
       ? ('$' + q.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
       : formatKRW(q);
     var subDisplay = isUsd
-      ? (h.bucket + ' · 원화 환산 약 ' + formatKRW(valKRW) + ' · ' + (grandTotal > 0 ? ((valKRW / grandTotal) * 100).toFixed(1) : '0.0') + '%')
-      : (h.bucket + ' · ' + (grandTotal > 0 ? ((valKRW / grandTotal) * 100).toFixed(1) : '0.0') + '%');
+      ? (h.bucket + ' · 원화 환산 약 ' + formatKRW(valKRW) + ' · 비중 ' + (grandTotal > 0 ? ((valKRW / grandTotal) * 100).toFixed(1) : '0.0') + '%')
+      : (h.bucket + ' · 비중 ' + (grandTotal > 0 ? ((valKRW / grandTotal) * 100).toFixed(1) : '0.0') + '%');
 
     var cashChangeHtml = '';
     if (q > 0 && h.lastCashChangeText) {
@@ -767,6 +793,7 @@ function renderAll() {
   var nonCashHoldings = state.holdings.filter(function(item) {
     return item && !isCashHoldingItem(item);
   });
+  renderBucketFilterStrip(nonCashHoldings);
 
   var symbolCountMap = {};
   nonCashHoldings.forEach(function(item) {
@@ -776,10 +803,15 @@ function renderAll() {
   var mergedShownSet = {};
 
   var accountFiltered = nonCashHoldings.filter(function(h) {
-    if (activeAccountFilter === 'ALL') return true;
-    var acctCat = getHoldingAccountCategory(h);
-    var acct = h.account || '일반계좌';
-    return acctCat === activeAccountFilter || acct === activeAccountFilter;
+    if (activeAccountFilter !== 'ALL') {
+      var acctCat = getHoldingAccountCategory(h);
+      var acct = h.account || '일반계좌';
+      if (acctCat !== activeAccountFilter && acct !== activeAccountFilter) return false;
+    }
+    if (activeHoldingBucketFilter !== 'ALL' && h.bucket !== activeHoldingBucketFilter) {
+      return false;
+    }
+    return true;
   });
   var filtered = sortHoldingsList(accountFiltered, activeHoldingSort, fx);
   var filteredSum = filtered.reduce(function(acc, h) {
@@ -787,11 +819,13 @@ function renderAll() {
     return acc + (h.currency === 'USD' ? h.qty * p * fx : h.qty * p);
   }, 0);
   var sortLabel = HOLDING_SORT_LABELS[activeHoldingSort] || '등록순';
-  document.getElementById('accountFilterSummary').textContent = (activeAccountFilter === 'ALL' ? '전체' : activeAccountFilter) + ' · ' + sortLabel + ' · ' + filtered.length + '종목 · ' + formatKRW(filteredSum);
+  var acctLabel = activeAccountFilter === 'ALL' ? '전체 계좌' : activeAccountFilter;
+  var bucketLabel = activeHoldingBucketFilter === 'ALL' ? '전체 버킷' : activeHoldingBucketFilter;
+  document.getElementById('accountFilterSummary').textContent = acctLabel + ' · ' + bucketLabel + ' · ' + sortLabel + ' · ' + filtered.length + '종목 · ' + formatKRW(filteredSum);
 
   var holdingsEl = document.getElementById('holdingsList');
   if (!filtered.length) {
-    holdingsEl.innerHTML = nonCashHoldings.length ? '<div class="empty-state">' + activeAccountFilter + ' 계좌 투자 종목 없음</div>' : '<div class="empty-state">등록된 투자 종목이 없습니다.</div>';
+    holdingsEl.innerHTML = nonCashHoldings.length ? '<div class="empty-state">선택한 계좌·버킷 조건에 맞는 투자 종목이 없습니다.</div>' : '<div class="empty-state">등록된 투자 종목이 없습니다.</div>';
   } else {
     holdingsEl.innerHTML = filtered.map(function(h) {
       var sym = String(h.symbol || h.id || '').toUpperCase().trim();
@@ -805,6 +839,12 @@ function renderAll() {
       var sessionTag = isGold1g ? '' : (extActive ? '<span class="ext-tag">장외</span>' : '<span class="src-tag">본장</span>');
 
       var freq = h.divFreq || 'quarterly';
+      var divY = Number(h.divYield) || 0;
+      var weightPctStr = (grandTotal > 0 ? (valKRW / grandTotal) * 100 : 0).toFixed(1) + '%';
+      var subMetaStr = activeHoldingSort === 'DIV_DESC'
+        ? ('배당 ' + divY.toFixed(1) + '% · ' + h.bucket + ' · ' + h.qty + unitLabel + ' · 비중 ' + weightPctStr)
+        : (h.bucket + ' · ' + h.qty + unitLabel + ' · 비중 ' + weightPctStr + (divY > 0 ? (' · 배당 ' + divY.toFixed(1) + '%') : ''));
+
       var acctCat = getHoldingAccountCategory(h);
       var acctBadgeText = getCleanAccountBadgeText(h);
       var avgTxt = h.currency === 'USD'
@@ -837,7 +877,7 @@ function renderAll() {
           '<div class="h-top">' +
             '<div>' +
               '<div class="h-title">' + h.name + '<span class="acct-tag">' + acctBadgeText + '</span>' + sessionTag + '</div>' +
-              '<div class="h-sub">' + h.bucket + ' · ' + h.qty + unitLabel + ' · ' + avgTxt + ' · ' + (grandTotal > 0 ? (valKRW / grandTotal) * 100 : 0).toFixed(1) + '%</div>' +
+              '<div class="h-sub">' + subMetaStr + '</div>' +
             '</div>' +
             '<div class="h-amount">' +
               '<div>' + formatKRW(valKRW) + '</div>' +
@@ -845,7 +885,7 @@ function renderAll() {
             '</div>' +
           '</div>' +
           '<div class="h-footer-mini">' +
-            '<span>단가 ' + priceTxt + ' · 원금 ' + Math.round(pKRW / 10000).toLocaleString('ko-KR') + '만</span>' +
+            '<span>단가 ' + priceTxt + ' · 평단 ' + avgTxt + ' · 원금 ' + Math.round(pKRW / 10000).toLocaleString('ko-KR') + '만</span>' +
             '<div style="display:flex; gap:4px; align-items:center; flex-wrap:wrap;">' + actionBtns.join('') + '</div>' +
           '</div>' +
           '<div class="h-bottom ' + (isEditOpen ? 'is-open' : 'is-collapsed') + '" id="holdEdit_' + h.id + '">' +
@@ -1649,6 +1689,17 @@ document.addEventListener('DOMContentLoaded', function() {
     document.querySelectorAll('#accountFilterStrip .filter-chip').forEach(function(c) { c.classList.toggle('active', c === chip); });
     renderAll();
   });
+
+  var bucketFilterStripEl = document.getElementById('bucketFilterStrip');
+  if (bucketFilterStripEl) {
+    bucketFilterStripEl.addEventListener('click', function(e) {
+      var chip = e.target.closest('.filter-chip');
+      if (!chip) return;
+      var rawB = chip.getAttribute('data-hbucket') || 'ALL';
+      activeHoldingBucketFilter = rawB === 'ALL' ? 'ALL' : decodeURIComponent(rawB);
+      renderAll();
+    });
+  }
 
   var sortStripEl = document.getElementById('holdingSortStrip');
   if (sortStripEl) {
