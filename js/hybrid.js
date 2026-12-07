@@ -66,13 +66,6 @@ function getCashDeploymentStageInfo(refCashKRW, grandTotal, fx) {
   var recPct = recInfo ? recInfo.recPct : 10.0;
   var excessCashKRW = Math.max(0, cashKRW - Math.round(grandTotal * (recPct / 100)));
 
-  var cashSummary = (typeof getCashHoldingsSummaryKRW === 'function') ? getCashHoldingsSummaryKRW(fx) : null;
-  var txCount = cashSummary ? cashSummary.txCount : 0;
-  var spentKRW = cashSummary ? cashSummary.spentKRW : 0;
-  var trackerTxt = (txCount > 0 || spentKRW > 0)
-    ? (' · 누적 차감 ' + formatKRW(spentKRW) + ' (' + txCount + '회)')
-    : '';
-
   if (grandTotal > 0 && cashPct <= recPct + 2.0 && (dd <= -10 || fng <= 40)) {
     return {
       code: 'CONVERGED',
@@ -80,7 +73,7 @@ function getCashDeploymentStageInfo(refCashKRW, grandTotal, fx) {
       shortTag: '목표 수렴',
       deployKRW: 0,
       ratioPct: 0,
-      reason: '보유 현금 ' + formatKRW(cashKRW) + '(' + cashPct.toFixed(1) + '%)가 추천 현금 비율(' + recPct.toFixed(1) + '%) 수준에 도달해 추가 실탄 투입은 마감되었습니다.' + trackerTxt
+      reason: '보유 현금 ' + formatKRW(cashKRW) + '(' + cashPct.toFixed(1) + '%)가 추천 현금 비율(' + recPct.toFixed(1) + '%) 수준에 도달해 추가 실탄 투입은 마감되었습니다.'
     };
   }
 
@@ -93,7 +86,7 @@ function getCashDeploymentStageInfo(refCashKRW, grandTotal, fx) {
       shortTag: deploy50 > 0 ? (Math.round(deploy50 / 10000).toLocaleString('ko-KR') + '만 집중투입') : '집중 투입',
       deployKRW: deploy50,
       ratioPct: 50,
-      reason: '극단 공포 ' + fng + '점 · 낙폭 ' + dd.toFixed(1) + '% → 잔여 현금 ' + formatKRW(cashKRW) + '(' + cashPct.toFixed(1) + '%) 중 약 ' + formatKRW(deploy50) + '(50%) 집중 분할 투입 구간' + trackerTxt
+      reason: '극단 공포 ' + fng + '점 · 낙폭 ' + dd.toFixed(1) + '% → 잔여 현금 ' + formatKRW(cashKRW) + '(' + cashPct.toFixed(1) + '%) 중 약 ' + formatKRW(deploy50) + '(50%) 집중 분할 투입 구간'
     };
   }
 
@@ -106,7 +99,7 @@ function getCashDeploymentStageInfo(refCashKRW, grandTotal, fx) {
       shortTag: deploy40 > 0 ? (Math.round(deploy40 / 10000).toLocaleString('ko-KR') + '만 분할투입') : '분할 투입',
       deployKRW: deploy40,
       ratioPct: 40,
-      reason: '공포 ' + fng + '점 · 낙폭 ' + dd.toFixed(1) + '% → 잔여 현금 ' + formatKRW(cashKRW) + '(' + cashPct.toFixed(1) + '%) 중 약 ' + formatKRW(deploy40) + '(40%) 추가 분할 투입 구간' + trackerTxt
+      reason: '공포 ' + fng + '점 · 낙폭 ' + dd.toFixed(1) + '% → 잔여 현금 ' + formatKRW(cashKRW) + '(' + cashPct.toFixed(1) + '%) 중 약 ' + formatKRW(deploy40) + '(40%) 추가 분할 투입 구간'
     };
   }
 
@@ -119,7 +112,7 @@ function getCashDeploymentStageInfo(refCashKRW, grandTotal, fx) {
       shortTag: deploy25 > 0 ? (Math.round(deploy25 / 10000).toLocaleString('ko-KR') + '만 분할투입') : '분할 투입',
       deployKRW: deploy25,
       ratioPct: 25,
-      reason: '심리 ' + fng + '점 · 낙폭 ' + dd.toFixed(1) + '% → 잔여 현금 ' + formatKRW(cashKRW) + '(' + cashPct.toFixed(1) + '%) 중 약 ' + formatKRW(deploy25) + '(25%) 분할 투입 후 추가 하락 대비 실탄 유지' + trackerTxt
+      reason: '심리 ' + fng + '점 · 낙폭 ' + dd.toFixed(1) + '% → 잔여 현금 ' + formatKRW(cashKRW) + '(' + cashPct.toFixed(1) + '%) 중 약 ' + formatKRW(deploy25) + '(25%) 분할 투입 후 추가 하락 대비 실탄 유지'
     };
   }
 
@@ -130,7 +123,7 @@ function getCashDeploymentStageInfo(refCashKRW, grandTotal, fx) {
       shortTag: '현금 확보',
       deployKRW: 0,
       ratioPct: 0,
-      reason: '탐욕 ' + fng + '점 · 과열 구간 → 추격 매수 자제 및 과열 버킷 부분 익절로 현금 확보 권장' + trackerTxt
+      reason: '탐욕 ' + fng + '점 · 과열 구간 → 추격 매수 자제 및 과열 버킷 부분 익절로 현금 확보 권장'
     };
   }
 
@@ -140,7 +133,7 @@ function getCashDeploymentStageInfo(refCashKRW, grandTotal, fx) {
     shortTag: '실탄 유지',
     deployKRW: 0,
     ratioPct: 0,
-    reason: '중립 ' + fng + '점 · 낙폭 ' + dd.toFixed(1) + '% → 보유 현금 ' + formatKRW(cashKRW) + '(' + cashPct.toFixed(1) + '%) 대기 실탄 유지' + trackerTxt
+    reason: '중립 ' + fng + '점 · 낙폭 ' + dd.toFixed(1) + '% → 보유 현금 ' + formatKRW(cashKRW) + '(' + cashPct.toFixed(1) + '%) 대기 실탄 유지'
   };
 }
 
@@ -362,16 +355,13 @@ function evaluateGoldNasdaqSwitching(bucketStats, grandTotal, fx) {
   var isNasdaqDeepDip = drawdownPct <= -15;
   var isNasdaqStrongDip = drawdownPct <= -20;
 
-  var suggestedSwitchKRW = Math.max(0, Math.round((goldVal - halfTargetKRW) * (isNasdaqStrongDip ? 0.5 : 0.3)));
-
   var activeSwitch = isNasdaqDeepDip && goldReachedHalf;
   var deferredSwitch = isNasdaqDeepDip && !goldReachedHalf;
 
   var message = '';
   if (activeSwitch) {
-    var amtTxt = suggestedSwitchKRW > 0 ? (' · 예상 전환 규모 약 ' + formatKRW(suggestedSwitchKRW) + ' (절반선 초과분 일부)') : '';
     message = '금 비중 ' + goldPct.toFixed(1) + '%(목표 절반 ' + halfTargetPct.toFixed(1) + '% 이상) 확보 + 나스닥 낙폭 ' + drawdownPct.toFixed(1) + '% → ' +
-      (isNasdaqStrongDip ? '금→나스닥 성장 단계적 스위칭 실행 구간' : '금→나스닥 성장 분할 스위칭 검토 구간') + amtTxt;
+      (isNasdaqStrongDip ? '금→나스닥 성장 단계적 스위칭 실행 구간' : '금→나스닥 성장 분할 스위칭 검토 구간');
   } else if (deferredSwitch) {
     message = '나스닥 낙폭 ' + drawdownPct.toFixed(1) + '%이나 금 비중 ' + goldPct.toFixed(1) + '%로 목표의 50%(' + halfTargetPct.toFixed(1) + '%, 약 ' + formatKRW(halfTargetKRW) + ') 미만 → 스위칭 보류 및 적립 집중';
   }
@@ -382,7 +372,6 @@ function evaluateGoldNasdaqSwitching(bucketStats, grandTotal, fx) {
     goldTargetPct: goldTargetPct,
     halfTargetPct: halfTargetPct,
     halfTargetKRW: halfTargetKRW,
-    suggestedSwitchKRW: suggestedSwitchKRW,
     goldReachedHalf: goldReachedHalf,
     drawdownPct: drawdownPct,
     isNasdaqDeepDip: isNasdaqDeepDip,
@@ -397,25 +386,16 @@ function getCashHoldingsSummaryKRW(fx) {
   var krwCash = 0;
   var usdCash = 0;
   var byBucket = {};
-  var txCount = 0;
-  var spentKRW = 0;
-  var addedKRW = 0;
-
   (state.holdings || []).forEach(function(h) {
     if (!h) return;
     var sym = String(h.symbol || h.id || '').toUpperCase().trim();
     if (typeof isCashSymbol === 'function' && isCashSymbol(sym)) {
       var q = Math.max(0, Number(h.qty) || 0);
-      var isUsdH = (sym === 'CASH_USD' || h.currency === 'USD');
-      var mult = isUsdH ? rate : 1;
-      var valKRW = q * mult;
-      if (isUsdH) usdCash += q;
+      var valKRW = (sym === 'CASH_USD' || h.currency === 'USD') ? (q * rate) : q;
+      if (sym === 'CASH_USD' || h.currency === 'USD') usdCash += q;
       else krwCash += q;
       var bKey = h.bucket || '미지정';
       byBucket[bKey] = (byBucket[bKey] || 0) + Math.round(valKRW);
-      txCount += Math.max(0, Math.round(Number(h.cashTxCount) || 0));
-      spentKRW += Math.max(0, Number(h.cashSpentTotal) || 0) * mult;
-      addedKRW += Math.max(0, Number(h.cashAddedTotal) || 0) * mult;
     }
   });
   var totalCashKRW = Math.round(krwCash + usdCash * rate);
@@ -423,10 +403,7 @@ function getCashHoldingsSummaryKRW(fx) {
     krwCash: Math.round(krwCash),
     usdCash: Number(usdCash.toFixed(2)),
     totalCashKRW: totalCashKRW,
-    byBucket: byBucket,
-    txCount: txCount,
-    spentKRW: Math.round(spentKRW),
-    addedKRW: Math.round(addedKRW)
+    byBucket: byBucket
   };
 }
 
