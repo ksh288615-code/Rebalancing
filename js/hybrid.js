@@ -492,9 +492,9 @@ function inferHybridVolType(asset, bucket) {
   if (/(바이오|제약|헬스케어|의료|신약|알테오젠|리가켐|유한양행|셀트리온|삼성바이오|BIOTECH|PHARMA|XBI|IBB|196170|207940|068270|000100|141080)/i.test(combined) || /(BIOTECH|PHARMA|XBI|IBB)/.test(upper)) {
     return 'BIOTECH';
   }
-  if (/(QLD|TQQQ|SOXL|NVDA|TSLA|M7|반도체|레버리지)/.test(upper)) return 'HIGH_VOL';
-  if (/(SCHD|배당다우|VIG|JEPI)/.test(upper)) return 'LOW_VOL';
-  if (/(금|GOLD|KRX|SGOV|BIL|채권)/.test(upper)) return 'SAFE_HAVEN';
+  if (/(QLD|TQQQ|SOXL|NVDA|TSLA|M7|반도체|레버리지|SNDK|샌디스크|하이닉스|삼성전기|AVGO|INTC|MRVL|AI|2X|3X)/.test(upper)) return 'HIGH_VOL';
+  if (/(SCHD|배당다우|VIG|JEPI|방어주|필수소비재|유틸리티|리츠|REIT|XLP|XLU)/.test(upper)) return 'LOW_VOL';
+  if (/(금|GOLD|KRX|SGOV|BIL|채권|국채|TLT|IEF|AGG)/.test(upper)) return 'SAFE_HAVEN';
   return 'MID_VOL';
 }
 
