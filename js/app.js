@@ -633,7 +633,7 @@ function renderAll() {
   targetSummaryEl.style.color = Math.abs(targetSum - 100) < 0.15 ? '#047857' : '#b45309';
   targetSummaryEl.textContent = '합계 ' + targetSum.toFixed(1) + '%';
 
-  recordDailySnapshot(grandTotal, totalPrincipalKRW, pnlTotals);
+  recordDailySnapshot(grandTotal, totalPrincipalKRW, pnlTotals, totals);
   latestPortfolioSnapshot = {
     grandTotal: grandTotal,
     totalPrincipalKRW: totalPrincipalKRW,
@@ -778,14 +778,72 @@ function renderAll() {
   renderBucketDonut(totals, grandTotal);
 
   var canDeleteBucket = state.buckets.length > 1;
+  var todayStrForBucket = typeof getTodayDateStr === 'function' ? getTodayDateStr() : '';
+  var histListForBucket = Array.isArray(state.dailyHistory) ? state.dailyHistory : [];
+  var prevSnapForBucket = null;
+  for (var hi = histListForBucket.length - 1; hi >= 0; hi--) {
+    var hItem = histListForBucket[hi];
+    if (hItem && hItem.date && hItem.date !== todayStrForBucket && hItem.bucketTotals && typeof hItem.bucketTotals === 'object') {
+      prevSnapForBucket = hItem;
+      break;
+    }
+  }
+
   document.getElementById('bucketBars').innerHTML = state.buckets.map(function(b) {
     var tPct = typeof b.targetPct === 'number' ? b.targetPct : getEqualTargetPct(state.buckets.length);
-    var val = totals[b.key] || 0, principal = principalTotals[b.key] || 0, pnl = pnlTotals[b.key] || 0, retPct = returnPctTotals[b.key] || 0;
+    var val = totals[b.key] || 0, principal = principalTotals[b.key] || 0, rawPnl = pnlTotals[b.key] || 0, rawRetPct = returnPctTotals[b.key] || 0;
+    var pnl = Math.abs(rawPnl) < 0.5 ? 0 : rawPnl;
+    var retPct = Math.abs(rawRetPct) < 0.05 ? 0 : rawRetPct;
     var pct = grandTotal > 0 ? (val / grandTotal) * 100 : 0, gapVal = Math.max(0, grandTotal * (tPct / 100) - val);
-    var overBadge = (grandTotal > 0 && pct > OVERWEIGHT_TRIM_PCT) ? '<span style="margin-left:5px; font-size:0.64rem; background:#fef2f2; color:#b91c1c; padding:1px 5px; border-radius:4px;">30% 초과</span>' : '';
-    var pnlSign = pnl > 0 ? '+' : '', pnlColor = pnl > 0 ? '#b91c1c' : (pnl < 0 ? '#1d4ed8' : '#64748b');
+
+    var bHoldings = (state.holdings || []).filter(function(h) { return h && h.bucket === b.key; });
+    var isCashBucket = /현금|예수금|대기|cash/i.test(String(b.key || '')) || (bHoldings.length > 0 && bHoldings.every(isCashHoldingItem));
+
+    var overBadge = (!isCashBucket && grandTotal > 0 && pct > OVERWEIGHT_TRIM_PCT)
+      ? '<span style="margin-left:5px; font-size:0.64rem; background:#fef2f2; color:#b91c1c; padding:1px 5px; border-radius:4px;">30% 초과</span>'
+      : '';
+
+    var rightMetricHtml = '';
+    if (isCashBucket) {
+      var latestCashDeltaItem = bHoldings
+        .filter(function(h) { return h && isCashHoldingItem(h) && h.lastCashChangeText; })
+        .sort(function(a, c) { return (Number(c.lastCashHighlightSeq) || 0) - (Number(a.lastCashHighlightSeq) || 0); })[0];
+      if (latestCashDeltaItem) {
+        var isPosCash = String(latestCashDeltaItem.lastCashChangeText).indexOf('+') === 0;
+        var cColor = isPosCash ? '#b91c1c' : '#1d4ed8';
+        rightMetricHtml = '<span style="color:' + cColor + '; font-weight:700;">최근 ' + latestCashDeltaItem.lastCashChangeText + '</span>';
+      } else {
+        rightMetricHtml = '<span style="color:#64748b; font-weight:700;">대기 현금</span>';
+      }
+    } else {
+      var pnlSign = pnl > 0 ? '+' : '';
+      var pnlColor = pnl > 0 ? '#b91c1c' : (pnl < 0 ? '#1d4ed8' : '#64748b');
+      rightMetricHtml = '<span style="color:' + pnlColor + '; font-weight:700;">' + pnlSign + formatKRW(pnl) + ' (' + pnlSign + retPct.toFixed(1) + '%)</span>';
+    }
+
+    var deltaRowHtml = '';
+    if (prevSnapForBucket) {
+      var prevVal = Number(prevSnapForBucket.bucketTotals[b.key]) || 0;
+      var prevPct = (prevSnapForBucket.bucketPcts && typeof prevSnapForBucket.bucketPcts[b.key] === 'number')
+        ? prevSnapForBucket.bucketPcts[b.key]
+        : (prevSnapForBucket.total > 0 ? (prevVal / prevSnapForBucket.total) * 100 : 0);
+      var valDiff = Math.round(val - prevVal);
+      var valDiffPct = prevVal > 0 ? ((valDiff / prevVal) * 100) : (valDiff > 0 ? 100 : 0);
+      var pctDiff = pct - prevPct;
+      var dSign = valDiff > 0 ? '+' : '';
+      var pSign = pctDiff > 0 ? '+' : '';
+      var dColor = valDiff > 0 ? '#b91c1c' : (valDiff < 0 ? '#1d4ed8' : '#64748b');
+      var pctDiffStr = Math.abs(pctDiff) < 0.05 ? '0.0%p' : (pSign + pctDiff.toFixed(1) + '%p');
+      var valChgStr = prevVal > 0
+        ? (dSign + valDiffPct.toFixed(1) + '% (' + dSign + formatKRW(valDiff) + ')')
+        : (valDiff !== 0 ? (dSign + formatKRW(valDiff)) : '0.0% (0원)');
+      deltaRowHtml = '<div class="b-meta" style="margin-top:2px;"><span style="color:' + dColor + '; font-weight:700;">전일 대비 ' + valChgStr + '</span><span style="color:#475569; font-weight:700;">비중 ' + pctDiffStr + '</span></div>';
+    } else if (grandTotal > 0) {
+      deltaRowHtml = '<div class="b-meta" style="margin-top:2px;"><span style="color:#94a3b8;">전일 대비 변화율 · 내일부터 표시</span><span></span></div>';
+    }
+
     var delBtnHtml = canDeleteBucket ? '<button type="button" class="btn-del-sm" data-delbucket="' + encodeURIComponent(b.key) + '">삭제</button>' : '';
-    return '<div class="bucket-row-card"><div class="b-top"><span>' + b.key + overBadge + '</span><div class="b-right"><span class="target-box">목표 <input type="number" class="target-pct-input" data-bucket="' + b.key + '" value="' + tPct + '" min="0" max="100" step="0.5" />%</span>' + delBtnHtml + '</div></div><div class="progress-track"><div class="progress-fill" style="width:' + Math.min(100, pct) + '%; background:' + b.color + ';"></div><div class="progress-pin" style="left:' + Math.min(98, Math.max(2, tPct)).toFixed(1) + '%;"></div></div><div class="b-meta"><span><b>' + pct.toFixed(1) + '%</b> · ' + formatKRW(val) + '</span><span style="color:' + pnlColor + '; font-weight:700;">' + pnlSign + formatKRW(pnl) + ' (' + pnlSign + retPct.toFixed(1) + '%)</span></div><div class="b-meta" style="margin-top:2px;"><span>원금 ' + formatKRW(principal) + '</span><span>부족 ' + formatKRW(gapVal) + '</span></div></div>';
+    return '<div class="bucket-row-card"><div class="b-top"><span>' + b.key + overBadge + '</span><div class="b-right"><span class="target-box">목표 <input type="number" class="target-pct-input" data-bucket="' + b.key + '" value="' + tPct + '" min="0" max="100" step="0.5" />%</span>' + delBtnHtml + '</div></div><div class="progress-track"><div class="progress-fill" style="width:' + Math.min(100, pct) + '%; background:' + b.color + ';"></div><div class="progress-pin" style="left:' + Math.min(98, Math.max(2, tPct)).toFixed(1) + '%;"></div></div><div class="b-meta"><span><b>' + pct.toFixed(1) + '%</b> · ' + formatKRW(val) + '</span>' + rightMetricHtml + '</div>' + deltaRowHtml + '<div class="b-meta" style="margin-top:2px;"><span>원금 ' + formatKRW(principal) + '</span><span>부족 ' + formatKRW(gapVal) + '</span></div></div>';
   }).join('');
 
   renderCashHoldingsSection(fx, grandTotal);
@@ -872,12 +930,27 @@ function renderAll() {
       }
       actionBtns.push('<button type="button" class="btn-del-sm" data-removeid="' + h.id + '">삭제</button>');
 
+      var holdingChangeHtml = '';
+      if (h.lastTradeChangeText) {
+        var isPosTr = String(h.lastTradeChangeText).indexOf('+') === 0;
+        var trBg = isPosTr ? '#fef2f2' : '#eff6ff';
+        var trColor = isPosTr ? '#b91c1c' : '#1d4ed8';
+        var trBorder = isPosTr ? '#fecaca' : '#bfdbfe';
+        var trReason = h.lastTradeChangeReason ? (' · ' + h.lastTradeChangeReason + (h.lastTradeUpdatedAt ? ' (' + h.lastTradeUpdatedAt + ')' : '')) : '';
+        holdingChangeHtml =
+          '<div style="margin-top:4px; font-size:0.68rem; color:' + trColor + '; font-weight:700;">' +
+            '<span style="display:inline-block; padding:1px 6px; border-radius:4px; background:' + trBg + '; border:1px solid ' + trBorder + ';">' + h.lastTradeChangeText + '</span>' +
+            trReason +
+          '</div>';
+      }
+
       return (
         '<div class="holding-card">' +
           '<div class="h-top">' +
             '<div>' +
               '<div class="h-title">' + h.name + '<span class="acct-tag">' + acctBadgeText + '</span>' + sessionTag + '</div>' +
               '<div class="h-sub">' + subMetaStr + '</div>' +
+              holdingChangeHtml +
             '</div>' +
             '<div class="h-amount">' +
               '<div>' + formatKRW(valKRW) + '</div>' +
