@@ -36,6 +36,7 @@ async function fetchSingleYahooPrePostLastPrice(yahooSymbol) {
     var result = json && json.chart && json.chart.result && json.chart.result[0];
     if (!result) return null;
     var meta = result.meta || {};
+    var mState = String(meta.marketState || '').toUpperCase();
     var closes = (result.indicators && result.indicators.quote && result.indicators.quote[0] && result.indicators.quote[0].close) || [];
     var lastValidClose = null;
     for (var i = closes.length - 1; i >= 0; i--) {
@@ -48,9 +49,24 @@ async function fetchSingleYahooPrePostLastPrice(yahooSymbol) {
     var metaReg = (typeof meta.regularMarketPrice === 'number' && meta.regularMarketPrice > 0) ? Number(meta.regularMarketPrice.toFixed(4)) : null;
     var metaPost = (typeof meta.postMarketPrice === 'number' && meta.postMarketPrice > 0) ? Number(meta.postMarketPrice.toFixed(4)) : null;
     var metaPre = (typeof meta.preMarketPrice === 'number' && meta.preMarketPrice > 0) ? Number(meta.preMarketPrice.toFixed(4)) : null;
+
+    if (mState === 'REGULAR') {
+      return {
+        marketState: mState,
+        reg: metaReg || lastValidClose || null,
+        ext: null,
+        lastIntraday: lastValidClose
+      };
+    }
+
+    var extVal = mState === 'PRE'
+      ? (metaPre || lastValidClose || metaPost || null)
+      : (metaPost || metaPre || lastValidClose || null);
+
     return {
+      marketState: mState,
       reg: metaReg,
-      ext: metaPost || metaPre || lastValidClose || null,
+      ext: extVal,
       lastIntraday: lastValidClose
     };
   } catch (e) {
@@ -86,8 +102,9 @@ async function fetchSingleYahooBars(yahooSymbol) {
   if (rawBars.length < 2) return null;
 
   var meta = Object.assign({}, result.meta || {});
-  if (isCrypto && intradaySup) {
-    var liveP = intradaySup.lastIntraday || intradaySup.ext || meta.regularMarketPrice || rawBars[rawBars.length - 1].c;
+  var mState = String((intradaySup && intradaySup.marketState) || meta.marketState || '').toUpperCase();
+  if ((isCrypto || mState === 'REGULAR') && (intradaySup || meta.regularMarketPrice)) {
+    var liveP = (intradaySup && intradaySup.lastIntraday) || (intradaySup && intradaySup.ext) || meta.regularMarketPrice || rawBars[rawBars.length - 1].c;
     if (typeof liveP === 'number' && !isNaN(liveP) && liveP > 0) {
       meta.regularMarketPrice = liveP;
       var lastBar = rawBars[rawBars.length - 1];
@@ -147,22 +164,31 @@ async function hydrateMissingIndexCharts() {
       if (fetched && fetched.bars && fetched.bars.length >= 2) {
         var symKey = item.key.indexOf('CUSTOM_') === 0 ? item.key.replace('CUSTOM_', '') : item.key;
         var isCryptoKey = /-USD$/i.test(item.query) || symKey === 'BTC' || symKey === 'ETH';
-        if (!Array.isArray(state.charts[item.key]) || state.charts[item.key].length < 2 || isCryptoKey) {
+        var meta = fetched.meta || {};
+        var mState = String(meta.marketState || '').toUpperCase();
+        var isRegularNow = mState === 'REGULAR';
+
+        if (!Array.isArray(state.charts[item.key]) || state.charts[item.key].length < 2 || isCryptoKey || isRegularNow) {
           state.charts[item.key] = fetched.bars;
           updated = true;
         }
-        var meta = fetched.meta || {};
         if (typeof meta.regularMarketPrice === 'number' && meta.regularMarketPrice > 0) {
           state.regularPrices[symKey] = meta.regularMarketPrice;
         }
-        var extCandidate = (!isCryptoKey && typeof meta.postMarketPrice === 'number' && meta.postMarketPrice > 0)
-          ? meta.postMarketPrice
-          : ((!isCryptoKey && typeof meta.preMarketPrice === 'number' && meta.preMarketPrice > 0) ? meta.preMarketPrice : null);
-        if (extCandidate && !isPhysicalGoldSymbol(symKey) && !/^\d{6}$/.test(symKey)) {
-          state.extPrices[symKey] = extCandidate;
-          state.priceSources[symKey] = '장외';
-        } else if (!state.priceSources[symKey] && !isPhysicalGoldSymbol(symKey)) {
-          state.priceSources[symKey] = '본장';
+
+        if (isRegularNow) {
+          if (state.extPrices && state.extPrices.hasOwnProperty(symKey)) delete state.extPrices[symKey];
+          if (!isPhysicalGoldSymbol(symKey)) state.priceSources[symKey] = '본장';
+        } else {
+          var extCandidate = (!isCryptoKey && typeof meta.postMarketPrice === 'number' && meta.postMarketPrice > 0)
+            ? meta.postMarketPrice
+            : ((!isCryptoKey && typeof meta.preMarketPrice === 'number' && meta.preMarketPrice > 0) ? meta.preMarketPrice : null);
+          if (extCandidate && !isPhysicalGoldSymbol(symKey) && !/^\d{6}$/.test(symKey)) {
+            state.extPrices[symKey] = extCandidate;
+            state.priceSources[symKey] = '장외';
+          } else if (!state.priceSources[symKey] && !isPhysicalGoldSymbol(symKey)) {
+            state.priceSources[symKey] = '본장';
+          }
         }
       }
     } catch (e) {}
@@ -244,6 +270,8 @@ async function addCustomChartTicker(rawInput) {
         if (typeof extP === 'number' && extP > 0) {
           state.extPrices = state.extPrices || {};
           state.extPrices[code] = extP;
+        } else if (state.extPrices && state.extPrices.hasOwnProperty(code)) {
+          delete state.extPrices[code];
         }
         if (typeof apiData.fxRate === 'number' && apiData.fxRate > 0) state.fxRate = apiData.fxRate;
         if (typeof apiData.goldKrw1g === 'number' && apiData.goldKrw1g > 0) state.goldKrw1g = apiData.goldKrw1g;
@@ -333,9 +361,7 @@ async function syncMarketData(manual) {
       state.regularPrices = Object.assign({}, state.regularPrices || {}, data.regularPrices);
     }
     var incomingExt = data.prePostPrices || data.extendedPrices || null;
-    if (incomingExt && typeof incomingExt === 'object') {
-      state.extPrices = Object.assign({}, state.extPrices || {}, incomingExt);
-    }
+    state.extPrices = (incomingExt && typeof incomingExt === 'object') ? Object.assign({}, incomingExt) : {};
 
     var fxNow = Number(state.fxRate) || 1327.73;
     if (data.prices || incomingExt || data.regularPrices) {
