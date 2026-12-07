@@ -650,21 +650,65 @@ async function fetchCryptoFearGreed() {
   }
 }
 
-async function fetchUsFearGreed() {
-  try {
-    const res = await fetch('https://production.dataviz.cnn.io/index/fearandgreed/graphdata', {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-        Referer: 'https://www.cnn.com/markets/fear-and-greed'
-      }
-    });
-    if (!res.ok) return 50;
-    const data = await res.json();
-    const score = Number(data && data.fear_and_greed && data.fear_and_greed.score);
-    return Number.isNaN(score) ? 50 : Math.min(100, Math.max(0, Math.round(score)));
-  } catch (e) {
-    return 50;
+function estimateFallbackUsFearGreed(nasdaqBars, nasdaqDrawdownPct, cryptoFearGreed) {
+  let score = 50;
+  if (Array.isArray(nasdaqBars) && nasdaqBars.length >= 2) {
+    const lastBar = nasdaqBars[nasdaqBars.length - 1];
+    const lastRsi = Number(lastBar && lastBar.rsi);
+    if (!isNaN(lastRsi) && lastRsi > 0) {
+      score = (score + lastRsi) / 2;
+    }
+    const recentSlice = nasdaqBars.slice(-10);
+    const firstC = Number(recentSlice[0] && recentSlice[0].c);
+    const lastC = Number(lastBar && lastBar.c);
+    if (firstC > 0 && lastC > 0) {
+      const momPct = ((lastC - firstC) / firstC) * 100;
+      score += momPct * 2.2;
+    }
   }
+  const dd = Number(nasdaqDrawdownPct) || 0;
+  if (dd < 0) {
+    score += dd * 1.4;
+  }
+  if (typeof cryptoFearGreed === 'number' && !isNaN(cryptoFearGreed)) {
+    score = score * 0.75 + cryptoFearGreed * 0.25;
+  }
+  return Math.min(100, Math.max(0, Math.round(score)));
+}
+
+async function fetchUsFearGreed(fallbackBars, fallbackDrawdownPct, fallbackCryptoScore) {
+  const endpoints = [
+    {
+      url: 'https://production.dataviz.cnn.io/index/fearandgreed/graphdata',
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        Referer: 'https://www.cnn.com/markets/fear-and-greed',
+        Accept: 'application/json,text/plain,*/*'
+      }
+    },
+    {
+      url: 'https://production.dataviz.cnn.io/index/fearandgreed/graphdata/',
+      headers: {
+        'User-Agent': 'Mozilla/5.0',
+        Accept: '*/*'
+      }
+    }
+  ];
+
+  for (let i = 0; i < endpoints.length; i++) {
+    try {
+      const ep = endpoints[i];
+      const res = await fetch(ep.url, { headers: ep.headers });
+      if (!res || !res.ok) continue;
+      const data = await res.json();
+      const score = Number(data && data.fear_and_greed && data.fear_and_greed.score);
+      if (!isNaN(score) && isFinite(score)) {
+        return Math.min(100, Math.max(0, Math.round(score)));
+      }
+    } catch (e) {}
+  }
+
+  return estimateFallbackUsFearGreed(fallbackBars, fallbackDrawdownPct, fallbackCryptoScore);
 }
 
 function classifyBiotechIssue(title, summary) {
@@ -1017,9 +1061,9 @@ export default async function handler(req, res) {
     }
   }
 
-  const [cryptoFearGreed, fearGreed, biotechNews] = await Promise.all([
-    fetchCryptoFearGreed(),
-    fetchUsFearGreed(),
+  const cryptoFearGreed = await fetchCryptoFearGreed();
+  const [fearGreed, biotechNews] = await Promise.all([
+    fetchUsFearGreed(charts.NASDAQ || charts.NQ, nasdaqDrawdownPct, cryptoFearGreed),
     fetchBiotechNews(requestedBioNames)
   ]);
 
