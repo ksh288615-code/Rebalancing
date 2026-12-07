@@ -1546,7 +1546,15 @@ function renderDividendSection(divInfo, grandTotal) {
 
   var detailBox = document.getElementById('dividendDetailBox');
   if (!detailBox) return;
-  if (!divInfo.items.length) { detailBox.innerHTML = '<div class="empty-state">보유 종목을 추가하면 ' + m + '월 예상 배당금(세전·세후)이 계산됩니다.</div>'; return; }
+
+  var dividendPayingItems = (divInfo.items || []).filter(function(it) {
+    return it && Number(it.divYield) > 0 && it.freqLabel !== '무배당';
+  });
+
+  if (!dividendPayingItems.length) {
+    detailBox.innerHTML = '<div class="empty-state">배당이 지급되는 보유 종목이 없습니다.</div>';
+    return;
+  }
 
   var acctKeys = Object.keys(divInfo.accountTotals);
   var acctHtml = acctKeys.length ? '<div class="acct-chips">' + acctKeys.map(function(ak) {
@@ -1557,7 +1565,7 @@ function renderDividendSection(divInfo, grandTotal) {
 
   var summaryHtml = '<div class="div-kpi-row"><div class="div-kpi-box"><div class="k-lbl">' + m + '월 예상 (세후 / 세전)</div><div class="k-val" style="color:#047857;">' + formatKRW(divInfo.thisMonthNetKRW) + '</div><div class="k-sub">세전 ' + formatKRW(divInfo.thisMonthGrossKRW) + '</div></div><div class="div-kpi-box"><div class="k-lbl">연간 예상 (세후 / 세전)</div><div class="k-val">' + formatKRW(divInfo.annualNetKRW) + '</div><div class="k-sub">세전 ' + formatKRW(divInfo.annualGrossKRW) + '</div></div></div>' + acctHtml;
 
-  var rowsHtml = divInfo.items.map(function(it) {
+  var rowsHtml = dividendPayingItems.map(function(it) {
     var statusBadge = it.paysThisMonth ? '<span class="pill-pay">' + m + '월 지급</span>' : '<span class="pill-nopay">미지급</span>';
     var rightHtml = it.paysThisMonth
       ? '<div style="text-align:right; flex-shrink:0;"><div style="font-weight:800; color:#047857;">세후 ' + formatKRW(it.monthNetKRW) + '</div><div style="font-size:0.69rem; color:#64748b;">세전 ' + formatKRW(it.monthGrossKRW) + ' (' + it.appliedTaxRate + '%)</div></div>'
