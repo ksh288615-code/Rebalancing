@@ -12,16 +12,21 @@ var HOLDING_SORT_LABELS = {
   DIV_DESC: '배당률 높은순'
 };
 
+function isCashHoldingItem(h) {
+  if (!h) return false;
+  var sym = String(h.symbol || h.id || '').toUpperCase().trim();
+  return typeof isCashSymbol === 'function' && isCashSymbol(sym);
+}
+
 function getHoldingSortMetrics(h, fx) {
   var sym = String((h && (h.symbol || h.id)) || '').toUpperCase().trim();
-  var isCashItem = typeof isCashSymbol === 'function' && isCashSymbol(sym);
+  var isCashItem = isCashHoldingItem(h);
   var effPrice = isCashItem ? getCashUnitPrice(sym) : (Number(h.price) || 0);
   var mult = h.currency === 'USD' ? fx : 1;
   var valKRW = (Number(h.qty) || 0) * effPrice * mult;
   var pKRW = typeof getHoldingPrincipalKRW === 'function' ? getHoldingPrincipalKRW(h, fx) : valKRW;
-  var hasActiveCash = isCashItem && valKRW > 0 && Number(h.qty) > 0;
-  var itemPnlKRW = hasActiveCash ? 0 : (valKRW - pKRW);
-  var itemRetPct = (!hasActiveCash && pKRW > 0) ? (itemPnlKRW / pKRW) * 100 : 0;
+  var itemPnlKRW = valKRW - pKRW;
+  var itemRetPct = pKRW > 0 ? (itemPnlKRW / pKRW) * 100 : 0;
   var divYield = isCashItem ? 0 : (Number(h.divYield) || 0);
   return {
     isCash: isCashItem,
@@ -39,16 +44,105 @@ function sortHoldingsList(list, sortMode, fx) {
     var ma = getHoldingSortMetrics(a, fx);
     var mb = getHoldingSortMetrics(b, fx);
 
-    if ((sortMode === 'RET_DESC' || sortMode === 'RET_ASC' || sortMode === 'DIV_DESC') && ma.isCash !== mb.isCash) {
-      return ma.isCash ? 1 : -1;
-    }
-
     if (sortMode === 'RET_DESC') return mb.retPct - ma.retPct;
     if (sortMode === 'RET_ASC') return ma.retPct - mb.retPct;
     if (sortMode === 'VAL_DESC') return mb.valKRW - ma.valKRW;
     if (sortMode === 'DIV_DESC') return mb.divYield - ma.divYield;
     return 0;
   });
+}
+
+function renderCashHoldingsSection(fx, grandTotal) {
+  var listEl = document.getElementById('cashHoldingsList');
+  var sumEl = document.getElementById('cashSectionSummary');
+  if (!listEl) return;
+
+  var cashItems = (state.holdings || []).filter(function(h) {
+    return h && isCashHoldingItem(h);
+  });
+
+  var totalCashKRW = cashItems.reduce(function(acc, h) {
+    var q = Number(h.qty) || 0;
+    return acc + (h.currency === 'USD' ? q * fx : q);
+  }, 0);
+
+  if (sumEl) {
+    var pctTxt = grandTotal > 0 ? (' (' + ((totalCashKRW / grandTotal) * 100).toFixed(1) + '%)') : '';
+    sumEl.textContent = formatKRW(totalCashKRW) + pctTxt;
+  }
+
+  if (!cashItems.length) {
+    listEl.innerHTML = '<div class="empty-state">등록된 현금/예수금이 없습니다. 위 "새 종목 / 현금 추가"에서 원화 또는 달러 현금을 추가해 보세요.</div>';
+    return;
+  }
+
+  listEl.innerHTML = cashItems.map(function(h) {
+    var isUsd = h.currency === 'USD';
+    var q = Number(h.qty) || 0;
+    var valKRW = isUsd ? q * fx : q;
+    var acctBadgeText = getCleanAccountBadgeText(h);
+    var amtDisplay = isUsd
+      ? ('$' + q.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
+      : formatKRW(q);
+    var subDisplay = isUsd
+      ? (h.bucket + ' · 원화 환산 약 ' + formatKRW(valKRW) + ' · ' + (grandTotal > 0 ? ((valKRW / grandTotal) * 100).toFixed(1) : '0.0') + '%')
+      : (h.bucket + ' · ' + (grandTotal > 0 ? ((valKRW / grandTotal) * 100).toFixed(1) : '0.0') + '%');
+
+    var cashChangeHtml = '';
+    if (q > 0 && h.lastCashChangeText) {
+      var isPos = String(h.lastCashChangeText).indexOf('+') === 0;
+      var pillBg = isPos ? '#fef2f2' : '#eff6ff';
+      var pillColor = isPos ? '#b91c1c' : '#1d4ed8';
+      var pillBorder = isPos ? '#fecaca' : '#bfdbfe';
+      var reasonTxt = h.lastCashChangeReason ? (' · ' + h.lastCashChangeReason + (h.lastCashUpdatedAt ? ' (' + h.lastCashUpdatedAt + ')' : '')) : '';
+      cashChangeHtml =
+        '<div style="margin-top:4px; font-size:0.68rem; color:' + pillColor + '; font-weight:700;">' +
+          '<span style="display:inline-block; padding:1px 6px; border-radius:4px; background:' + pillBg + '; border:1px solid ' + pillBorder + ';">' + h.lastCashChangeText + '</span>' +
+          reasonTxt +
+        '</div>';
+    }
+
+    var isEditOpen = !!expandedHoldingEditIds[h.id];
+    var bucketOpts = state.buckets.map(function(b) {
+      return '<option value="' + b.key + '"' + (h.bucket === b.key ? ' selected' : '') + '>' + b.key + '</option>';
+    }).join('');
+    var acctCat = getHoldingAccountCategory(h);
+    var acctOptionsList = ['중개형 ISA', '연금저축', '일반계좌', '기타'];
+    if (acctCat && acctOptionsList.indexOf(acctCat) === -1) acctOptionsList.unshift(acctCat);
+    var acctOpts = acctOptionsList.map(function(opt) {
+      return '<option value="' + opt + '"' + (acctCat === opt ? ' selected' : '') + '>' + opt + '</option>';
+    }).join('');
+
+    return (
+      '<div class="holding-card" style="border-left:3px solid #0f766e;">' +
+        '<div class="h-top">' +
+          '<div>' +
+            '<div class="h-title">' + h.name + '<span class="acct-tag">' + acctBadgeText + '</span><span class="src-tag">현금</span></div>' +
+            '<div class="h-sub">' + subDisplay + '</div>' +
+            cashChangeHtml +
+          '</div>' +
+          '<div class="h-amount">' +
+            '<div>' + amtDisplay + '</div>' +
+            (isUsd ? ('<div class="h-pnl pnl-flat">' + formatKRW(valKRW) + '</div>') : '') +
+          '</div>' +
+        '</div>' +
+        '<div class="h-footer-mini">' +
+          '<span>' + (isUsd ? '환율 ' + Number(fx).toLocaleString('ko-KR', { maximumFractionDigits: 2 }) + '원 기준' : '원화 예수금 기준') + '</span>' +
+          '<div style="display:flex; gap:4px; align-items:center;">' +
+            '<button type="button" class="btn-edit-sm" data-toggleholdedit="' + h.id + '">' + (isEditOpen ? '닫기' : '편집') + '</button>' +
+            '<button type="button" class="btn-del-sm" data-removeid="' + h.id + '">삭제</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="h-bottom ' + (isEditOpen ? 'is-open' : 'is-collapsed') + '" id="holdEdit_' + h.id + '">' +
+          '<div class="h-controls">' +
+            '<select class="hold-input inline-inp" data-id="' + h.id + '" data-field="bucket">' + bucketOpts + '</select>' +
+            '<select class="hold-input inline-inp" data-id="' + h.id + '" data-field="account">' + acctOpts + '</select>' +
+            '<span>' + (isUsd ? '$' : '원') + ' <input type="number" class="hold-input inline-inp" data-id="' + h.id + '" data-field="qty" value="' + q + '" step="any" style="width:96px;" /></span>' +
+          '</div>' +
+        '</div>' +
+      '</div>'
+    );
+  }).join('');
 }
 
 function refreshTradePreview() {
@@ -668,14 +762,20 @@ function renderAll() {
     return '<div class="bucket-row-card"><div class="b-top"><span>' + b.key + overBadge + '</span><div class="b-right"><span class="target-box">목표 <input type="number" class="target-pct-input" data-bucket="' + b.key + '" value="' + tPct + '" min="0" max="100" step="0.5" />%</span>' + delBtnHtml + '</div></div><div class="progress-track"><div class="progress-fill" style="width:' + Math.min(100, pct) + '%; background:' + b.color + ';"></div><div class="progress-pin" style="left:' + Math.min(98, Math.max(2, tPct)).toFixed(1) + '%;"></div></div><div class="b-meta"><span><b>' + pct.toFixed(1) + '%</b> · ' + formatKRW(val) + '</span><span style="color:' + pnlColor + '; font-weight:700;">' + pnlSign + formatKRW(pnl) + ' (' + pnlSign + retPct.toFixed(1) + '%)</span></div><div class="b-meta" style="margin-top:2px;"><span>원금 ' + formatKRW(principal) + '</span><span>부족 ' + formatKRW(gapVal) + '</span></div></div>';
   }).join('');
 
+  renderCashHoldingsSection(fx, grandTotal);
+
+  var nonCashHoldings = state.holdings.filter(function(item) {
+    return item && !isCashHoldingItem(item);
+  });
+
   var symbolCountMap = {};
-  state.holdings.forEach(function(item) {
+  nonCashHoldings.forEach(function(item) {
     var sKey = String(item.symbol || item.id || '').toUpperCase().trim();
     symbolCountMap[sKey] = (symbolCountMap[sKey] || 0) + 1;
   });
   var mergedShownSet = {};
 
-  var accountFiltered = state.holdings.filter(function(h) {
+  var accountFiltered = nonCashHoldings.filter(function(h) {
     if (activeAccountFilter === 'ALL') return true;
     var acctCat = getHoldingAccountCategory(h);
     var acct = h.account || '일반계좌';
@@ -683,8 +783,7 @@ function renderAll() {
   });
   var filtered = sortHoldingsList(accountFiltered, activeHoldingSort, fx);
   var filteredSum = filtered.reduce(function(acc, h) {
-    var symU = String(h.symbol || h.id || '').toUpperCase().trim();
-    var p = isCashSymbol(symU) ? getCashUnitPrice(symU) : (Number(h.price) || 0);
+    var p = Number(h.price) || 0;
     return acc + (h.currency === 'USD' ? h.qty * p * fx : h.qty * p);
   }, 0);
   var sortLabel = HOLDING_SORT_LABELS[activeHoldingSort] || '등록순';
@@ -692,48 +791,26 @@ function renderAll() {
 
   var holdingsEl = document.getElementById('holdingsList');
   if (!filtered.length) {
-    holdingsEl.innerHTML = state.holdings.length ? '<div class="empty-state">' + activeAccountFilter + ' 계좌 종목 없음</div>' : '<div class="empty-state">등록된 종목이 없습니다.</div>';
+    holdingsEl.innerHTML = nonCashHoldings.length ? '<div class="empty-state">' + activeAccountFilter + ' 계좌 투자 종목 없음</div>' : '<div class="empty-state">등록된 투자 종목이 없습니다.</div>';
   } else {
     holdingsEl.innerHTML = filtered.map(function(h) {
       var sym = String(h.symbol || h.id || '').toUpperCase().trim();
-      var isCashItem = isCashSymbol(sym);
-      var effPrice = isCashItem ? getCashUnitPrice(sym) : (Number(h.price) || 0);
+      var effPrice = Number(h.price) || 0;
       var mult = h.currency === 'USD' ? fx : 1, valKRW = h.qty * effPrice * mult, pKRW = getHoldingPrincipalKRW(h, fx);
-      var hasActiveCash = isCashItem && valKRW > 0 && Number(h.qty) > 0;
-      var itemPnlKRW = hasActiveCash ? 0 : (valKRW - pKRW);
-      var itemRetPct = (!hasActiveCash && pKRW > 0) ? (itemPnlKRW / pKRW) * 100 : 0;
+      var itemPnlKRW = valKRW - pKRW;
+      var itemRetPct = pKRW > 0 ? (itemPnlKRW / pKRW) * 100 : 0;
       var pnlClass = itemPnlKRW > 0 ? 'pnl-up' : (itemPnlKRW < 0 ? 'pnl-dn' : 'pnl-flat'), pnlSign = itemPnlKRW > 0 ? '+' : '';
       var isGold1g = isPhysicalGoldSymbol(sym), unitLabel = getHoldingUnitLabel(h);
       var extActive = isExtendedConnectedForHolding(h);
-      var sessionTag = isCashItem ? '<span class="src-tag">현금</span>' : (isGold1g ? '' : (extActive ? '<span class="ext-tag">장외</span>' : '<span class="src-tag">본장</span>'));
-
-      var cashChangeBadge = '';
-      var cashChangeDetailHtml = '';
-      if (hasActiveCash && h.lastCashChangeText) {
-        var isPositiveCash = String(h.lastCashChangeText).indexOf('+') === 0;
-        var badgeBg = isPositiveCash ? '#fef2f2' : '#eff6ff';
-        var badgeColor = isPositiveCash ? '#b91c1c' : '#1d4ed8';
-        var badgeBorder = isPositiveCash ? '#fecaca' : '#bfdbfe';
-        cashChangeBadge = '<span style="display:inline-flex; align-items:center; white-space:nowrap; margin-left:5px; font-size:0.65rem; font-weight:800; padding:1px 6px; border-radius:4px; background:' + badgeBg + '; color:' + badgeColor + '; border:1px solid ' + badgeBorder + ';">' + h.lastCashChangeText + '</span>';
-        var subParts = [];
-        if (h.lastCashChangeReason) subParts.push(h.lastCashChangeReason + (h.lastCashUpdatedAt ? ' (' + h.lastCashUpdatedAt + ')' : ''));
-        if (h.lastCashWarningText) subParts.push('⚠️ ' + h.lastCashWarningText);
-        if (subParts.length) {
-          cashChangeDetailHtml = '<div style="font-size:0.68rem; color:' + (h.lastCashWarningText ? '#b45309' : '#b91c1c') + '; font-weight:700; margin-top:3px;">' + subParts.join(' · ') + '</div>';
-        }
-      }
+      var sessionTag = isGold1g ? '' : (extActive ? '<span class="ext-tag">장외</span>' : '<span class="src-tag">본장</span>');
 
       var freq = h.divFreq || 'quarterly';
       var acctCat = getHoldingAccountCategory(h);
       var acctBadgeText = getCleanAccountBadgeText(h);
-      var avgTxt = isCashItem
-        ? (h.currency === 'USD' ? '단가 $1' : '단가 1원')
-        : (h.currency === 'USD'
-            ? '$' + (Number(h.avgBuyPrice) || effPrice || 0).toFixed(2)
-            : Math.round(Number(h.avgBuyPrice) || effPrice || 0).toLocaleString('ko-KR') + '원');
-      var priceTxt = isCashItem
-        ? (h.currency === 'USD' ? '$1.00 (≈' + Math.round(fx).toLocaleString('ko-KR') + '원)' : '1원')
-        : (h.currency === 'USD' ? '$' + effPrice.toFixed(2) : Math.round(effPrice).toLocaleString('ko-KR') + '원');
+      var avgTxt = h.currency === 'USD'
+        ? '$' + (Number(h.avgBuyPrice) || effPrice || 0).toFixed(2)
+        : Math.round(Number(h.avgBuyPrice) || effPrice || 0).toLocaleString('ko-KR') + '원';
+      var priceTxt = h.currency === 'USD' ? '$' + effPrice.toFixed(2) : Math.round(effPrice).toLocaleString('ko-KR') + '원';
       var bucketOpts = state.buckets.map(function(b) { return '<option value="' + b.key + '"' + (h.bucket === b.key ? ' selected' : '') + '>' + b.key + '</option>'; }).join('');
 
       var acctOptionsList = ['중개형 ISA', '연금저축', '일반계좌', '기타'];
@@ -755,17 +832,12 @@ function renderAll() {
       }
       actionBtns.push('<button type="button" class="btn-del-sm" data-removeid="' + h.id + '">삭제</button>');
 
-      var cardHighlightStyle = (hasActiveCash && h.lastCashChangeText)
-        ? ' style="border-left:3px solid ' + (String(h.lastCashChangeText).indexOf('+') === 0 ? '#b91c1c' : '#1d4ed8') + ';"'
-        : '';
-
       return (
-        '<div class="holding-card"' + cardHighlightStyle + '>' +
+        '<div class="holding-card">' +
           '<div class="h-top">' +
             '<div>' +
-              '<div class="h-title">' + h.name + '<span class="acct-tag">' + acctBadgeText + '</span>' + sessionTag + cashChangeBadge + '</div>' +
+              '<div class="h-title">' + h.name + '<span class="acct-tag">' + acctBadgeText + '</span>' + sessionTag + '</div>' +
               '<div class="h-sub">' + h.bucket + ' · ' + h.qty + unitLabel + ' · ' + avgTxt + ' · ' + (grandTotal > 0 ? (valKRW / grandTotal) * 100 : 0).toFixed(1) + '%</div>' +
-              cashChangeDetailHtml +
             '</div>' +
             '<div class="h-amount">' +
               '<div>' + formatKRW(valKRW) + '</div>' +
@@ -778,20 +850,18 @@ function renderAll() {
           '</div>' +
           '<div class="h-bottom ' + (isEditOpen ? 'is-open' : 'is-collapsed') + '" id="holdEdit_' + h.id + '">' +
             '<div class="h-controls">' +
-              (isCashItem ? '' : '<span class="locked-tag is-unlockable" data-editprincipal="' + h.id + '">원금수정</span>') +
+              '<span class="locked-tag is-unlockable" data-editprincipal="' + h.id + '">원금수정</span>' +
               '<select class="hold-input inline-inp" data-id="' + h.id + '" data-field="bucket">' + bucketOpts + '</select>' +
               '<select class="hold-input inline-inp" data-id="' + h.id + '" data-field="account">' + acctOpts + '</select>' +
               '<span>' + unitLabel + ' <input type="number" class="hold-input inline-inp" data-id="' + h.id + '" data-field="qty" value="' + h.qty + '" step="any" style="width:68px;" /></span>' +
-              (isCashItem ? '' : (
-                '<span>배당% <input type="number" class="hold-input inline-inp" data-id="' + h.id + '" data-field="divYield" value="' + (h.divYield || 0) + '" step="0.1" min="0" max="100" style="width:42px;" /></span>' +
-                '<select class="hold-input inline-inp" data-id="' + h.id + '" data-field="divFreq">' +
-                  '<option value="monthly"' + (freq === 'monthly' ? ' selected' : '') + '>월배당</option>' +
-                  '<option value="quarterly"' + (freq === 'quarterly' ? ' selected' : '') + '>분기</option>' +
-                  '<option value="semiannual"' + (freq === 'semiannual' ? ' selected' : '') + '>반기</option>' +
-                  '<option value="annual"' + (freq === 'annual' ? ' selected' : '') + '>연배당</option>' +
-                  '<option value="none"' + (freq === 'none' ? ' selected' : '') + '>무배당</option>' +
-                '</select>'
-              )) +
+              '<span>배당% <input type="number" class="hold-input inline-inp" data-id="' + h.id + '" data-field="divYield" value="' + (h.divYield || 0) + '" step="0.1" min="0" max="100" style="width:42px;" /></span>' +
+              '<select class="hold-input inline-inp" data-id="' + h.id + '" data-field="divFreq">' +
+                '<option value="monthly"' + (freq === 'monthly' ? ' selected' : '') + '>월배당</option>' +
+                '<option value="quarterly"' + (freq === 'quarterly' ? ' selected' : '') + '>분기</option>' +
+                '<option value="semiannual"' + (freq === 'semiannual' ? ' selected' : '') + '>반기</option>' +
+                '<option value="annual"' + (freq === 'annual' ? ' selected' : '') + '>연배당</option>' +
+                '<option value="none"' + (freq === 'none' ? ' selected' : '') + '>무배당</option>' +
+              '</select>' +
             '</div>' +
           '</div>' +
         '</div>'
@@ -1086,7 +1156,7 @@ function copyAiReviewPrompt() {
     var mult = h.currency === 'USD' ? res.fx : 1;
     var val = (Number(h.qty) || 0) * p * mult;
     accountTotals[acctCat] = (accountTotals[acctCat] || 0) + val;
-    accountCounts[acctCat] = (accountCounts[acctCat] || 0) + 1;
+    if (!isCashHoldingItem(h)) accountCounts[acctCat] = (accountCounts[acctCat] || 0) + 1;
   });
 
   var baseAccounts = ['일반계좌', '중개형 ISA', '연금저축'];
@@ -1612,33 +1682,41 @@ document.addEventListener('DOMContentLoaded', function() {
     var delBtn = e.target.closest('[data-delbucket]');
     if (delBtn) removeBucket(decodeURIComponent(delBtn.getAttribute('data-delbucket')));
   });
-  document.getElementById('holdingsList').addEventListener('change', function(e) {
-    var el = e.target.closest('.hold-input');
-    if (el) updateHoldingDirect(el.getAttribute('data-id'), el.getAttribute('data-field'), el.value);
-  });
-  document.getElementById('holdingsList').addEventListener('click', function(e) {
-    var editBtn = e.target.closest('[data-toggleholdedit]');
-    if (editBtn) {
-      var hId = editBtn.getAttribute('data-toggleholdedit');
-      if (!hId) return;
-      expandedHoldingEditIds[hId] = !expandedHoldingEditIds[hId];
-      editBtn.textContent = expandedHoldingEditIds[hId] ? '닫기' : '편집';
-      var editBox = document.getElementById('holdEdit_' + hId);
-      if (editBox) {
-        editBox.classList.toggle('is-open', !!expandedHoldingEditIds[hId]);
-        editBox.classList.toggle('is-collapsed', !expandedHoldingEditIds[hId]);
+
+  function attachHoldingCardListeners(containerEl) {
+    if (!containerEl) return;
+    containerEl.addEventListener('change', function(e) {
+      var el = e.target.closest('.hold-input');
+      if (el) updateHoldingDirect(el.getAttribute('data-id'), el.getAttribute('data-field'), el.value);
+    });
+    containerEl.addEventListener('click', function(e) {
+      var editBtn = e.target.closest('[data-toggleholdedit]');
+      if (editBtn) {
+        var hId = editBtn.getAttribute('data-toggleholdedit');
+        if (!hId) return;
+        expandedHoldingEditIds[hId] = !expandedHoldingEditIds[hId];
+        editBtn.textContent = expandedHoldingEditIds[hId] ? '닫기' : '편집';
+        var editBox = document.getElementById('holdEdit_' + hId);
+        if (editBox) {
+          editBox.classList.toggle('is-open', !!expandedHoldingEditIds[hId]);
+          editBox.classList.toggle('is-collapsed', !expandedHoldingEditIds[hId]);
+        }
+        return;
       }
-      return;
-    }
-    var mBtn = e.target.closest('[data-mergesym]');
-    if (mBtn) { mergeSameSymbolHoldings(decodeURIComponent(mBtn.getAttribute('data-mergesym'))); return; }
-    var sBtn = e.target.closest('[data-splitid]');
-    if (sBtn) { splitMergedHolding(sBtn.getAttribute('data-splitid')); return; }
-    var pBtn = e.target.closest('[data-editprincipal]');
-    if (pBtn) { promptAdjustPrincipal(pBtn.getAttribute('data-editprincipal')); return; }
-    var btn = e.target.closest('.btn-del-sm');
-    if (btn && btn.getAttribute('data-removeid')) removeHolding(btn.getAttribute('data-removeid'));
-  });
+      var mBtn = e.target.closest('[data-mergesym]');
+      if (mBtn) { mergeSameSymbolHoldings(decodeURIComponent(mBtn.getAttribute('data-mergesym'))); return; }
+      var sBtn = e.target.closest('[data-splitid]');
+      if (sBtn) { splitMergedHolding(sBtn.getAttribute('data-splitid')); return; }
+      var pBtn = e.target.closest('[data-editprincipal]');
+      if (pBtn) { promptAdjustPrincipal(pBtn.getAttribute('data-editprincipal')); return; }
+      var btn = e.target.closest('.btn-del-sm');
+      if (btn && btn.getAttribute('data-removeid')) removeHolding(btn.getAttribute('data-removeid'));
+    });
+  }
+
+  attachHoldingCardListeners(document.getElementById('cashHoldingsList'));
+  attachHoldingCardListeners(document.getElementById('holdingsList'));
+
   document.getElementById('tradeLogList').addEventListener('click', function(e) {
     var btn = e.target.closest('.btn-del-sm');
     if (btn && btn.getAttribute('data-logid')) deleteLog(Number(btn.getAttribute('data-logid')));
