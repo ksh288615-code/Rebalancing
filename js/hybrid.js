@@ -105,7 +105,7 @@ function getCashDeploymentStageInfo(refCashKRW, grandTotal, fx) {
 
   if (dd <= -10 || fng <= 40) {
     var raw25 = Math.round((cashKRW * 0.25) / 10000) * 10000;
-    var deploy25 = excessCashKRW > 0 ? Math.min(raw25, excessCashKRW) : raw25;
+    var deploy25 = excessCashKRW > 0 ? Math.min(raw25, excessCashKR) : raw25;
     return {
       code: 'INITIAL_DEPLOY',
       badge: '조정 분할 투입',
@@ -1021,19 +1021,38 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
     return a.eligible !== b.eligible ? (a.eligible ? -1 : 1) : b.score - a.score;
   });
 
-  var eligibleItems = items.filter(function(i) { return i.eligible && !i.isPureCashBucket; });
-  var totalWeight = eligibleItems.reduce(function(s, item) {
-    var baseW = Math.max(5, item.score + 50);
+  var buyScoreCut = isFearMarket ? 35 : (isGreedMarket ? 48 : 40);
+  var actionableItems = items.filter(function(i) {
+    if (!i.eligible || i.isPureCashBucket) return false;
+    var gap = (Number(i.targetPct) || 0) - (Number(i.pct) || 0);
+    return i.extremeOversold || (Number(i.score) >= buyScoreCut && Number(i.rsi) <= 58 && gap > 0);
+  });
+
+  if (!actionableItems.length) {
+    var fallbackTop = items.find(function(i) { return i.eligible && !i.isPureCashBucket; });
+    if (fallbackTop) actionableItems = [fallbackTop];
+  }
+
+  var maxPickCount = budgetKRW >= 1000000 ? 3 : 2;
+  if (actionableItems.length > maxPickCount) {
+    actionableItems = actionableItems.slice(0, maxPickCount);
+  }
+
+  var actionableKeySet = {};
+  actionableItems.forEach(function(it) { actionableKeySet[it.key] = true; });
+
+  var totalWeight = actionableItems.reduce(function(s, item) {
+    var baseW = Math.max(5, item.score);
     var bioFactor = item.volType === 'BIOTECH' ? (item.bioPositive ? 0.8 : 0.6) : 1;
     return s + baseW * bioFactor;
   }, 0);
 
   items.forEach(function(item) {
-    if (item.isPureCashBucket || !item.eligible || budgetKRW <= 0 || totalWeight <= 0) {
+    if (!actionableKeySet[item.key] || budgetKRW <= 0 || totalWeight <= 0) {
       item.allocKRW = 0;
       item.qtyHint = '';
     } else {
-      var rawW = Math.max(5, item.score + 50);
+      var rawW = Math.max(5, item.score);
       var bioFactor = item.volType === 'BIOTECH' ? (item.bioPositive ? 0.8 : 0.6) : 1;
       var w = rawW * bioFactor;
       item.allocKRW = Math.round((budgetKRW * (w / totalWeight)) / 1000) * 1000;
