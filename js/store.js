@@ -116,7 +116,8 @@ var DEFAULT_STATE = {
     '나스닥 성장': { rsi: 54, bb: 'mid_high' }
   },
   logs: [],
-  dividendLogs: []
+  dividendLogs: [],
+  dividendMeta: {}
 };
 
 function isPhysicalGoldSymbol(sym) {
@@ -341,6 +342,13 @@ function getAccountTaxRate(accountType, generalTaxRate) {
   return isTaxFreeAccount(accountType) ? 0 : generalTaxRate;
 }
 
+function getHoldingDividendTaxRate(holding, generalTaxRate) {
+  var acctCat = getHoldingAccountCategory(holding);
+  if (isTaxFreeAccount(acctCat)) return 0;
+  if (holding && holding.currency === 'USD') return 15.0;
+  return generalTaxRate;
+}
+
 function isOverseasCgtSubject(holdingOrLog) {
   var sym = String((holdingOrLog && (holdingOrLog.symbol || holdingOrLog.id)) || '').toUpperCase().trim();
   if (isCashSymbol(sym)) return false;
@@ -419,6 +427,7 @@ function ensureBucketsAndIndicators(targetState) {
   if (!Array.isArray(s.holdings)) s.holdings = [];
   if (!Array.isArray(s.logs)) s.logs = [];
   if (!Array.isArray(s.dividendLogs)) s.dividendLogs = [];
+  if (!s.dividendMeta || typeof s.dividendMeta !== 'object') s.dividendMeta = {};
   if (!Array.isArray(s.customChartSymbols)) s.customChartSymbols = [];
   if (!s.customChartNames || typeof s.customChartNames !== 'object') s.customChartNames = {};
   if (!s.indicators || typeof s.indicators !== 'object') s.indicators = {};
@@ -477,6 +486,7 @@ function normalizeLoadedSnapshot(parsed) {
   if (!Array.isArray(parsed.dailyHistory)) parsed.dailyHistory = [];
   if (!Array.isArray(parsed.dcaRules)) parsed.dcaRules = [];
   if (!Array.isArray(parsed.dividendLogs)) parsed.dividendLogs = [];
+  if (!parsed.dividendMeta || typeof parsed.dividendMeta !== 'object') parsed.dividendMeta = {};
   parsed.holdings.forEach(function(h) {
     if (!h.symbol) {
       h.symbol = h.id === 'GOLD' ? 'GOLD' : (h.id === 'SOL_SCHD' ? '452360' : (h.id === 'TIGER_CC' ? '441680' : h.id));
@@ -1457,55 +1467,122 @@ function selectDividendMonth(monthNum) {
   if (typeof renderAll === 'function') renderAll();
 }
 
-function getReceivedDividendSummary() {
+function formatUSD(num) {
+  var safeNum = Number(num);
+  if (!isFinite(safeNum)) safeNum = 0;
+  var sign = safeNum < 0 ? '-' : '';
+  return sign + '$' + Math.abs(safeNum).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function formatSplitCurrencyLine(krwVal, usdVal) {
+  var k = Math.round(Number(krwVal) || 0);
+  var u = Number(usdVal) || 0;
+  var parts = [];
+  if (k > 0 || u <= 0) parts.push(formatKRW(k));
+  if (u > 0) parts.push(formatUSD(u));
+  return parts.join(' · ');
+}
+
+function getLearnedNetDps(holding) {
+  if (!holding) return 0;
+  var hId = holding.id;
+  var symU = String(holding.symbol || holding.id || '').toUpperCase().trim();
+  var hCur = holding.currency === 'USD' ? 'USD' : 'KRW';
+  var logs = Array.isArray(state.dividendLogs) ? state.dividendLogs : [];
+  var samples = [];
+  for (var i = 0; i < logs.length; i++) {
+    var dl = logs[i];
+    if (!dl) continue;
+    var dlCur = dl.currency === 'USD' ? 'USD' : 'KRW';
+    if (dlCur !== hCur) continue;
+    var sameTarget = (dl.tickerId && dl.tickerId === hId) || (dl.symbol && String(dl.symbol).toUpperCase() === symU);
+    if (!sameTarget) continue;
+    var dps = Number(dl.netDpsPerUnit) || 0;
+    if (dps > 0) {
+      samples.push(dps);
+      if (samples.length >= 3) break;
+    }
+  }
+  if (!samples.length) return 0;
+  var avg = samples.reduce(function(s, v) { return s + v; }, 0) / samples.length;
+  return Number(avg.toFixed(6));
+}
+
+function getReceivedDividendSummary(fx) {
   ensureBucketsAndIndicators(state);
+  var safeFx = Number(fx) || Number(state.fxRate) || 1327.73;
   var curYear = new Date().getFullYear();
-  var yearNetKRW = 0;
-  var totalNetKRW = 0;
+  var yearNetKRWOnly = 0, yearNetUSDOnly = 0;
+  var totalNetKRWOnly = 0, totalNetUSDOnly = 0;
   var yearCount = 0;
+
   (state.dividendLogs || []).forEach(function(dl) {
     if (!dl) return;
-    var amt = Math.max(0, Number(dl.netAmountKRW) || 0);
-    totalNetKRW += amt;
+    var isUsd = dl.currency === 'USD';
+    var nativeAmt = isUsd
+      ? Math.max(0, Number(dl.netAmount) || 0)
+      : Math.max(0, Number(dl.netAmount != null ? dl.netAmount : dl.netAmountKRW) || 0);
+    if (isUsd) totalNetUSDOnly += nativeAmt;
+    else totalNetKRWOnly += nativeAmt;
+
     if (!dl.year || Number(dl.year) === curYear) {
-      yearNetKRW += amt;
+      if (isUsd) yearNetUSDOnly += nativeAmt;
+      else yearNetKRWOnly += nativeAmt;
       yearCount++;
     }
   });
+
+  var yearNetTotalKRW = Math.round(yearNetKRWOnly + yearNetUSDOnly * safeFx);
+  var totalNetTotalKRW = Math.round(totalNetKRWOnly + totalNetUSDOnly * safeFx);
   return {
     year: curYear,
-    yearNetKRW: Math.round(yearNetKRW),
-    totalNetKRW: Math.round(totalNetKRW),
+    yearNetKRWOnly: Math.round(yearNetKRWOnly),
+    yearNetUSDOnly: Number(yearNetUSDOnly.toFixed(2)),
+    yearNetTotalKRW: yearNetTotalKRW,
+    yearNetKRW: yearNetTotalKRW,
+    totalNetKRWOnly: Math.round(totalNetKRWOnly),
+    totalNetUSDOnly: Number(totalNetUSDOnly.toFixed(2)),
+    totalNetTotalKRW: totalNetTotalKRW,
+    totalNetKRW: totalNetTotalKRW,
     yearCount: yearCount,
     totalCount: (state.dividendLogs || []).length
   };
 }
 
-function recordDividendReceipt(holdingId, netAmountKRW, addToCash, customNote) {
+function recordDividendReceipt(holdingId, netAmount, currencyCode, addToCash, customNote) {
   ensureBucketsAndIndicators(state);
-  var amt = Math.round(Number(netAmountKRW) || 0);
+  var h = holdingId ? (state.holdings || []).find(function(x) { return x && x.id === holdingId; }) : null;
+  var resolvedCur = h ? (h.currency === 'USD' ? 'USD' : 'KRW') : (String(currencyCode || 'KRW').toUpperCase() === 'USD' ? 'USD' : 'KRW');
+  var isUsd = resolvedCur === 'USD';
+  var amt = Number(netAmount);
   if (!isFinite(amt) || amt <= 0) {
-    showToast('수령한 세후 배당금(원)을 입력해 주세요');
+    showToast('수령한 세후 배당금(' + (isUsd ? '$' : '원') + ')을 입력해 주세요');
     return false;
   }
-  var h = holdingId ? (state.holdings || []).find(function(x) { return x && x.id === holdingId; }) : null;
+  amt = isUsd ? Number(amt.toFixed(4)) : Math.round(amt);
+
   var fx = Number(state.fxRate) || 1327.73;
+  var amtKRW = isUsd ? Math.round(amt * fx) : Math.round(amt);
+  var qtyAtReceipt = h ? (Number(h.qty) || 0) : 0;
+  var netDpsPerUnit = qtyAtReceipt > 0 ? Number((amt / qtyAtReceipt).toFixed(6)) : 0;
+
   var now = new Date();
   var dateStr = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
   var displayName = h ? h.name : (customNote || '직접 입력 배당');
+  var symU = h ? String(h.symbol || h.id || '').toUpperCase().trim() : '';
   var acctName = h ? (h.account || getHoldingAccountCategory(h)) : '일반계좌';
   var acctCat = h ? getHoldingAccountCategory(h) : '일반계좌';
 
   var cashCreditedId = null;
   var cashCreditedQty = 0;
-  var cashCurrency = 'KRW';
+  var cashCurrency = resolvedCur;
 
   if (addToCash) {
-    var creditRes = creditProceedsToCashHolding(acctName, 'KRW', amt, h ? h.bucket : null, fx, displayName + ' 배당', acctCat);
+    var creditRes = creditProceedsToCashHolding(acctName, resolvedCur, amt, h ? h.bucket : null, fx, displayName + ' 배당', acctCat);
     if (creditRes && creditRes.addedQty > 0) {
       cashCreditedId = creditRes.cashId;
       cashCreditedQty = creditRes.addedQty;
-      cashCurrency = creditRes.currency || 'KRW';
+      cashCurrency = creditRes.currency || resolvedCur;
     }
   }
 
@@ -1515,9 +1592,14 @@ function recordDividendReceipt(holdingId, netAmountKRW, addToCash, customNote) {
     month: now.getMonth() + 1,
     date: dateStr,
     tickerId: h ? h.id : null,
+    symbol: symU,
     name: displayName,
     account: formatAccountBadgeText(h || { account: acctName, accountCategory: acctCat }),
-    netAmountKRW: amt,
+    currency: resolvedCur,
+    netAmount: amt,
+    netAmountKRW: amtKRW,
+    qtyAtReceipt: qtyAtReceipt,
+    netDpsPerUnit: netDpsPerUnit,
     cashCreditedId: cashCreditedId,
     cashCreditedQty: cashCreditedQty,
     cashCurrency: cashCurrency,
@@ -1527,7 +1609,8 @@ function recordDividendReceipt(holdingId, netAmountKRW, addToCash, customNote) {
   saveState();
   if (typeof populateTradeSelect === 'function') populateTradeSelect();
   if (typeof renderAll === 'function') renderAll();
-  showToast(displayName + ' 배당 ' + formatKRW(amt) + ' 수령 기록 완료' + (cashCreditedQty > 0 ? ' (현금 합산)' : ''));
+  var amtTxt = isUsd ? formatUSD(amt) : formatKRW(amt);
+  showToast(displayName + ' 배당 ' + amtTxt + ' 수령 기록 완료' + (cashCreditedQty > 0 ? (isUsd ? ' (달러 현금 합산)' : ' (원화 현금 합산)') : ''));
   return true;
 }
 
@@ -1537,54 +1620,72 @@ function receiveSelectedMonthDividendsBatch(addToCash) {
   var divInfo = computeDividends(res.grandTotal, res.fx);
   var selM = divInfo.selectedMonth || divInfo.curMonth;
   var paying = (divInfo.items || []).filter(function(it) {
-    return it && it.paysSelectedMonth && Number(it.selectedNetKRW) > 0;
+    return it && it.paysSelectedMonth && Number(it.selectedNetNative) > 0;
   });
   if (!paying.length) {
-    showToast(selM + '월에 예정된 지급 종목이 없습니다');
+    showToast(selM + '월에 예정·확정된 지급 종목이 없습니다');
     return;
   }
 
   var fx = Number(state.fxRate) || 1327.73;
   var now = new Date();
   var dateStr = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
-  var totalAdded = 0;
+  var totalKrwAdded = 0, totalUsdAdded = 0;
 
   paying.forEach(function(it, idx) {
-    var amt = Math.round(Number(it.selectedNetKRW) || 0);
-    if (amt <= 0) return;
+    var isUsd = it.currency === 'USD';
+    var nativeAmt = isUsd ? Number((Number(it.selectedNetNative) || 0).toFixed(4)) : Math.round(Number(it.selectedNetNative) || 0);
+    if (nativeAmt <= 0) return;
+    var amtKRW = isUsd ? Math.round(nativeAmt * fx) : Math.round(nativeAmt);
+
     var h = (state.holdings || []).find(function(x) { return x && x.id === it.id; });
+    var qtyAtReceipt = h ? (Number(h.qty) || 0) : 0;
+    var netDpsPerUnit = qtyAtReceipt > 0 ? Number((nativeAmt / qtyAtReceipt).toFixed(6)) : 0;
     var acctName = h ? (h.account || getHoldingAccountCategory(h)) : (it.account || '일반계좌');
     var acctCat = h ? getHoldingAccountCategory(h) : (it.accountCategory || '일반계좌');
     var cashCreditedId = null;
     var cashCreditedQty = 0;
+
     if (addToCash) {
-      var creditRes = creditProceedsToCashHolding(acctName, 'KRW', amt, h ? h.bucket : null, fx, it.name + ' 배당', acctCat);
+      var creditRes = creditProceedsToCashHolding(acctName, isUsd ? 'USD' : 'KRW', nativeAmt, h ? h.bucket : null, fx, it.name + ' 배당', acctCat);
       if (creditRes && creditRes.addedQty > 0) {
         cashCreditedId = creditRes.cashId;
         cashCreditedQty = creditRes.addedQty;
       }
     }
+
+    var tagNote = selM + '월 일괄 수령' + (it.selectedStatus === 'confirmed' ? ' (공시 확정)' : '');
     state.dividendLogs.unshift({
       divLogId: Date.now() + idx * 7 + Math.floor(Math.random() * 100),
       year: now.getFullYear(),
       month: selM,
       date: dateStr,
       tickerId: it.id,
+      symbol: it.symbol || '',
       name: it.name,
       account: it.account,
-      netAmountKRW: amt,
+      currency: isUsd ? 'USD' : 'KRW',
+      netAmount: nativeAmt,
+      netAmountKRW: amtKRW,
+      qtyAtReceipt: qtyAtReceipt,
+      netDpsPerUnit: netDpsPerUnit,
       cashCreditedId: cashCreditedId,
       cashCreditedQty: cashCreditedQty,
-      cashCurrency: 'KRW',
-      note: selM + '월 일괄 수령'
+      cashCurrency: isUsd ? 'USD' : 'KRW',
+      note: tagNote
     });
-    totalAdded += amt;
+
+    if (isUsd) totalUsdAdded += nativeAmt;
+    else totalKrwAdded += nativeAmt;
   });
 
   saveState();
   if (typeof populateTradeSelect === 'function') populateTradeSelect();
   if (typeof renderAll === 'function') renderAll();
-  showToast(selM + '월 배당 ' + paying.length + '건 (총 ' + formatKRW(totalAdded) + ') 수령 기록 완료' + (addToCash ? ' · 현금 합산' : ''));
+  var summaryParts = [];
+  if (totalKrwAdded > 0) summaryParts.push(formatKRW(totalKrwAdded));
+  if (totalUsdAdded > 0) summaryParts.push(formatUSD(totalUsdAdded));
+  showToast(selM + '월 배당 ' + paying.length + '건 (' + summaryParts.join(' · ') + ') 수령 기록 완료' + (addToCash ? ' · 통화별 현금 합산' : ''));
 }
 
 function deleteDividendLog(divLogId) {
@@ -1612,6 +1713,40 @@ function deleteDividendLog(divLogId) {
   showToast('배당 수령 기록이 취소되었습니다');
 }
 
+function syncDivReceiveFormInputs() {
+  var selEl = document.getElementById('divReceiveTicker');
+  var curEl = document.getElementById('divReceiveCurrency');
+  var amtEl = document.getElementById('divReceiveAmount');
+  if (!selEl || !amtEl) return;
+
+  var hId = selEl.value;
+  var divInfo = window._lastDivInfo;
+  if (!hId) {
+    if (curEl) curEl.disabled = false;
+    var isU = curEl && curEl.value === 'USD';
+    amtEl.placeholder = isU ? '세후 입금액($)' : '세후 입금액(원)';
+    return;
+  }
+
+  var item = divInfo && Array.isArray(divInfo.items)
+    ? divInfo.items.find(function(it) { return it && it.id === hId; })
+    : null;
+  var isUsd = item ? item.currency === 'USD' : false;
+  if (curEl) {
+    curEl.value = isUsd ? 'USD' : 'KRW';
+    curEl.disabled = true;
+  }
+  amtEl.placeholder = isUsd ? '세후 입금액($)' : '세후 입금액(원)';
+
+  if (item && Number(item.selectedNetNative) > 0) {
+    amtEl.value = isUsd
+      ? Number(item.selectedNetNative).toFixed(2)
+      : Math.round(Number(item.selectedNetNative));
+  } else {
+    amtEl.value = '';
+  }
+}
+
 function computeDividends(grandTotal, fx) {
   ensureBucketsAndIndicators(state);
   var taxEl = document.getElementById('divTaxRate');
@@ -1619,97 +1754,182 @@ function computeDividends(grandTotal, fx) {
   if (isNaN(generalTaxRate) || generalTaxRate < 0) generalTaxRate = 15.4;
   state.divTaxRate = generalTaxRate;
 
+  var curYear = new Date().getFullYear();
   var curMonth = new Date().getMonth() + 1;
   var selMonth = (selectedDividendMonth >= 1 && selectedDividendMonth <= 12) ? selectedDividendMonth : curMonth;
+
   var annualGrossKRW = 0, annualNetKRW = 0, annualTaxSavedKRW = 0;
+  var annualNetKRWOnly = 0, annualNetUSDOnly = 0;
   var thisMonthGrossKRW = 0, thisMonthNetKRW = 0;
+  var thisMonthNetKRWOnly = 0, thisMonthNetUSDOnly = 0;
+  var selectedMonthNetKRWOnly = 0, selectedMonthNetUSDOnly = 0;
+  var selectedMonthConfirmedCount = 0;
+
   var monthlyGrossSeries = new Array(12).fill(0);
   var monthlyNetSeries = new Array(12).fill(0);
   var accountTotals = {}, items = [];
 
   state.holdings.forEach(function(h) {
     var symU = String(h.symbol || h.id || '').toUpperCase().trim();
+    var baseSym = symU.replace(/\.(KS|KQ)$/i, '');
+    var isUsd = h.currency === 'USD';
+    var mult = isUsd ? fx : 1;
     var acctCat = getHoldingAccountCategory(h);
     var p = isCashSymbol(symU) ? getCashUnitPrice(symU) : (Number(h.price) || 0);
-    var valKRW = h.currency === 'USD' ? h.qty * p * fx : h.qty * p;
+    var qty = Math.max(0, Number(h.qty) || 0);
+    var valNative = qty * p;
+    var valKRW = valNative * mult;
     accountTotals[acctCat] = (accountTotals[acctCat] || 0) + valKRW;
-    var appliedTaxRate = getAccountTaxRate(acctCat, generalTaxRate);
+
+    var appliedTaxRate = getHoldingDividendTaxRate(h, generalTaxRate);
     var taxFactor = Math.max(0, 1 - appliedTaxRate / 100);
     var yPct = isCashSymbol(symU) ? 0 : Math.max(0, Number(h.divYield) || 0);
     var freq = isCashSymbol(symU) ? 'none' : (h.divFreq || 'quarterly');
-    var annualGross = valKRW * (yPct / 100), annualNet = annualGross * taxFactor;
-    annualGrossKRW += annualGross; annualNetKRW += annualNet;
-    if (appliedTaxRate < generalTaxRate && annualGross > 0) {
-      annualTaxSavedKRW += annualGross * ((generalTaxRate - appliedTaxRate) / 100);
-    }
 
-    var itemMonthlyGross = new Array(12).fill(0);
-    var itemMonthlyNet = new Array(12).fill(0);
+    var meta = (state.dividendMeta && (state.dividendMeta[symU] || state.dividendMeta[baseSym])) || null;
+    var confirmedMap = (meta && meta.confirmedByMonth && (!meta.confirmedYear || Number(meta.confirmedYear) === curYear))
+      ? meta.confirmedByMonth
+      : {};
+    var apiLastDps = (!isCashSymbol(symU) && meta && Number(meta.lastDps) > 0) ? Number(meta.lastDps) : 0;
+    var learnedNetDps = !isCashSymbol(symU) ? getLearnedNetDps(h) : 0;
+
     var freqLabel = '무배당';
-    if (freq === 'monthly' && yPct > 0) {
+    var scheduledMonths = [];
+    if (freq === 'monthly' && (yPct > 0 || apiLastDps > 0 || learnedNetDps > 0)) {
       freqLabel = '월배당';
-      for (var m = 0; m < 12; m++) {
-        itemMonthlyGross[m] = annualGross / 12;
-        itemMonthlyNet[m] = annualNet / 12;
-      }
-    } else if (freq === 'quarterly' && yPct > 0) {
+      scheduledMonths = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+    } else if (freq === 'quarterly' && (yPct > 0 || apiLastDps > 0 || learnedNetDps > 0)) {
       freqLabel = '분기배당 (3·6·9·12월)';
-      [2, 5, 8, 11].forEach(function(m) {
-        itemMonthlyGross[m] = annualGross / 4;
-        itemMonthlyNet[m] = annualNet / 4;
-      });
-    } else if (freq === 'semiannual' && yPct > 0) {
+      scheduledMonths = [3, 6, 9, 12];
+    } else if (freq === 'semiannual' && (yPct > 0 || apiLastDps > 0 || learnedNetDps > 0)) {
       freqLabel = '반기배당 (6·12월)';
-      [5, 11].forEach(function(m) {
-        itemMonthlyGross[m] = annualGross / 2;
-        itemMonthlyNet[m] = annualNet / 2;
-      });
-    } else if (freq === 'annual' && yPct > 0) {
+      scheduledMonths = [6, 12];
+    } else if (freq === 'annual' && (yPct > 0 || apiLastDps > 0 || learnedNetDps > 0)) {
       freqLabel = '연배당 (12월)';
-      itemMonthlyGross[11] = annualGross;
-      itemMonthlyNet[11] = annualNet;
+      scheduledMonths = [12];
+    }
+    var payoutCount = scheduledMonths.length;
+
+    var itemMonthlyGrossNative = new Array(12).fill(0);
+    var itemMonthlyNetNative = new Array(12).fill(0);
+    var itemMonthlyStatus = new Array(12).fill('none');
+    var itemAnnualGrossNative = 0, itemAnnualNetNative = 0;
+
+    for (var m = 1; m <= 12; m++) {
+      var mi = m - 1;
+      var confirmedDps = (!isCashSymbol(symU) && Number(confirmedMap[m]) > 0) ? Number(confirmedMap[m]) : 0;
+      var gNative = 0, nNative = 0, st = 'none';
+
+      if (confirmedDps > 0 && qty > 0) {
+        gNative = qty * confirmedDps;
+        nNative = gNative * taxFactor;
+        st = 'confirmed';
+      } else if (payoutCount > 0 && scheduledMonths.indexOf(m) !== -1 && qty > 0) {
+        if (learnedNetDps > 0) {
+          nNative = qty * learnedNetDps;
+          gNative = taxFactor > 0 ? (nNative / taxFactor) : nNative;
+          st = 'learned';
+        } else if (apiLastDps > 0) {
+          gNative = qty * apiLastDps;
+          nNative = gNative * taxFactor;
+          st = 'lastDps';
+        } else if (yPct > 0) {
+          gNative = (valNative * (yPct / 100)) / payoutCount;
+          nNative = gNative * taxFactor;
+          st = 'estimated';
+        }
+      }
+
+      itemMonthlyGrossNative[mi] = gNative;
+      itemMonthlyNetNative[mi] = nNative;
+      itemMonthlyStatus[mi] = st;
+      itemAnnualGrossNative += gNative;
+      itemAnnualNetNative += nNative;
+
+      monthlyGrossSeries[mi] += gNative * mult;
+      monthlyNetSeries[mi] += nNative * mult;
     }
 
-    for (var mi = 0; mi < 12; mi++) {
-      monthlyGrossSeries[mi] += itemMonthlyGross[mi];
-      monthlyNetSeries[mi] += itemMonthlyNet[mi];
+    var itemAnnualGrossKRW = itemAnnualGrossNative * mult;
+    var itemAnnualNetKRW = itemAnnualNetNative * mult;
+    annualGrossKRW += itemAnnualGrossKRW;
+    annualNetKRW += itemAnnualNetKRW;
+    if (isUsd) annualNetUSDOnly += itemAnnualNetNative;
+    else annualNetKRWOnly += itemAnnualNetNative;
+
+    var compareRate = isUsd ? 15.0 : generalTaxRate;
+    if (appliedTaxRate < compareRate && itemAnnualGrossKRW > 0) {
+      annualTaxSavedKRW += itemAnnualGrossKRW * ((compareRate - appliedTaxRate) / 100);
     }
 
     var curIdx = curMonth - 1;
     var selIdx = selMonth - 1;
-    var monthGross = itemMonthlyGross[curIdx] || 0;
-    var monthNet = itemMonthlyNet[curIdx] || 0;
-    var selGross = itemMonthlyGross[selIdx] || 0;
-    var selNet = itemMonthlyNet[selIdx] || 0;
-    thisMonthGrossKRW += monthGross;
-    thisMonthNetKRW += monthNet;
+    var curGrossKRW = itemMonthlyGrossNative[curIdx] * mult;
+    var curNetNative = itemMonthlyNetNative[curIdx];
+    var curNetKRW = curNetNative * mult;
+    thisMonthGrossKRW += curGrossKRW;
+    thisMonthNetKRW += curNetKRW;
+    if (isUsd) thisMonthNetUSDOnly += curNetNative;
+    else thisMonthNetKRWOnly += curNetNative;
+
+    var selGrossNative = itemMonthlyGrossNative[selIdx];
+    var selNetNative = itemMonthlyNetNative[selIdx];
+    var selStatus = itemMonthlyStatus[selIdx];
+    if (isUsd) selectedMonthNetUSDOnly += selNetNative;
+    else selectedMonthNetKRWOnly += selNetNative;
+    if (selStatus === 'confirmed') selectedMonthConfirmedCount++;
 
     items.push({
-      id: h.id, name: h.name, account: formatAccountBadgeText(h), accountCategory: acctCat,
-      appliedTaxRate: appliedTaxRate, divYield: yPct, freqLabel: freqLabel,
-      paysThisMonth: monthGross > 0, paysSelectedMonth: selGross > 0,
-      annualGrossKRW: annualGross, annualNetKRW: annualNet,
-      monthGrossKRW: monthGross, monthNetKRW: monthNet,
-      selectedGrossKRW: selGross, selectedNetKRW: selNet,
-      monthlyGross: itemMonthlyGross, monthlyNet: itemMonthlyNet
+      id: h.id,
+      symbol: symU,
+      name: h.name,
+      currency: isUsd ? 'USD' : 'KRW',
+      account: formatAccountBadgeText(h),
+      accountCategory: acctCat,
+      appliedTaxRate: appliedTaxRate,
+      divYield: yPct,
+      freqLabel: freqLabel,
+      paysThisMonth: curNetNative > 0,
+      paysSelectedMonth: selNetNative > 0,
+      selectedStatus: selStatus,
+      annualGrossKRW: itemAnnualGrossKRW,
+      annualNetKRW: itemAnnualNetKRW,
+      annualNetNative: itemAnnualNetNative,
+      monthGrossKRW: curGrossKRW,
+      monthNetKRW: curNetKRW,
+      selectedGrossNative: selGrossNative,
+      selectedNetNative: selNetNative,
+      selectedGrossKRW: selGrossNative * mult,
+      selectedNetKRW: selNetNative * mult
     });
   });
 
-  var received = getReceivedDividendSummary();
+  var received = getReceivedDividendSummary(fx);
   var selIdxAll = selMonth - 1;
-  return {
+  var result = {
     curMonth: curMonth,
     selectedMonth: selMonth,
     generalTaxRate: generalTaxRate,
     annualGrossKRW: annualGrossKRW,
     annualNetKRW: annualNetKRW,
+    annualNetKRWOnly: Math.round(annualNetKRWOnly),
+    annualNetUSDOnly: Number(annualNetUSDOnly.toFixed(2)),
     annualTaxSavedKRW: annualTaxSavedKRW,
     thisMonthGrossKRW: thisMonthGrossKRW,
     thisMonthNetKRW: thisMonthNetKRW,
+    thisMonthNetKRWOnly: Math.round(thisMonthNetKRWOnly),
+    thisMonthNetUSDOnly: Number(thisMonthNetUSDOnly.toFixed(2)),
     selectedMonthGrossKRW: monthlyGrossSeries[selIdxAll] || 0,
     selectedMonthNetKRW: monthlyNetSeries[selIdxAll] || 0,
-    receivedYearKRW: received.yearNetKRW,
-    receivedTotalKRW: received.totalNetKRW,
+    selectedMonthNetKRWOnly: Math.round(selectedMonthNetKRWOnly),
+    selectedMonthNetUSDOnly: Number(selectedMonthNetUSDOnly.toFixed(2)),
+    selectedMonthConfirmedCount: selectedMonthConfirmedCount,
+    receivedYearKRW: received.yearNetTotalKRW,
+    receivedYearKRWOnly: received.yearNetKRWOnly,
+    receivedYearUSDOnly: received.yearNetUSDOnly,
+    receivedTotalKRW: received.totalNetTotalKRW,
+    receivedTotalKRWOnly: received.totalNetKRWOnly,
+    receivedTotalUSDOnly: received.totalNetUSDOnly,
     receivedYearCount: received.yearCount,
     receivedTotalCount: received.totalCount,
     monthlyGrossSeries: monthlyGrossSeries,
@@ -1718,6 +1938,8 @@ function computeDividends(grandTotal, fx) {
     accountTotals: accountTotals,
     items: items
   };
+  window._lastDivInfo = result;
+  return result;
 }
 
 function renderDividendSection(divInfo, grandTotal) {
@@ -1725,10 +1947,11 @@ function renderDividendSection(divInfo, grandTotal) {
   var selM = divInfo.selectedMonth || curM;
   var isCustomMonth = selM !== curM;
 
-  document.getElementById('bannerDivTitle').textContent = curM + '월 예상 배당금 (세후 / 세전)';
-  document.getElementById('bannerDivNet').textContent = '세후 ' + formatKRW(divInfo.thisMonthNetKRW) + ' · 세전 ' + formatKRW(divInfo.thisMonthGrossKRW);
+  var curBannerSplit = formatSplitCurrencyLine(divInfo.thisMonthNetKRWOnly, divInfo.thisMonthNetUSDOnly);
+  document.getElementById('bannerDivTitle').textContent = curM + '월 배당금 (확정·예상 세후)';
+  document.getElementById('bannerDivNet').textContent = curBannerSplit + (divInfo.thisMonthNetUSDOnly > 0 ? (' (총 ' + formatKRW(divInfo.thisMonthNetKRW) + ')') : '');
   document.getElementById('bannerDivSub').textContent = '연간 예상 세후 ' + formatKRW(divInfo.annualNetKRW) + ' · 실제 수령 누적 ' + formatKRW(divInfo.receivedTotalKRW);
-  document.getElementById('divCardTitle').textContent = selM + '월 예상 배당금 &amp; 실제 누적';
+  document.getElementById('divCardTitle').textContent = selM + '월 배당금 상세 & 실제 누적';
   document.getElementById('divYieldBadge').textContent = '연배당률 ' + divInfo.portfolioYieldPct.toFixed(2) + '%';
   renderDividendCalendarChart(divInfo);
 
@@ -1736,47 +1959,52 @@ function renderDividendSection(divInfo, grandTotal) {
   if (!detailBox) return;
 
   var dividendPayingItems = (divInfo.items || []).filter(function(it) {
-    return it && Number(it.divYield) > 0 && it.freqLabel !== '무배당';
+    return it && (Number(it.divYield) > 0 || Number(it.annualNetKRW) > 0 || it.paysSelectedMonth) && it.freqLabel !== '무배당';
   });
 
   var monthGuideHtml =
     '<div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:7px; font-size:0.69rem; color:#64748b;">' +
-      '<span>막대를 탭하면 월별 예상 스케줄을 볼 수 있습니다 (누적은 실제 수령 시 합산)</span>' +
+      '<span>공시 확정된 달은 확정 배당금($)을 우선 반영하며, 실제 수령 기록 시 통화별(원/달러)로 누적됩니다</span>' +
       (isCustomMonth ? '<button type="button" class="quick-pick-btn" data-resetdivmonth="1" style="padding:2px 7px; font-size:0.66rem;">이번 달(' + curM + '월)로</button>' : '') +
     '</div>';
 
   var acctKeys = Object.keys(divInfo.accountTotals);
   var acctHtml = acctKeys.length ? '<div class="acct-chips">' + acctKeys.map(function(ak) {
     var v = divInfo.accountTotals[ak] || 0, pct = grandTotal > 0 ? ((v / grandTotal) * 100).toFixed(1) : '0.0';
-    var taxNote = isTaxFreeAccount(ak) ? '0%' : divInfo.generalTaxRate + '%';
-    return '<span class="acct-chip">' + ak + ' ' + pct + '% (' + formatKRW(v) + ' · 세율 ' + taxNote + ')</span>';
+    var taxNote = isTaxFreeAccount(ak) ? '0%' : ('국내 ' + divInfo.generalTaxRate + '% · 미국 15%');
+    return '<span class="acct-chip">' + ak + ' ' + pct + '% (' + formatKRW(v) + ' · ' + taxNote + ')</span>';
   }).join('') + '</div>' : '';
 
   var taxSavedKRW = Math.round(Number(divInfo.annualTaxSavedKRW) || 0);
+  var selSplitLine = formatSplitCurrencyLine(divInfo.selectedMonthNetKRWOnly, divInfo.selectedMonthNetUSDOnly);
+  var recYearSplitLine = formatSplitCurrencyLine(divInfo.receivedYearKRWOnly, divInfo.receivedYearUSDOnly);
+  var recTotalSplitLine = formatSplitCurrencyLine(divInfo.receivedTotalKRWOnly, divInfo.receivedTotalUSDOnly);
+  var annSplitLine = formatSplitCurrencyLine(divInfo.annualNetKRWOnly, divInfo.annualNetUSDOnly);
+
   var summaryHtml =
     monthGuideHtml +
     '<div class="div-kpi-row">' +
       '<div class="div-kpi-box">' +
-        '<div class="k-lbl">' + selM + '월 예상 (세후 / 세전)</div>' +
+        '<div class="k-lbl">' + selM + '월 세후 (' + (divInfo.selectedMonthConfirmedCount > 0 ? '확정 ' + divInfo.selectedMonthConfirmedCount + '건 포함' : '예상') + ')</div>' +
         '<div class="k-val" style="color:#047857;">' + formatKRW(divInfo.selectedMonthNetKRW) + '</div>' +
-        '<div class="k-sub">세전 ' + formatKRW(divInfo.selectedMonthGrossKRW) + '</div>' +
+        '<div class="k-sub">' + selSplitLine + '</div>' +
       '</div>' +
       '<div class="div-kpi-box">' +
         '<div class="k-lbl">실제 수령 누적 (올해 / 전체)</div>' +
         '<div class="k-val" style="color:#1d4ed8;">' + formatKRW(divInfo.receivedYearKRW) + '</div>' +
-        '<div class="k-sub">전체 누적 ' + formatKRW(divInfo.receivedTotalKRW) + ' (' + divInfo.receivedTotalCount + '건)</div>' +
+        '<div class="k-sub">올해 ' + recYearSplitLine + ' · 전체 ' + recTotalSplitLine + '</div>' +
       '</div>' +
     '</div>' +
     '<div class="div-kpi-row">' +
       '<div class="div-kpi-box">' +
-        '<div class="k-lbl">연간 예상 (세후 / 세전)</div>' +
+        '<div class="k-lbl">연간 예상 세후 (원화·달러 합산)</div>' +
         '<div class="k-val">' + formatKRW(divInfo.annualNetKRW) + '</div>' +
-        '<div class="k-sub">세전 ' + formatKRW(divInfo.annualGrossKRW) + '</div>' +
+        '<div class="k-sub">' + annSplitLine + '</div>' +
       '</div>' +
       '<div class="div-kpi-box">' +
         '<div class="k-lbl">절세 계좌 연간 절세액</div>' +
         '<div class="k-val" style="color:' + (taxSavedKRW > 0 ? '#047857' : '#64748b') + ';">' + (taxSavedKRW > 0 ? '+' : '') + formatKRW(taxSavedKRW) + '</div>' +
-        '<div class="k-sub">ISA·연금 0% vs 일반 ' + divInfo.generalTaxRate + '%</div>' +
+        '<div class="k-sub">ISA·연금 0% vs 과세 계좌</div>' +
       '</div>' +
     '</div>' +
     acctHtml;
@@ -1806,22 +2034,27 @@ function renderDividendSection(divInfo, grandTotal) {
     : '';
 
   var divOptsHtml = dividendPayingItems.map(function(it) {
-    return '<option value="' + it.id + '">' + it.name + ' (' + it.account + ')</option>';
+    var curTag = it.currency === 'USD' ? '$' : '원';
+    return '<option value="' + it.id + '">' + it.name + ' [' + curTag + '] (' + it.account + ')</option>';
   }).join('') + '<option value="">직접 입력 (기타 배당)</option>';
 
   var receiptFormHtml =
     '<div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:9px 10px; margin-bottom:9px;">' +
       '<div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:6px; flex-wrap:wrap;">' +
-        '<span style="font-size:0.72rem; font-weight:800; color:#0f172a;">실제 배당 수령 기록</span>' +
-        '<button type="button" class="quick-pick-btn" data-batchdiv="1" style="background:#ecfdf5; color:#047857; border-color:#a7f3d0;">' + selM + '월 예상 배당 일괄 수령</button>' +
+        '<span style="font-size:0.72rem; font-weight:800; color:#0f172a;">실제 배당 수령 기록 (원/달러 분리)</span>' +
+        '<button type="button" class="quick-pick-btn" data-batchdiv="1" style="background:#ecfdf5; color:#047857; border-color:#a7f3d0;">' + selM + '월 배당 일괄 수령</button>' +
       '</div>' +
-      '<div style="display:grid; grid-template-columns:1.25fr 1fr; gap:6px; margin-bottom:6px;">' +
-        '<select id="divReceiveTicker" class="inline-inp" style="padding:6px 7px; font-size:0.72rem; min-width:0;">' + divOptsHtml + '</select>' +
-        '<input type="number" id="divReceiveAmount" class="inline-inp" placeholder="세후 입금액(원)" min="0" step="100" style="padding:6px 7px; font-size:0.72rem; min-width:0;" />' +
+      '<div style="display:grid; grid-template-columns:1.35fr 0.65fr 1fr; gap:5px; margin-bottom:6px;">' +
+        '<select id="divReceiveTicker" class="inline-inp" style="padding:6px 6px; font-size:0.71rem; min-width:0;">' + divOptsHtml + '</select>' +
+        '<select id="divReceiveCurrency" class="inline-inp" style="padding:6px 5px; font-size:0.71rem; min-width:0;">' +
+          '<option value="KRW">KRW</option>' +
+          '<option value="USD">USD</option>' +
+        '</select>' +
+        '<input type="number" id="divReceiveAmount" class="inline-inp" placeholder="세후 입금액" min="0" step="any" style="padding:6px 6px; font-size:0.71rem; min-width:0;" />' +
       '</div>' +
       '<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">' +
         '<label style="display:inline-flex; align-items:center; gap:5px; font-size:0.7rem; font-weight:700; color:#475569; cursor:pointer;">' +
-          '<input type="checkbox" id="divAddToCashChk" checked /> 보유 현금(예수금)에 합산' +
+          '<input type="checkbox" id="divAddToCashChk" checked /> 보유 현금(원/달러 예수금)에 합산' +
         '</label>' +
         '<button type="button" class="btn-sync" data-adddivlog="1" style="padding:5px 10px; font-size:0.71rem;">수령 기록</button>' +
       '</div>' +
@@ -1831,10 +2064,24 @@ function renderDividendSection(divInfo, grandTotal) {
     ? '<div class="empty-state" style="margin-bottom:8px;">배당이 지급되는 보유 종목이 없습니다.</div>'
     : dividendPayingItems.map(function(it) {
         var paysSel = !!it.paysSelectedMonth;
-        var statusBadge = paysSel ? '<span class="pill-pay">' + selM + '월 지급</span>' : '<span class="pill-nopay">미지급</span>';
+        var isUsd = it.currency === 'USD';
+        var st = it.selectedStatus || 'none';
+        var statusBadge = !paysSel
+          ? '<span class="pill-nopay">미지급</span>'
+          : (st === 'confirmed'
+              ? '<span class="pill-pay" style="background:#047857; color:#ffffff;">' + selM + '월 공시 확정</span>'
+              : (st === 'learned'
+                  ? '<span class="pill-pay" style="background:#eff6ff; color:#1d4ed8;">' + selM + '월 실수령 보정</span>'
+                  : (st === 'lastDps'
+                      ? '<span class="pill-pay">' + selM + '월 최근공시 예상</span>'
+                      : '<span class="pill-pay">' + selM + '월 배당률 예상</span>')));
+
         var rightHtml = paysSel
-          ? '<div style="text-align:right; flex-shrink:0;"><div style="font-weight:800; color:#047857;">세후 ' + formatKRW(it.selectedNetKRW) + '</div><div style="font-size:0.69rem; color:#64748b;">세전 ' + formatKRW(it.selectedGrossKRW) + ' (' + it.appliedTaxRate + '%)</div></div>'
-          : '<div style="text-align:right; flex-shrink:0;"><div style="font-weight:700; color:#94a3b8;">0원</div><div style="font-size:0.69rem; color:#94a3b8;">연 세후 ' + formatKRW(it.annualNetKRW) + '</div></div>';
+          ? (isUsd
+              ? '<div style="text-align:right; flex-shrink:0;"><div style="font-weight:800; color:#047857;">세후 ' + formatUSD(it.selectedNetNative) + '</div><div style="font-size:0.69rem; color:#64748b;">약 ' + formatKRW(it.selectedNetKRW) + ' (세율 ' + it.appliedTaxRate + '%)</div></div>'
+              : '<div style="text-align:right; flex-shrink:0;"><div style="font-weight:800; color:#047857;">세후 ' + formatKRW(it.selectedNetKRW) + '</div><div style="font-size:0.69rem; color:#64748b;">세전 ' + formatKRW(it.selectedGrossKRW) + ' (' + it.appliedTaxRate + '%)</div></div>')
+          : '<div style="text-align:right; flex-shrink:0;"><div style="font-weight:700; color:#94a3b8;">' + (isUsd ? '$0.00' : '0원') + '</div><div style="font-size:0.69rem; color:#94a3b8;">연 세후 ' + (isUsd ? formatUSD(it.annualNetNative) : formatKRW(it.annualNetKRW)) + '</div></div>';
+
         return '<div class="div-row"><div><div style="font-weight:700; color:#0f172a;">' + it.name + '<span class="acct-tag">' + it.account + '</span>' + statusBadge + '</div><div style="font-size:0.7rem; color:#64748b; margin-top:2px;">연 ' + it.divYield.toFixed(1) + '% · ' + it.freqLabel + '</div></div>' + rightHtml + '</div>';
       }).join('');
 
@@ -1843,9 +2090,15 @@ function renderDividendSection(divInfo, grandTotal) {
     ? '<div style="margin-top:9px; padding-top:8px; border-top:1px dashed #cbd5e1;">' +
         '<div style="font-size:0.71rem; font-weight:800; color:#475569; margin-bottom:5px;">최근 배당 수령 내역 (' + state.dividendLogs.length + '건)</div>' +
         divLogs.map(function(dl) {
-          var cashTag = Number(dl.cashCreditedQty) > 0 ? ' · <span style="color:#047857; font-weight:700;">현금 합산</span>' : '';
+          var isU = dl.currency === 'USD';
+          var amtShow = isU
+            ? ('+' + formatUSD(dl.netAmount) + ' <span style="font-size:0.67rem; color:#64748b;">(약 ' + formatKRW(dl.netAmountKRW) + ')</span>')
+            : ('+' + formatKRW(dl.netAmount != null ? dl.netAmount : dl.netAmountKRW));
+          var cashTag = Number(dl.cashCreditedQty) > 0
+            ? (' · <span style="color:#047857; font-weight:700;">' + (dl.cashCurrency === 'USD' ? '달러 현금 합산' : '원화 현금 합산') + '</span>')
+            : '';
           return '<div class="trade-row" style="padding:6px 9px; margin-bottom:5px;">' +
-            '<div><b>' + dl.name + '</b> <span class="acct-tag">' + (dl.account || '일반계좌') + '</span> · <b style="color:#1d4ed8;">+' + formatKRW(dl.netAmountKRW) + '</b>' + cashTag +
+            '<div><b>' + dl.name + '</b> <span class="acct-tag">' + (dl.account || '일반계좌') + '</span> · <b style="color:#1d4ed8;">' + amtShow + '</b>' + cashTag +
               '<div style="font-size:0.66rem; color:#64748b; margin-top:1px;">' + dl.date + (dl.note ? ' · ' + dl.note : '') + '</div>' +
             '</div>' +
             '<button type="button" class="btn-del-sm" data-deldivlog="' + dl.divLogId + '">취소</button>' +
@@ -1855,6 +2108,7 @@ function renderDividendSection(divInfo, grandTotal) {
     : '';
 
   detailBox.innerHTML = summaryHtml + reinvestBannerHtml + receiptFormHtml + rowsHtml + logsHtml;
+  syncDivReceiveFormInputs();
 }
 
 function populateTradeSelect() {
