@@ -1042,7 +1042,7 @@ async function syncMarketData(manualNotify) {
     if (typeof data.fearGreed === 'number' && !isNaN(data.fearGreed)) state.fearGreed = data.fearGreed;
     if (typeof data.cryptoFearGreed === 'number' && !isNaN(data.cryptoFearGreed)) state.cryptoFearGreed = data.cryptoFearGreed;
     if (data.regularPrices) state.regularPrices = Object.assign({}, state.regularPrices || {}, data.regularPrices);
-    if (data.prePostPrices) state.extPrices = Object.assign({}, state.extPrices || {}, data.prePostPrices);
+    state.extPrices = (data.prePostPrices && typeof data.prePostPrices === 'object') ? Object.assign({}, data.prePostPrices) : {};
     if (data.priceSources) state.priceSources = Object.assign({}, state.priceSources || {}, data.priceSources);
     if (data.charts) state.charts = Object.assign({}, state.charts || {}, data.charts);
     if (Array.isArray(data.biotechNews)) state.biotechNews = data.biotechNews;
@@ -1073,7 +1073,7 @@ async function syncMarketData(manualNotify) {
         var gP = getLiveGoldKrw1g();
         if (gP > 0) h.price = gP;
       } else {
-        var extP = extMap[sym] || extMap[baseSym] || (state.extPrices && (state.extPrices[sym] || state.extPrices[baseSym]));
+        var extP = extMap[sym] || extMap[baseSym] || null;
         var nextP = (typeof extP === 'number' && !isNaN(extP) && extP > 0)
           ? extP
           : (priceMap[sym] || priceMap[baseSym]);
