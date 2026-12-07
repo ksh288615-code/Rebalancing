@@ -646,13 +646,6 @@ function markCashHoldingChanged(cashHolding, deltaSignedQty, isUsd, reasonText, 
   cashHolding.lastCashWarningText = warningText || '';
   cashHolding.lastCashUpdatedAt = timeStr;
   cashHolding.lastCashHighlightSeq = Date.now() + Math.floor(Math.random() * 1000);
-
-  cashHolding.cashTxCount = (Number(cashHolding.cashTxCount) || 0) + 1;
-  if (q < 0) {
-    cashHolding.cashSpentTotal = Number(((Number(cashHolding.cashSpentTotal) || 0) + Math.abs(q)).toFixed(isUsd ? 4 : 0));
-  } else {
-    cashHolding.cashAddedTotal = Number(((Number(cashHolding.cashAddedTotal) || 0) + q).toFixed(isUsd ? 4 : 0));
-  }
 }
 
 function getAutoConnectedPrice(h) {
@@ -1544,17 +1537,12 @@ function computeDividends(grandTotal, fx) {
 
 function renderDividendSection(divInfo, grandTotal) {
   var m = divInfo.curMonth;
-  var elBannerTitle = document.getElementById('bannerDivTitle');
-  var elBannerNet = document.getElementById('bannerDivNet');
-  var elBannerSub = document.getElementById('bannerDivSub');
-  var elCardTitle = document.getElementById('divCardTitle');
-  var elYieldBadge = document.getElementById('divYieldBadge');
-  if (elBannerTitle) elBannerTitle.textContent = m + '월 예상 배당금 (세후 / 세전)';
-  if (elBannerNet) elBannerNet.textContent = '세후 ' + formatKRW(divInfo.thisMonthNetKRW) + ' · 세전 ' + formatKRW(divInfo.thisMonthGrossKRW);
-  if (elBannerSub) elBannerSub.textContent = '연간 예상 세후 ' + formatKRW(divInfo.annualNetKRW) + ' · 세전 ' + formatKRW(divInfo.annualGrossKRW);
-  if (elCardTitle) elCardTitle.textContent = m + '월 예상 배당금 상세';
-  if (elYieldBadge) elYieldBadge.textContent = '연배당률 ' + divInfo.portfolioYieldPct.toFixed(2) + '%';
-  if (typeof renderDividendCalendarChart === 'function') renderDividendCalendarChart(divInfo);
+  document.getElementById('bannerDivTitle').textContent = m + '월 예상 배당금 (세후 / 세전)';
+  document.getElementById('bannerDivNet').textContent = '세후 ' + formatKRW(divInfo.thisMonthNetKRW) + ' · 세전 ' + formatKRW(divInfo.thisMonthGrossKRW);
+  document.getElementById('bannerDivSub').textContent = '연간 예상 세후 ' + formatKRW(divInfo.annualNetKRW) + ' · 세전 ' + formatKRW(divInfo.annualGrossKRW);
+  document.getElementById('divCardTitle').textContent = m + '월 예상 배당금 상세';
+  document.getElementById('divYieldBadge').textContent = '연배당률 ' + divInfo.portfolioYieldPct.toFixed(2) + '%';
+  renderDividendCalendarChart(divInfo);
 
   var detailBox = document.getElementById('dividendDetailBox');
   if (!detailBox) return;
@@ -1563,7 +1551,12 @@ function renderDividendSection(divInfo, grandTotal) {
     return it && Number(it.divYield) > 0 && it.freqLabel !== '무배당';
   });
 
-  var acctKeys = Object.keys(divInfo.accountTotals || {});
+  if (!dividendPayingItems.length) {
+    detailBox.innerHTML = '<div class="empty-state">배당이 지급되는 보유 종목이 없습니다.</div>';
+    return;
+  }
+
+  var acctKeys = Object.keys(divInfo.accountTotals);
   var acctHtml = acctKeys.length ? '<div class="acct-chips">' + acctKeys.map(function(ak) {
     var v = divInfo.accountTotals[ak] || 0, pct = grandTotal > 0 ? ((v / grandTotal) * 100).toFixed(1) : '0.0';
     var taxNote = isTaxFreeAccount(ak) ? '0%' : divInfo.generalTaxRate + '%';
@@ -1571,11 +1564,6 @@ function renderDividendSection(divInfo, grandTotal) {
   }).join('') + '</div>' : '';
 
   var summaryHtml = '<div class="div-kpi-row"><div class="div-kpi-box"><div class="k-lbl">' + m + '월 예상 (세후 / 세전)</div><div class="k-val" style="color:#047857;">' + formatKRW(divInfo.thisMonthNetKRW) + '</div><div class="k-sub">세전 ' + formatKRW(divInfo.thisMonthGrossKRW) + '</div></div><div class="div-kpi-box"><div class="k-lbl">연간 예상 (세후 / 세전)</div><div class="k-val">' + formatKRW(divInfo.annualNetKRW) + '</div><div class="k-sub">세전 ' + formatKRW(divInfo.annualGrossKRW) + '</div></div></div>' + acctHtml;
-
-  if (!dividendPayingItems.length) {
-    detailBox.innerHTML = summaryHtml + '<div class="empty-state">배당이 지급되는 보유 종목이 없습니다.</div>';
-    return;
-  }
 
   var rowsHtml = dividendPayingItems.map(function(it) {
     var statusBadge = it.paysThisMonth ? '<span class="pill-pay">' + m + '월 지급</span>' : '<span class="pill-nopay">미지급</span>';
@@ -1666,13 +1654,11 @@ async function verifyTickerAvailability(rawCode, matchedKnown) {
   } catch (e) {}
 
   try {
-    if (typeof fetchFallbackYahooBars === 'function') {
-      var fb = await fetchFallbackYahooBars(code);
-      var lastBar = fb && fb.bars && fb.bars.length ? fb.bars[fb.bars.length - 1] : null;
-      var metaReg = fb && fb.meta && typeof fb.meta.regularMarketPrice === 'number' && fb.meta.regularMarketPrice > 0 ? fb.meta.regularMarketPrice : null;
-      var resolvedPrice = metaReg || (lastBar && typeof lastBar.c === 'number' && lastBar.c > 0 ? lastBar.c : null);
-      if (resolvedPrice) return { ok: true, price: resolvedPrice, reason: '' };
-    }
+    var fb = await fetchFallbackYahooBars(code);
+    var lastBar = fb && fb.bars && fb.bars.length ? fb.bars[fb.bars.length - 1] : null;
+    var metaReg = fb && fb.meta && typeof fb.meta.regularMarketPrice === 'number' && fb.meta.regularMarketPrice > 0 ? fb.meta.regularMarketPrice : null;
+    var resolvedPrice = metaReg || (lastBar && typeof lastBar.c === 'number' && lastBar.c > 0 ? lastBar.c : null);
+    if (resolvedPrice) return { ok: true, price: resolvedPrice, reason: '' };
   } catch (e) {}
 
   if (!matchedKnown && !/^[A-Z0-9.\-^=]{1,12}$/.test(code)) {
@@ -1764,7 +1750,7 @@ async function addCustomStock() {
     ['newTickerCode', 'newTickerName', 'newTickerCustomAccount', 'newTickerQty', 'newTickerAvgCost', 'newTickerDivYield'].forEach(function(id) { document.getElementById(id).value = ''; });
     document.getElementById('newTickerDivFreq').value = 'auto';
     saveState(); populateTradeSelect(); renderAll();
-    if (!isCashItem && typeof syncMarketData === 'function') syncMarketData(false);
+    if (!isCashItem) syncMarketData(false);
     showToast(resolvedName + ' (' + formatAccountBadgeText({ account: finalAccount, accountCategory: accountType }) + ') 등록 완료');
   } finally {
     if (addBtn) { addBtn.disabled = false; addBtn.textContent = '종목 등록'; }
@@ -1824,7 +1810,7 @@ function submitTrade() {
     saveState(); populateTradeSelect(); renderAll();
     if (cashCredit && cashCredit.addedQty > 0) {
       var cashToastAmt = formatCashShortAmt(cashCredit.addedQty, h.currency === 'USD');
-      showToast(h.name + ' 매도 완료 · ' + cashToastAmt + ' (' + cashCredit.name + ') 합산');
+      showToast(h.name + ' 매도 완료 · ' + cashToastAmt + ' 현금 합산');
     } else {
       showToast(h.name + ' (' + acctBadge + ') -' + qty + ' 매도 완료');
     }
@@ -1865,9 +1851,9 @@ function submitTrade() {
     if (cashDeduct && cashDeduct.deductedQty > 0) {
       var deductToastAmt = formatCashShortAmt(cashDeduct.deductedQty, h.currency === 'USD');
       var remToastAmt = formatCashShortAmt(cashDeduct.remainingQty, h.currency === 'USD');
-      showToast(h.name + ' (' + acctBadge + ') +' + qty + ' 매수 완료 · ' + cashDeduct.name + ' -' + deductToastAmt + ' (잔고 ' + remToastAmt + ')');
+      showToast(h.name + ' (' + acctBadge + ') +' + qty + ' 매수 완료 · 현금 -' + deductToastAmt + ' (잔고 ' + remToastAmt + ')');
     } else {
-      showToast(h.name + ' (' + acctBadge + ') +' + qty + ' 매수 완료 · 현금 차감 없음(잔고 부족 또는 미등록)');
+      showToast(h.name + ' (' + acctBadge + ') +' + qty + ' 매수 완료 (현금 차감 없음)');
     }
   }
 }
@@ -2012,8 +1998,7 @@ function resetAllData() {
   state = JSON.parse(JSON.stringify(DEFAULT_STATE));
   ensureBucketsAndIndicators(state);
   document.getElementById('divTaxRate').value = state.divTaxRate;
-  saveState(); populateBucketSelect(); populateTradeSelect(); renderAll();
-  if (typeof syncMarketData === 'function') syncMarketData(false);
+  saveState(); populateBucketSelect(); populateTradeSelect(); renderAll(); syncMarketData(false);
   showToast('초기 상태로 리셋되었습니다');
 }
 
