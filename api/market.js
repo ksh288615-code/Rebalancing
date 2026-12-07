@@ -386,6 +386,7 @@ async function fetchYahooPrePostLastPrice(yahooSym) {
     if (!result) return null;
 
     const meta = result.meta || {};
+    const mState = String(meta.marketState || '').toUpperCase();
     const closes =
       (result.indicators &&
         result.indicators.quote &&
@@ -415,9 +416,23 @@ async function fetchYahooPrePostLastPrice(yahooSym) {
         ? Number(meta.preMarketPrice.toFixed(4))
         : null;
 
+    if (mState === 'REGULAR') {
+      return {
+        marketState: mState,
+        reg: metaReg || lastValidClose || null,
+        ext: null,
+        lastIntraday: lastValidClose
+      };
+    }
+
+    const extVal = mState === 'PRE'
+      ? (metaPre || lastValidClose || metaPost || null)
+      : (metaPost || metaPre || lastValidClose || null);
+
     return {
+      marketState: mState,
       reg: metaReg,
-      ext: metaPost || metaPre || lastValidClose || null,
+      ext: extVal,
       lastIntraday: lastValidClose
     };
   } catch (e) {
@@ -468,6 +483,9 @@ async function fetchYahooChart(yahooSym, allowIntradayExt, includeDivEvents, cus
   }
 
   const meta = (result && result.meta) || {};
+  const mState = String((intradaySup && intradaySup.marketState) || meta.marketState || '').toUpperCase();
+  const isRegularSession = mState === 'REGULAR';
+
   const metaReg =
     typeof meta.regularMarketPrice === 'number' && meta.regularMarketPrice > 0
       ? Number(meta.regularMarketPrice.toFixed(4))
@@ -487,7 +505,7 @@ async function fetchYahooChart(yahooSym, allowIntradayExt, includeDivEvents, cus
       (rawBars.length ? rawBars[rawBars.length - 1].c : null) ||
       (typeof meta.previousClose === 'number' && meta.previousClose > 0 ? meta.previousClose : null));
 
-  if (isCrypto && rawBars.length && typeof regularPrice === 'number' && regularPrice > 0) {
+  if ((isCrypto || isRegularSession) && rawBars.length && typeof regularPrice === 'number' && regularPrice > 0) {
     const lastBar = rawBars[rawBars.length - 1];
     lastBar.c = regularPrice;
     if (regularPrice > lastBar.h) lastBar.h = regularPrice;
@@ -508,8 +526,9 @@ async function fetchYahooChart(yahooSym, allowIntradayExt, includeDivEvents, cus
       ? Number(meta.preMarketPrice.toFixed(4))
       : null;
 
-  const candidateExt = (intradaySup && intradaySup.ext) || metaExt || null;
+  const candidateExt = isRegularSession ? null : ((intradaySup && intradaySup.ext) || metaExt || null);
   const extPrice =
+    !isRegularSession &&
     !isFutures &&
     !isCrypto &&
     candidateExt &&
@@ -527,6 +546,7 @@ async function fetchYahooChart(yahooSym, allowIntradayExt, includeDivEvents, cus
     fullBars: rawBars,
     regularPrice,
     extPrice,
+    marketState: mState,
     dividendInfo,
     meta,
     source: 'YAHOO'
@@ -936,10 +956,12 @@ export default async function handler(req, res) {
         }
 
         const isUsOrTicker = (!INDEX_SYMBOL_MAP[sym] || !!FUTURES_KEYS[sym]) && !/^\d{6}$/.test(sym) && sym !== 'GOLD' && sym !== 'KRX_GOLD';
-        if (typeof fetched.extPrice === 'number' && fetched.extPrice > 0 && isUsOrTicker) {
+        const isRegularNow = String(fetched.marketState || '').toUpperCase() === 'REGULAR';
+
+        if (!isRegularNow && typeof fetched.extPrice === 'number' && fetched.extPrice > 0 && isUsOrTicker) {
           prePostPrices[sym] = fetched.extPrice;
         }
-        if (useExtended && isUsOrTicker && typeof fetched.extPrice === 'number' && fetched.extPrice > 0) {
+        if (!isRegularNow && useExtended && isUsOrTicker && typeof fetched.extPrice === 'number' && fetched.extPrice > 0) {
           prices[sym] = fetched.extPrice;
           priceSources[sym] = '장외';
         } else if (typeof fetched.regularPrice === 'number' && fetched.regularPrice > 0) {
