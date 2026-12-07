@@ -54,6 +54,23 @@ export default async function handler(req, res) {
     }
   } catch (e) {}
 
+  let fearGreed = 50;
+  try {
+    const cnnRes = await fetch('https://production.dataviz.cnn.io/index/fearandgreed/graphdata', {
+      headers: {
+        'User-Agent': 'Mozilla/5.0',
+        'Referer': 'https://www.cnn.com/'
+      }
+    });
+    if (cnnRes && cnnRes.ok) {
+      const cnnJson = await cnnRes.json();
+      const score = cnnJson && cnnJson.fear_and_greed && Number(cnnJson.fear_and_greed.score);
+      if (isFinite(score) && score >= 0 && score <= 100) {
+        fearGreed = Math.round(score);
+      }
+    }
+  } catch (e) {}
+
   let cryptoFearGreed = 50;
   try {
     const fngRes = await fetch('https://api.alternative.me/fng/?limit=1');
@@ -82,13 +99,18 @@ export default async function handler(req, res) {
     KOSPI_NIGHT: '^KS11',
     BTC: 'BTC-USD',
     ETH: 'ETH-USD',
-    GOLD: 'GC=F'
+    GOLD: 'GC=F',
+    USDKRW: 'KRW=X',
+    JPY100: 'JPYKRW=X'
   };
 
   const extraKeys = String(q.extra || '')
     .split(',')
     .map((s) => s.trim().toUpperCase())
     .filter((k) => extraMap[k]);
+
+  if (extraKeys.indexOf('USDKRW') === -1) extraKeys.push('USDKRW');
+  if (extraKeys.indexOf('JPY100') === -1) extraKeys.push('JPY100');
 
   const prices = {};
   const regularPrices = {};
@@ -133,16 +155,21 @@ export default async function handler(req, res) {
         if (!isFinite(cVal) || cVal <= 0) continue;
         const d = new Date(Number(ts[i]) * 1000);
         const dateStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        const adjC = (symKey === 'JPY100' && cVal < 50) ? Number((cVal * 100).toFixed(2)) : cVal;
         bars.push({
           t: dateStr,
-          o: Number(opens[i]) || cVal,
-          h: Number(highs[i]) || cVal,
-          l: Number(lows[i]) || cVal,
-          c: cVal
+          o: Number(opens[i]) || adjC,
+          h: Number(highs[i]) || adjC,
+          l: Number(lows[i]) || adjC,
+          c: adjC
         });
       }
       if (bars.length) {
         charts[symKey] = bars;
+        if (symKey === 'JPY100') {
+          const lastAdj = bars[bars.length - 1].c;
+          if (lastAdj > 0) jpy100Krw = lastAdj;
+        }
       }
     } catch (e) {}
   }
@@ -181,7 +208,7 @@ export default async function handler(req, res) {
     jpy100Krw,
     goldKrw1g,
     nasdaqDrawdownPct,
-    fearGreed: 50,
+    fearGreed,
     cryptoFearGreed,
     prices,
     regularPrices,
