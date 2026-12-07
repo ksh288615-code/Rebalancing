@@ -1336,6 +1336,26 @@ function importBackupJson() {
 document.addEventListener('DOMContentLoaded', function() {
   document.getElementById('btnSyncMarket').addEventListener('click', function() { syncMarketData(true); });
   document.getElementById('divTaxRate').addEventListener('change', function() { saveState(); renderAll(); });
+
+  var divChartEl = document.getElementById('dividendCalendarChart');
+  if (divChartEl) {
+    divChartEl.addEventListener('click', function(e) {
+      var col = e.target.closest('[data-divmonth]');
+      if (!col) return;
+      var m = parseInt(col.getAttribute('data-divmonth'), 10);
+      if (!isNaN(m) && typeof selectDividendMonth === 'function') {
+        selectDividendMonth(m);
+      }
+    });
+  }
+  var divDetailEl = document.getElementById('dividendDetailBox');
+  if (divDetailEl) {
+    divDetailEl.addEventListener('click', function(e) {
+      var resetBtn = e.target.closest('[data-resetdivmonth]');
+      if (!resetBtn) return;
+      if (typeof selectDividendMonth === 'function') selectDividendMonth(null);
+    });
+  }
   document.getElementById('todayBudget').addEventListener('input', renderAll);
 
   function handleAnnualIsaInput(rawVal) {
