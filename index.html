@@ -12,7 +12,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" href="./icon-512.png" />
   <link rel="apple-touch-icon" href="./icon-512.png" />
-  <link rel="stylesheet" href="./styles.css?v=20261207_ux94" />
+  <link rel="stylesheet" href="./styles.css?v=20261207_sort" />
 </head>
 <body>
 
@@ -483,6 +483,13 @@
         <button type="button" class="filter-chip" data-acct="일반계좌">일반계좌</button>
         <button type="button" class="filter-chip" data-acct="기타">기타</button>
       </div>
+      <div class="filter-strip" id="holdingSortStrip" style="margin-bottom:8px;">
+        <button type="button" class="quick-pick-btn active" data-hsort="DEFAULT" style="background:#eff6ff; color:#1d4ed8; border-color:#93c5fd;">등록순</button>
+        <button type="button" class="quick-pick-btn" data-hsort="RET_DESC">수익률 높은순</button>
+        <button type="button" class="quick-pick-btn" data-hsort="RET_ASC">수익률 낮은순</button>
+        <button type="button" class="quick-pick-btn" data-hsort="VAL_DESC">평가액 큰순</button>
+        <button type="button" class="quick-pick-btn" data-hsort="DIV_DESC">배당률 높은순</button>
+      </div>
       <div id="accountFilterSummary" class="filter-summary-line"></div>
       <div id="holdingsList"></div>
     </div>
@@ -614,10 +621,10 @@
   })();
   </script>
 
-  <script src="./js/store.js?v=20261207_ux94"></script>
-  <script src="./js/hybrid.js?v=20261207_ux94"></script>
-  <script src="./js/charts.js?v=20261207_ux94"></script>
-  <script src="./js/app.js?v=20261207_ux94"></script>
+  <script src="./js/store.js?v=20261207_sort"></script>
+  <script src="./js/hybrid.js?v=20261207_sort"></script>
+  <script src="./js/charts.js?v=20261207_sort"></script>
+  <script src="./js/app.js?v=20261207_sort"></script>
   <script>
   (function() {
     function keepBuyPreviewVisible() {
