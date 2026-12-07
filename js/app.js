@@ -200,7 +200,7 @@ function getCleanAccountBadgeText(h) {
   });
 
   if (result.indexOf(acctCat) === -1) result.push(acctCat);
-  return result.join(' · ');
+  return result.length ? result.join(' · ') : acctCat;
 }
 
 function getCashBucketGuidance(p) {
