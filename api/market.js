@@ -485,7 +485,6 @@ async function fetchYahooChart(yahooSym, allowIntradayExt, includeDivEvents, cus
   const meta = (result && result.meta) || {};
   const mState = String((intradaySup && intradaySup.marketState) || meta.marketState || '').toUpperCase();
   const isRegularSession = mState === 'REGULAR';
-
   const metaReg =
     typeof meta.regularMarketPrice === 'number' && meta.regularMarketPrice > 0
       ? Number(meta.regularMarketPrice.toFixed(4))
@@ -957,7 +956,6 @@ export default async function handler(req, res) {
 
         const isUsOrTicker = (!INDEX_SYMBOL_MAP[sym] || !!FUTURES_KEYS[sym]) && !/^\d{6}$/.test(sym) && sym !== 'GOLD' && sym !== 'KRX_GOLD';
         const isRegularNow = String(fetched.marketState || '').toUpperCase() === 'REGULAR';
-
         if (!isRegularNow && typeof fetched.extPrice === 'number' && fetched.extPrice > 0 && isUsOrTicker) {
           prePostPrices[sym] = fetched.extPrice;
         }
