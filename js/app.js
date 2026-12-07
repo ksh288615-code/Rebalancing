@@ -4,6 +4,7 @@ var expandedPriorityKeys = {};
 var expandedHoldingEditIds = {};
 var activeHoldingSort = 'DEFAULT';
 var activeHoldingBucketFilter = 'ALL';
+var activeTradeLogFilter = 'ALL';
 
 var HOLDING_SORT_LABELS = {
   DEFAULT: '등록순',
@@ -115,16 +116,25 @@ function renderCashHoldingsSection(fx, grandTotal) {
       : (h.bucket + ' · 비중 ' + (grandTotal > 0 ? ((valKRW / grandTotal) * 100).toFixed(1) : '0.0') + '%');
 
     var cashChangeHtml = '';
-    if (q > 0 && h.lastCashChangeText) {
-      var isPos = String(h.lastCashChangeText).indexOf('+') === 0;
+    var txCnt = Math.max(0, Math.round(Number(h.cashTxCount) || 0));
+    var spentQ = Math.max(0, Number(h.cashSpentTotal) || 0);
+    var addedQ = Math.max(0, Number(h.cashAddedTotal) || 0);
+    var statParts = [];
+    if (txCnt > 0) statParts.push('반영 ' + txCnt + '회');
+    if (spentQ > 0) statParts.push('누적 차감 -' + formatCashShortAmt(spentQ, isUsd));
+    if (addedQ > 0) statParts.push('누적 합산 +' + formatCashShortAmt(addedQ, isUsd));
+    if (q > 0 && h.lastCashChangeReason) {
+      statParts.push(h.lastCashChangeReason + (h.lastCashUpdatedAt ? ' (' + h.lastCashUpdatedAt + ')' : ''));
+    }
+    if (statParts.length) {
+      var isPos = q > 0 && String(h.lastCashChangeText || '').indexOf('+') === 0;
       var pillBg = isPos ? '#fef2f2' : '#eff6ff';
       var pillColor = isPos ? '#b91c1c' : '#1d4ed8';
       var pillBorder = isPos ? '#fecaca' : '#bfdbfe';
-      var reasonTxt = h.lastCashChangeReason ? (' · ' + h.lastCashChangeReason + (h.lastCashUpdatedAt ? ' (' + h.lastCashUpdatedAt + ')' : '')) : '';
       cashChangeHtml =
         '<div style="margin-top:4px; font-size:0.68rem; color:' + pillColor + '; font-weight:700;">' +
-          '<span style="display:inline-block; padding:1px 6px; border-radius:4px; background:' + pillBg + '; border:1px solid ' + pillBorder + ';">' + h.lastCashChangeText + '</span>' +
-          reasonTxt +
+          (q > 0 && h.lastCashChangeText ? ('<span style="display:inline-block; margin-right:5px; padding:1px 6px; border-radius:4px; background:' + pillBg + '; border:1px solid ' + pillBorder + ';">' + h.lastCashChangeText + '</span>') : '') +
+          '<span>' + statParts.join(' · ') + '</span>' +
         '</div>';
     }
 
@@ -595,6 +605,43 @@ function renderBucketDonut(totals, grandTotal) {
   box.innerHTML = '<div class="donut-wrap"><svg width="92" height="92" viewBox="0 0 92 92" style="flex-shrink:0;"><circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="#e2e8f0" stroke-width="' + strokeW + '" />' + slicesSvg + '<text x="' + cx + '" y="' + (cy + 3) + '" text-anchor="middle" fill="#0f172a" font-size="10" font-weight="800">배분</text></svg><div class="donut-legend">' + legendHtml + '</div></div>';
 }
 
+function renderTradeLogList(fx) {
+  var logEl = document.getElementById('tradeLogList');
+  if (!logEl) return;
+  var allLogs = Array.isArray(state.logs) ? state.logs : [];
+  var filteredLogs = allLogs.filter(function(l) {
+    if (!l) return false;
+    if (activeTradeLogFilter === 'ALL') return true;
+    if (activeTradeLogFilter === 'BUY' || activeTradeLogFilter === 'SELL') return l.side === activeTradeLogFilter;
+    var cat = typeof getHoldingAccountCategory === 'function' ? getHoldingAccountCategory(l) : (l.account || '일반계좌');
+    return cat === activeTradeLogFilter || String(l.account || '').indexOf(activeTradeLogFilter) !== -1;
+  });
+
+  if (!filteredLogs.length) {
+    logEl.innerHTML = '<div class="empty-state">' + (allLogs.length ? '선택한 필터에 맞는 체결 내역이 없습니다.' : '매수·매도 내역이 없습니다.') + '</div>';
+    return;
+  }
+
+  logEl.innerHTML = filteredLogs.map(function(l) {
+    var isSell = l.side === 'SELL';
+    var logBadge = getCleanAccountBadgeText(l);
+    var priceTxt = l.currency === 'USD' ? '$' + l.price : Number(l.price).toLocaleString('ko-KR') + '원';
+    var gainVal = Number(l.realizedGainKRW) || 0;
+    var gainHtml = isSell
+      ? ' · <b style="color:' + (gainVal >= 0 ? '#b91c1c' : '#1d4ed8') + ';">' + (gainVal > 0 ? '+' : '') + formatKRW(gainVal) + '</b>'
+      : '';
+    var creditQty = Number(l.cashCreditedQty) || 0;
+    var creditHtml = (isSell && creditQty > 0)
+      ? ' · <span style="color:#047857; font-weight:700;">현금 +' + formatCashShortAmt(creditQty, l.currency === 'USD') + '</span>'
+      : '';
+    var deductQty = Number(l.cashDeductedQty) || 0;
+    var deductHtml = (!isSell && deductQty > 0)
+      ? ' · <span style="color:#047857; font-weight:700;">현금 -' + formatCashShortAmt(deductQty, l.currency === 'USD') + '</span>'
+      : '';
+    return '<div class="trade-row"><div>' + (isSell ? '<span class="side-tag-sell">매도</span>' : '<span class="side-tag-buy">매수</span>') + '<b>' + l.name + '</b> · ' + logBadge + ' ' + (isSell ? '-' : '+') + l.qty + ' (' + priceTxt + ')' + gainHtml + creditHtml + deductHtml + '<div style="font-size:0.67rem; color:#64748b; margin-top:1px;">' + l.date + '</div></div><button type="button" class="btn-del-sm" data-logid="' + l.logId + '">취소</button></div>';
+  }).join('');
+}
+
 function renderAll() {
   ensureBucketsAndIndicators(state);
   renderFearGreedVisual();
@@ -909,29 +956,7 @@ function renderAll() {
     }).join('');
   }
 
-  var logEl = document.getElementById('tradeLogList');
-  if (!state.logs.length) {
-    logEl.innerHTML = '<div class="empty-state">매수·매도 내역이 없습니다.</div>';
-  } else {
-    logEl.innerHTML = state.logs.map(function(l) {
-      var isSell = l.side === 'SELL';
-      var logBadge = getCleanAccountBadgeText(l);
-      var priceTxt = l.currency === 'USD' ? '$' + l.price : Number(l.price).toLocaleString('ko-KR') + '원';
-      var gainVal = Number(l.realizedGainKRW) || 0;
-      var gainHtml = isSell
-        ? ' · <b style="color:' + (gainVal >= 0 ? '#b91c1c' : '#1d4ed8') + ';">' + (gainVal > 0 ? '+' : '') + formatKRW(gainVal) + '</b>'
-        : '';
-      var creditQty = Number(l.cashCreditedQty) || 0;
-      var creditHtml = (isSell && creditQty > 0)
-        ? ' · <span style="color:#047857; font-weight:700;">현금 +' + formatCashShortAmt(creditQty, l.currency === 'USD') + '</span>'
-        : '';
-      var deductQty = Number(l.cashDeductedQty) || 0;
-      var deductHtml = (!isSell && deductQty > 0)
-        ? ' · <span style="color:#047857; font-weight:700;">현금 -' + formatCashShortAmt(deductQty, l.currency === 'USD') + '</span>'
-        : '';
-      return '<div class="trade-row"><div>' + (isSell ? '<span class="side-tag-sell">매도</span>' : '<span class="side-tag-buy">매수</span>') + '<b>' + l.name + '</b> · ' + logBadge + ' ' + (isSell ? '-' : '+') + l.qty + ' (' + priceTxt + ')' + gainHtml + creditHtml + deductHtml + '<div style="font-size:0.67rem; color:#64748b; margin-top:1px;">' + l.date + '</div></div><button type="button" class="btn-del-sm" data-logid="' + l.logId + '">취소</button></div>';
-    }).join('');
-  }
+  renderTradeLogList(fx);
 
   refreshTradePreview();
   if (typeof renderAssetHistoryChart === 'function') renderAssetHistoryChart(totalPrincipalKRW);
@@ -1595,6 +1620,17 @@ document.addEventListener('DOMContentLoaded', function() {
     refreshTradePreview();
   });
   document.getElementById('btnAddTrade').addEventListener('click', submitTrade);
+
+  var tradeLogFilterEl = document.getElementById('tradeLogFilterStrip');
+  if (tradeLogFilterEl) {
+    tradeLogFilterEl.addEventListener('click', function(e) {
+      var chip = e.target.closest('[data-tfilter]');
+      if (!chip) return;
+      activeTradeLogFilter = chip.getAttribute('data-tfilter') || 'ALL';
+      tradeLogFilterEl.querySelectorAll('.filter-chip').forEach(function(c) { c.classList.toggle('active', c === chip); });
+      renderTradeLogList(Number(state.fxRate) || 1327.73);
+    });
+  }
 
   document.getElementById('btnAddCustomStock').addEventListener('click', addCustomStock);
   document.getElementById('newTickerCode').addEventListener('keydown', function(e) { if (e.key === 'Enter') { e.preventDefault(); addCustomStock(); } });
