@@ -503,7 +503,15 @@ function formatFlowQtyShort(n) {
   return sgn + Math.round(abs).toLocaleString('ko-KR') + '주';
 }
 
-function evaluateKoreanStockOverlay(asset, rsiVal) {
+function inferKoreanMarketFromBucketOrName(bucketName, assetName) {
+  var combined = String(bucketName || '') + ' ' + String(assetName || '');
+  if (/코스닥|KOSDAQ/i.test(combined)) return 'KOSDAQ';
+  if (/코스피|KOSPI/i.test(combined)) return 'KOSPI';
+  if (/국장|국내주식|국내증시|한국주식|KRX(?!\s*금)/i.test(combined)) return 'KR_ALL';
+  return '';
+}
+
+function evaluateKoreanStockOverlay(asset, rsiVal, bucketName) {
   var res = { isKrEquity: false, isKrIndiv: false, market: '', flowAdj: 0, sentAdj: 0, fxAdj: 0, totalAdj: 0, note: '' };
   if (!isDomesticKoreanEquityAsset(asset)) return res;
   res.isKrEquity = true;
@@ -511,7 +519,10 @@ function evaluateKoreanStockOverlay(asset, rsiVal) {
 
   var sym = String(asset.ticker || asset.symbol || '').toUpperCase().trim();
   var meta = (state && state.krMarketMeta && state.krMarketMeta[sym]) || null;
-  var mkt = (meta && meta.market) || 'KOSPI';
+  var nameHintMkt = inferKoreanMarketFromBucketOrName(bucketName, asset.name || '');
+  var mkt = (nameHintMkt === 'KOSDAQ')
+    ? 'KOSDAQ'
+    : ((meta && meta.market) || (nameHintMkt === 'KOSPI' ? 'KOSPI' : 'KOSPI'));
   res.market = mkt;
 
   var notes = [];
@@ -810,7 +821,7 @@ function computePortfolioPriority(buckets, totalPortfolioValue, isaStatus, conce
 
         var targetAssetShare = equalShare;
         var underweightInBucket = bucketValue > 0 ? Math.max(0, targetAssetShare - shareInBucket) : 0.25;
-        var krOv = evaluateKoreanStockOverlay(asset, scored.rsi);
+        var krOv = evaluateKoreanStockOverlay(asset, scored.rsi, bucket.name);
         var bioAdj = bioItemImp.adverse ? -20 : (bioItemImp.positive ? 6 : 0);
         var internalBuyScore = (scored.rsiScore * 0.65) + (underweightInBucket * 100 * 0.35) + bioAdj + isaPenalty + concPenalty + krOv.totalAdj;
 
@@ -853,6 +864,7 @@ function computePortfolioPriority(buckets, totalPortfolioValue, isaStatus, conce
     }
     var weightedKrAdj = 0;
     var krNoteList = [];
+    var bucketKrHint = inferKoreanMarketFromBucketOrName(bucket.name, '');
     if (assets.length) {
       rankedAssets.forEach(function(ra) {
         var wShare = bucketValue > 0 ? ((Number(ra.value) || 0) / bucketValue) : equalShare;
@@ -861,6 +873,27 @@ function computePortfolioPriority(buckets, totalPortfolioValue, isaStatus, conce
           krNoteList.push((ra.name || ra.ticker) + ': ' + ra.krOverlayNote);
         }
       });
+    } else if (bucketKrHint) {
+      var krSentB = (state && state.krSentiment) || null;
+      var mktSentB = krSentB
+        ? (bucketKrHint === 'KOSDAQ' ? krSentB.kosdaq : (bucketKrHint === 'KOSPI' ? krSentB.kospi : null))
+        : null;
+      var mktScoreB = (mktSentB && typeof mktSentB.score === 'number')
+        ? mktSentB.score
+        : (Number(state && state.krFearGreed) || 50);
+      var mktLabelB = bucketKrHint === 'KOSDAQ' ? '코스닥' : (bucketKrHint === 'KOSPI' ? '코스피' : '국장');
+      if (mktScoreB <= 30) {
+        weightedKrAdj = 6;
+        krNoteList.push(mktLabelB + ' 공포(' + mktScoreB + '점, +6)');
+      } else if (mktScoreB <= 42) {
+        weightedKrAdj = 3;
+        krNoteList.push(mktLabelB + ' 약세(' + mktScoreB + '점, +3)');
+      } else if (mktScoreB >= 75) {
+        weightedKrAdj = -5;
+        krNoteList.push(mktLabelB + ' 과열(' + mktScoreB + '점, -5)');
+      } else {
+        krNoteList.push(mktLabelB + ' 심리(' + mktScoreB + '점)');
+      }
     }
     var finalBucketScore = Number((bucketWeightScore + weightedRsiScore + bucketIsaAdj + switchAdj + weightedKrAdj).toFixed(2));
     var rebalanceThreshold = Number(bucket.rebalanceThreshold) || (targetWeight + 5);
@@ -881,7 +914,7 @@ function computePortfolioPriority(buckets, totalPortfolioValue, isaStatus, conce
       rebalanceAlert: currentWeight >= rebalanceThreshold,
       krOverlayAdj: Number(weightedKrAdj.toFixed(2)),
       krOverlaySummary: krNoteList.join(' / '),
-      isKrEquityBucket: rankedAssets.some(function(ra) { return !!ra.isKrEquity; }),
+      isKrEquityBucket: rankedAssets.some(function(ra) { return !!ra.isKrEquity; }) || !!bucketKrHint,
       topPickAsset: rankedAssets[0] || null,
       rankedAssets: rankedAssets
     };
