@@ -1916,10 +1916,70 @@ document.addEventListener('DOMContentLoaded', function() {
     assetChartEl.addEventListener('touchend', function() { if (typeof clearAssetHistoryCrosshair === 'function') clearAssetHistoryCrosshair(); }, { passive: true });
   }
 
-  document.getElementById('btnGoPortfolioTab').addEventListener('click', function() {
-    document.getElementById('radio-portfolio').checked = true;
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  });
+  function activatePortfolioSubSection(secKey, scrollTargetEl) {
+    var radioPort = document.getElementById('radio-portfolio');
+    if (radioPort) radioPort.checked = true;
+    var subBar = document.getElementById('portfolioSubTabBar');
+    if (subBar) {
+      var targetChip = subBar.querySelector('[data-psec-filter="' + (secKey || 'ALL') + '"]') || subBar.querySelector('[data-psec-filter="ALL"]');
+      if (targetChip) targetChip.click();
+    }
+    setTimeout(function() {
+      if (scrollTargetEl && typeof scrollTargetEl.scrollIntoView === 'function') {
+        scrollTargetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      } else {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    }, 60);
+  }
+
+  function handleGuidedStepAction(actionKey) {
+    var modalEl = document.getElementById('manualModal');
+    if (modalEl) modalEl.classList.remove('is-open');
+
+    if (actionKey === 'BUCKETS') {
+      var bCard = document.querySelector('#panel-portfolio [data-psec="BUCKETS"]');
+      activatePortfolioSubSection('BUCKETS', bCard);
+      showToast('1단계: 목표 비중을 설정하고 100% 맞추기를 눌러보세요');
+    } else if (actionKey === 'ADD_STOCK') {
+      var addBtn = document.getElementById('btnAddCustomStock');
+      var addCard = addBtn ? addBtn.closest('.panel-card') : null;
+      activatePortfolioSubSection('MANAGE', addCard);
+      var codeInp = document.getElementById('newTickerCode');
+      if (codeInp) setTimeout(function() { codeInp.focus(); }, 180);
+      showToast('2단계: 종목/티커와 계좌·수량을 입력해 보세요');
+    } else if (actionKey === 'TRADE') {
+      var rTrade = document.getElementById('radio-trade');
+      if (rTrade) rTrade.checked = true;
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      showToast('실제 매수·매도 체결이나 자동 적립을 등록해 보세요');
+    } else if (actionKey === 'SYNC_AND_TRADE') {
+      var rPrio = document.getElementById('radio-priority');
+      if (rPrio) rPrio.checked = true;
+      syncMarketData(true);
+    } else {
+      var rPrioDefault = document.getElementById('radio-priority');
+      if (rPrioDefault) rPrioDefault.checked = true;
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }
+
+  var starterBoxEl = document.getElementById('starterGuideBox');
+  if (starterBoxEl) {
+    starterBoxEl.addEventListener('click', function(e) {
+      var stepCard = e.target.closest('[data-guideaction]');
+      if (!stepCard) return;
+      handleGuidedStepAction(stepCard.getAttribute('data-guideaction'));
+    });
+  }
+
+  if (manualModal) {
+    manualModal.addEventListener('click', function(e) {
+      var jumpBtn = e.target.closest('[data-guidejump]');
+      if (!jumpBtn) return;
+      handleGuidedStepAction(jumpBtn.getAttribute('data-guidejump'));
+    });
+  }
   document.getElementById('budgetQuickChips').addEventListener('click', function(e) {
     var chip = e.target.closest('[data-budget]');
     if (chip) { document.getElementById('todayBudget').value = chip.getAttribute('data-budget'); renderAll(); }
