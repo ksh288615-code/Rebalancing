@@ -13,12 +13,33 @@ var BB_LABEL_MAP = {
 };
 
 var HYBRID_VOL_PROFILES = {
-  HIGH_VOL:   { label: '초고변동', rsiLow: 35, rsiHigh: 75, wRsi: 1.3, wWeight: 1.0 },
-  MID_VOL:    { label: '중변동',   rsiLow: 38, rsiHigh: 70, wRsi: 1.0, wWeight: 1.1 },
-  LOW_VOL:    { label: '저변동',   rsiLow: 42, rsiHigh: 68, wRsi: 0.8, wWeight: 1.3 },
-  SAFE_HAVEN: { label: '안전자산', rsiLow: 45, rsiHigh: 72, wRsi: 0.6, wWeight: 1.4 },
-  BIOTECH:    { label: '바이오',   rsiLow: 28, rsiHigh: 68, wRsi: 0.55, wWeight: 0.9 }
+  HIGH_VOL:   { label: '초고변동', rsiLow: 35, rsiHigh: 75, wRsi: 1.3, wWeight: 1.0, autoTakeProfitPct: 35 },
+  MID_VOL:    { label: '중변동',   rsiLow: 38, rsiHigh: 70, wRsi: 1.0, wWeight: 1.1, autoTakeProfitPct: 25 },
+  LOW_VOL:    { label: '저변동',   rsiLow: 42, rsiHigh: 68, wRsi: 0.8, wWeight: 1.3, autoTakeProfitPct: 20 },
+  SAFE_HAVEN: { label: '안전자산', rsiLow: 45, rsiHigh: 72, wRsi: 0.6, wWeight: 1.4, autoTakeProfitPct: 20 },
+  BIOTECH:    { label: '바이오',   rsiLow: 28, rsiHigh: 68, wRsi: 0.55, wWeight: 0.9, autoTakeProfitPct: 30 }
 };
+
+function isIndividualStockHolding(h) {
+  if (!h) return false;
+  var sym = String(h.symbol || h.id || '').toUpperCase().trim();
+  if (!sym) return false;
+  if (typeof isCashSymbol === 'function' && isCashSymbol(sym)) return false;
+  if (typeof isPhysicalGoldSymbol === 'function' && isPhysicalGoldSymbol(sym)) return false;
+  if (/^(QQQ|QQQM|QLD|TQQQ|SQQQ|SOXL|SOXS|SPY|VOO|IVV|SCHD|GPIQ|GPIX|JEPI|JEPQ|QYLD|VIG|VTI|VXUS|TLT|IEF|AGG|SGOV|BIL|GLD|IAU|XBI|IBB|XLP|XLU|EWY|BTC-USD|ETH-USD)$/i.test(sym)) return false;
+  if (state && state.krMarketMeta && state.krMarketMeta[sym] && state.krMarketMeta[sym].isEtf) return false;
+  var nameStr = String(h.name || '');
+  if (/(ETF|ETN|TIGER|KODEX|SOL|ACE|RISE|PLUS|KBSTAR|HANARO|ARIRANG|KOSEF|TIMEFOLIO|WOORI|S&P500|S&P 500|나스닥100|배당다우|커버드콜|금현물|인버스|레버리지|울트라|프로셰어즈|뱅가드|인베스코|슈왑|골드만삭스|JPMorgan|SPDR)/i.test(nameStr)) return false;
+  return true;
+}
+
+function getEffectiveStopLossPct(h) {
+  if (h && typeof h.stopLossPct === 'number' && !isNaN(h.stopLossPct) && h.stopLossPct > 0) {
+    return Number(h.stopLossPct);
+  }
+  var globalSl = (typeof state !== 'undefined' && state && Number(state.stopLossThreshold)) || 15;
+  return Math.min(90, Math.max(1, globalSl));
+}
 
 function isCashBucketKeyOrAssets(bucketKey, bucketHoldings) {
   var keyStr = String(bucketKey || '').trim();
@@ -1089,7 +1110,9 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
     var nonCashPct = grandTotal > 0 ? (nonCashVal / grandTotal) * 100 : 0;
     var rel130Cut = Math.max(OVERWEIGHT_TRIM_PCT, targetPct * 1.3);
     var isOver30 = !isPureCashBucket && grandTotal > 0 && (nonCashPct > OVERWEIGHT_TRIM_PCT || nonCashPct > rel130Cut);
-    var isOverReturn = !isPureCashBucket && principal > 0 && retPct >= sellRetLimit;
+    var bucketVolProfForTp = HYBRID_VOL_PROFILES[volType] || HYBRID_VOL_PROFILES.MID_VOL;
+    var autoTpLimit = Number(bucketVolProfForTp.autoTakeProfitPct) || 25;
+    var isOverReturn = !isPureCashBucket && principal > 0 && retPct >= autoTpLimit;
     var rawSellFlag = !isPureCashBucket && grandTotal > 0 && (isOver30 || (isOverReturn && (isGreedMarket || rsi >= 65 || nonCashPct > targetPct + 5)));
     var suppressSellForDilution = !isPureCashBucket && !hasCashInBucket && rawSellFlag && (isEarlyStage || retPct < 0 || isFearMarket);
     var sellRecommend = !isPureCashBucket && rawSellFlag && !suppressSellForDilution && !hasCashInBucket;
@@ -1097,7 +1120,7 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
     var sellReasons = [];
     if (sellRecommend) {
       if (isOver30) sellReasons.push('비중 30%/130% 초과 (' + nonCashPct.toFixed(1) + '%)');
-      if (isOverReturn) sellReasons.push('원금 수익률 +' + retPct.toFixed(1) + '%');
+      if (isOverReturn) sellReasons.push('자동 익절기준(+' + autoTpLimit + '%) 도달 · +' + retPct.toFixed(1) + '%');
     }
 
     var trimAmountKRW = 0;
@@ -1150,6 +1173,27 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
       bioStockAlerts: bioStockAlerts,
       krOverlaySummary: (hb && hb.krOverlaySummary) || '',
       isKrEquityBucket: !!(hb && hb.isKrEquityBucket),
+      autoTakeProfitPct: autoTpLimit,
+      stopLossAlerts: isPureCashBucket ? [] : bucketHoldings.filter(function(h) {
+        return isIndividualStockHolding(h);
+      }).map(function(h) {
+        var p = Number(h.price) || 0;
+        var mult = h.currency === 'USD' ? fx : 1;
+        var hVal = (Number(h.qty) || 0) * p * mult;
+        var hPrin = getHoldingPrincipalKRW(h, fx);
+        var hRet = hPrin > 0 ? ((hVal - hPrin) / hPrin) * 100 : 0;
+        var slCut = getEffectiveStopLossPct(h);
+        if (hPrin > 0 && hRet <= -slCut) {
+          return {
+            name: h.name,
+            account: h.account || '일반계좌',
+            retPct: Number(hRet.toFixed(1)),
+            stopLossPct: slCut,
+            isCustom: typeof h.stopLossPct === 'number' && h.stopLossPct > 0
+          };
+        }
+        return null;
+      }).filter(Boolean),
       isaNote: isaNote,
       isaStatus: isaStatus,
       concentrationInfo: concentrationInfo,
@@ -1319,6 +1363,23 @@ function renderRebalanceAlert(priorities, grandTotal) {
         '</div>'
       );
     });
+  }
+
+  var allStopLossItems = [];
+  list.forEach(function(p) {
+    if (Array.isArray(p.stopLossAlerts) && p.stopLossAlerts.length) {
+      p.stopLossAlerts.forEach(function(sl) { allStopLossItems.push(sl); });
+    }
+  });
+  if (allStopLossItems.length) {
+    lines.push(
+      '<div class="alert-line" style="padding:7px 10px; margin-bottom:7px; border-radius:8px; background:#fef2f2; border-left:3px solid #dc2626; word-break:keep-all;">' +
+        '<b style="color:#b91c1c;">개별주 손절 검토:</b> ' +
+        allStopLossItems.map(function(sl) {
+          return '<b>' + sl.name + '</b> ' + sl.retPct.toFixed(1) + '% (기준 -' + sl.stopLossPct + '%)';
+        }).join(' · ') +
+      '</div>'
+    );
   }
 
   if (overRetOnlyList.length) {
