@@ -874,8 +874,24 @@ function computePortfolioPriority(buckets, totalPortfolioValue, isaStatus, conce
         return b.internalBuyScore - a.internalBuyScore;
       });
 
+    var bNameForRsi = String(bucket.name || '');
+    var isCryptoNameBucket = /(코인|크립토|암호화폐|가상자산|비트코인|이더리움|CRYPTO|BTC|ETH)/i.test(bNameForRsi);
+    var bucketKrHintForRsi = inferKoreanMarketFromBucketOrName(bNameForRsi, '');
+
     if (!assets.length) {
-      weightedRsi = typeof bucket.fallbackRsi === 'number' && !isNaN(bucket.fallbackRsi) ? bucket.fallbackRsi : 50;
+      var refChartRsi = null;
+      if (isCryptoNameBucket) {
+        refChartRsi = findLatestRsiForSymbol('BTC') || findLatestRsiForSymbol('ETH');
+      } else if (bucketKrHintForRsi) {
+        if (bucketKrHintForRsi === 'KOSDAQ') {
+          refChartRsi = findLatestRsiForSymbol('KOSDAQ') || findLatestRsiForSymbol('KOSPI');
+        } else {
+          refChartRsi = findLatestRsiForSymbol('KOSPI') || findLatestRsiForSymbol('KOSDAQ');
+        }
+      }
+      weightedRsi = (typeof refChartRsi === 'number' && !isNaN(refChartRsi))
+        ? Number(refChartRsi.toFixed(1))
+        : ((typeof bucket.fallbackRsi === 'number' && !isNaN(bucket.fallbackRsi)) ? bucket.fallbackRsi : 50);
       var fallbackScored = scoreHybridAsset({ rsi: weightedRsi }, targetWeight, currentWeight, bucketVolType);
       weightedRsiScore = fallbackScored.rsiScore;
     }
