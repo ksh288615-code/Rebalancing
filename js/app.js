@@ -4,6 +4,7 @@ var expandedPriorityKeys = {};
 var expandedHoldingEditIds = {};
 var activeHoldingSort = 'DEFAULT';
 var activeHoldingBucketFilter = 'ALL';
+var activeDonutBucketKey = null;
 
 var HOLDING_SORT_LABELS = {
   DEFAULT: '등록순',
@@ -581,18 +582,103 @@ function renderBucketDonut(totals, grandTotal) {
   var box = document.getElementById('bucketDonutBox');
   if (!box) return;
   if (grandTotal <= 0) { box.innerHTML = ''; return; }
-  var r = 36, cx = 46, cy = 46, strokeW = 13, circumference = 2 * Math.PI * r, offset = 0;
+
+  if (activeDonutBucketKey && !state.buckets.some(function(b) { return b && b.key === activeDonutBucketKey; })) {
+    activeDonutBucketKey = null;
+  }
+
+  var r = 36, cx = 46, cy = 46, strokeW = 13, circumference = 2 * Math.PI * r;
+  var palette = (typeof BUCKET_PALETTE !== 'undefined' && Array.isArray(BUCKET_PALETTE))
+    ? BUCKET_PALETTE
+    : ['#1d4ed8', '#047857', '#d97706', '#6d28d9', '#0284c7', '#db2777', '#0f766e', '#4338ca'];
+
+  if (activeDonutBucketKey) {
+    var fx = Number(state.fxRate) || 1327.73;
+    var bHoldings = (state.holdings || []).filter(function(h) { return h && h.bucket === activeDonutBucketKey; });
+    var grouped = [];
+    var byKey = {};
+    var bTotal = 0;
+
+    bHoldings.forEach(function(h) {
+      var symU = String(h.symbol || h.id || '').toUpperCase().trim();
+      var p = isCashHoldingItem(h) ? getCashUnitPrice(symU) : (Number(h.price) || 0);
+      var valKRW = Math.max(0, (Number(h.qty) || 0) * p * (h.currency === 'USD' ? fx : 1));
+      if (valKRW <= 0) return;
+      bTotal += valKRW;
+      var gKey = h.name || symU;
+      if (!byKey[gKey]) {
+        byKey[gKey] = { name: gKey, val: 0 };
+        grouped.push(byKey[gKey]);
+      }
+      byKey[gKey].val += valKRW;
+    });
+
+    grouped.sort(function(a, b) { return b.val - a.val; });
+
+    var offsetIn = 0;
+    var subSlicesSvg = bTotal > 0 ? grouped.map(function(item, idx) {
+      var col = palette[idx % palette.length];
+      var dashLen = (item.val / bTotal) * circumference;
+      var seg = '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="' + col + '" stroke-width="' + strokeW + '" stroke-dasharray="' + dashLen.toFixed(2) + ' ' + circumference.toFixed(2) + '" stroke-dashoffset="' + (-offsetIn).toFixed(2) + '" transform="rotate(-90 ' + cx + ' ' + cy + ')" />';
+      offsetIn += dashLen;
+      return seg;
+    }).join('') : '';
+
+    var subLegendHtml = grouped.length
+      ? grouped.map(function(item, idx) {
+          var col = palette[idx % palette.length];
+          var inPct = bTotal > 0 ? ((item.val / bTotal) * 100).toFixed(1) : '0.0';
+          var manTxt = item.val >= 10000 ? (Math.round(item.val / 10000).toLocaleString('ko-KR') + '만') : formatKRW(item.val);
+          return '<div class="dl-item"><span style="min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"><span class="dl-dot" style="background:' + col + ';"></span><b>' + item.name + '</b></span><span style="white-space:nowrap;"><b>' + inPct + '%</b> <span style="color:#64748b;">(' + manTxt + ')</span></span></div>';
+        }).join('')
+      : '<div style="font-size:0.71rem; color:#64748b;">이 버킷에 보유 중인 종목이 없습니다.</div>';
+
+    var bShareAll = grandTotal > 0 ? ((bTotal / grandTotal) * 100).toFixed(1) : '0.0';
+    box.innerHTML =
+      '<div class="donut-wrap" style="flex-direction:column; align-items:stretch; gap:8px;">' +
+        '<div style="display:flex; justify-content:space-between; align-items:center; gap:6px; font-size:0.71rem;">' +
+          '<button type="button" class="quick-pick-btn" data-donutback="1" style="padding:2px 8px; font-size:0.68rem;">← 전체 버킷</button>' +
+          '<span style="font-weight:800; color:#0f172a;">' + activeDonutBucketKey + ' 내부 비중 <span style="color:#64748b; font-weight:600;">(전체의 ' + bShareAll + '%)</span></span>' +
+        '</div>' +
+        '<div style="display:flex; align-items:center; gap:12px;">' +
+          '<svg width="92" height="92" viewBox="0 0 92 92" data-donutback="1" style="flex-shrink:0; cursor:pointer;" title="탭하면 전체 버킷으로 복귀">' +
+            '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="#e2e8f0" stroke-width="' + strokeW + '" />' +
+            subSlicesSvg +
+            '<text x="' + cx + '" y="' + (cy + 3) + '" text-anchor="middle" fill="#0f172a" font-size="9.5" font-weight="800">전체</text>' +
+          '</svg>' +
+          '<div class="donut-legend">' + subLegendHtml + '</div>' +
+        '</div>' +
+      '</div>';
+    return;
+  }
+
+  var offset = 0;
   var slicesSvg = state.buckets.map(function(b) {
     var dashLen = ((totals[b.key] || 0) / grandTotal) * circumference;
-    var seg = '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="' + (b.color || '#1d4ed8') + '" stroke-width="' + strokeW + '" stroke-dasharray="' + dashLen.toFixed(2) + ' ' + circumference.toFixed(2) + '" stroke-dashoffset="' + (-offset).toFixed(2) + '" transform="rotate(-90 ' + cx + ' ' + cy + ')" />';
+    var encKey = encodeURIComponent(b.key);
+    var seg = '<circle data-donutbucket="' + encKey + '" style="cursor:pointer;" cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="' + (b.color || '#1d4ed8') + '" stroke-width="' + strokeW + '" stroke-dasharray="' + dashLen.toFixed(2) + ' ' + circumference.toFixed(2) + '" stroke-dashoffset="' + (-offset).toFixed(2) + '" transform="rotate(-90 ' + cx + ' ' + cy + ')" />';
     offset += dashLen;
     return seg;
   }).join('');
+
   var legendHtml = state.buckets.map(function(b) {
     var pct = ((totals[b.key] || 0) / grandTotal * 100).toFixed(1);
-    return '<div class="dl-item"><span><span class="dl-dot" style="background:' + (b.color || '#1d4ed8') + ';"></span><b>' + b.key + '</b></span><span><b>' + pct + '%</b> <span style="color:#64748b;">/ ' + (b.targetPct || 0).toFixed(0) + '%</span></span></div>';
+    var encKey = encodeURIComponent(b.key);
+    return '<div class="dl-item" data-donutbucket="' + encKey + '" style="cursor:pointer; padding:2px 4px; border-radius:6px;"><span><span class="dl-dot" style="background:' + (b.color || '#1d4ed8') + ';"></span><b>' + b.key + '</b></span><span><b>' + pct + '%</b> <span style="color:#64748b;">/ ' + (b.targetPct || 0).toFixed(0) + '% ›</span></span></div>';
   }).join('');
-  box.innerHTML = '<div class="donut-wrap"><svg width="92" height="92" viewBox="0 0 92 92" style="flex-shrink:0;"><circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="#e2e8f0" stroke-width="' + strokeW + '" />' + slicesSvg + '<text x="' + cx + '" y="' + (cy + 3) + '" text-anchor="middle" fill="#0f172a" font-size="10" font-weight="800">배분</text></svg><div class="donut-legend">' + legendHtml + '</div></div>';
+
+  box.innerHTML =
+    '<div class="donut-wrap" style="flex-direction:column; align-items:stretch; gap:6px;">' +
+      '<div style="display:flex; align-items:center; gap:12px;">' +
+        '<svg width="92" height="92" viewBox="0 0 92 92" style="flex-shrink:0;">' +
+          '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="#e2e8f0" stroke-width="' + strokeW + '" />' +
+          slicesSvg +
+          '<text x="' + cx + '" y="' + (cy + 3) + '" text-anchor="middle" fill="#0f172a" font-size="10" font-weight="800">배분</text>' +
+        '</svg>' +
+        '<div class="donut-legend">' + legendHtml + '</div>' +
+      '</div>' +
+      '<div style="font-size:0.65rem; color:#64748b; text-align:right;">버킷을 탭하면 내부 종목별 비중을 볼 수 있습니다</div>' +
+    '</div>';
 }
 
 function renderAll() {
@@ -1858,6 +1944,27 @@ document.addEventListener('DOMContentLoaded', function() {
     var inp = e.target.closest('.target-pct-input');
     if (inp) updateBucketTargetPct(inp.getAttribute('data-bucket'), inp.value);
   });
+  var donutBoxEl = document.getElementById('bucketDonutBox');
+  if (donutBoxEl) {
+    donutBoxEl.addEventListener('click', function(e) {
+      var backEl = e.target.closest('[data-donutback]');
+      if (backEl) {
+        activeDonutBucketKey = null;
+        var snapResBack = getBucketTotals(false);
+        renderBucketDonut(snapResBack.totals, snapResBack.grandTotal);
+        return;
+      }
+      var bucketEl = e.target.closest('[data-donutbucket]');
+      if (bucketEl) {
+        var bKey = decodeURIComponent(bucketEl.getAttribute('data-donutbucket') || '');
+        if (bKey) {
+          activeDonutBucketKey = bKey;
+          var snapResDrill = getBucketTotals(false);
+          renderBucketDonut(snapResDrill.totals, snapResDrill.grandTotal);
+        }
+      }
+    });
+  }
   document.getElementById('bucketBars').addEventListener('click', function(e) {
     var delBtn = e.target.closest('[data-delbucket]');
     if (delBtn) removeBucket(decodeURIComponent(delBtn.getAttribute('data-delbucket')));
