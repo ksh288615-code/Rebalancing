@@ -2273,7 +2273,7 @@ async function addCustomStock() {
   var bucket = document.getElementById('newTickerBucket').value;
   var accountType = resolveAccountCategory(document.getElementById('newTickerAccount').value || '일반계좌');
   var customAccount = (document.getElementById('newTickerCustomAccount').value || '').trim();
-  var finalAccount = buildEffectiveAccountLabel(accountType, customAccount);
+  var finalAccount = customAccount ? (customAccount + ' · ' + accountType) : accountType;
 
   var qty = parseFloat(document.getElementById('newTickerQty').value);
   if (isNaN(qty) || qty < 0) qty = 0;
