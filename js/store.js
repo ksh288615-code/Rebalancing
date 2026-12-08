@@ -2318,7 +2318,13 @@ async function addCustomStock() {
     if (!isGold1g && !isCashItem) state.regularPrices[rawCode] = verifiedPrice;
 
     var existing = state.holdings.find(function(h) {
-      return (h.symbol || h.id) === rawCode && getHoldingAccountCategory(h) === accountType && (h.account || accountType) === finalAccount;
+      if (!h) return false;
+      var hSym = String(h.symbol || h.id || '').toUpperCase().trim();
+      if (hSym !== rawCode || getHoldingAccountCategory(h) !== accountType) return false;
+      var hAcct = String(h.account || '').trim();
+      if (!hAcct || hAcct === accountType || hAcct === finalAccount) return true;
+      var baseCustom = String(customAccount || '').trim();
+      return baseCustom && hAcct.indexOf(baseCustom) !== -1;
     });
 
     if (existing) {
@@ -2576,13 +2582,21 @@ function updateHoldingDirect(id, field, val) {
   else if (field === 'account') {
     var nextCat = resolveAccountCategory(val);
     h.accountCategory = nextCat;
-    if (!h.account || resolveAccountCategory(h.account) === h.account) {
-      h.account = nextCat;
-    } else {
-      h.account = formatAccountBadgeText({ account: h.account, accountCategory: nextCat });
-    }
+    var rawCurAcct = String(h.account || '').trim();
+    var partsCur = rawCurAcct ? rawCurAcct.split(/[·/|+]+/).map(function(s) { return s.trim(); }).filter(Boolean) : [];
+    var customOnly = partsCur.filter(function(p) {
+      return p !== '중개형 ISA' && p !== '연금저축' && p !== '일반계좌' && p !== '기타' && resolveAccountCategory(p) !== nextCat;
+    });
+    h.account = customOnly.length ? (customOnly.join(' · ') + ' · ' + nextCat) : nextCat;
     saveState(); populateTradeSelect(); renderAll();
     showToast(h.name + ' 계좌 유형이 "' + nextCat + '"(으)로 변경되었습니다');
+    return;
+  }
+  else if (field === 'customAccount') {
+    var catForCustom = getHoldingAccountCategory(h);
+    h.account = buildEffectiveAccountLabel(catForCustom, val);
+    saveState(); populateTradeSelect(); renderAll();
+    showToast(h.name + ' 계좌명이 "' + formatAccountBadgeText(h) + '"(으)로 반영되었습니다');
     return;
   }
   else if (field === 'stopLossPct') {
