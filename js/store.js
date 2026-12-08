@@ -117,7 +117,12 @@ var DEFAULT_STATE = {
   },
   logs: [],
   dividendLogs: [],
-  dividendMeta: {}
+  dividendMeta: {},
+  krFearGreed: 50,
+  krSentiment: null,
+  krFlows: {},
+  krMarketMeta: {},
+  fxDisparity20Pct: 0
 };
 
 function isPhysicalGoldSymbol(sym) {
@@ -428,6 +433,10 @@ function ensureBucketsAndIndicators(targetState) {
   if (!Array.isArray(s.logs)) s.logs = [];
   if (!Array.isArray(s.dividendLogs)) s.dividendLogs = [];
   if (!s.dividendMeta || typeof s.dividendMeta !== 'object') s.dividendMeta = {};
+  if (typeof s.krFearGreed !== 'number' || isNaN(s.krFearGreed)) s.krFearGreed = 50;
+  if (!s.krFlows || typeof s.krFlows !== 'object') s.krFlows = {};
+  if (!s.krMarketMeta || typeof s.krMarketMeta !== 'object') s.krMarketMeta = {};
+  if (typeof s.fxDisparity20Pct !== 'number' || isNaN(s.fxDisparity20Pct)) s.fxDisparity20Pct = 0;
   if (!Array.isArray(s.customChartSymbols)) s.customChartSymbols = [];
   if (!s.customChartNames || typeof s.customChartNames !== 'object') s.customChartNames = {};
   if (!s.indicators || typeof s.indicators !== 'object') s.indicators = {};
@@ -487,6 +496,8 @@ function normalizeLoadedSnapshot(parsed) {
   if (!Array.isArray(parsed.dcaRules)) parsed.dcaRules = [];
   if (!Array.isArray(parsed.dividendLogs)) parsed.dividendLogs = [];
   if (!parsed.dividendMeta || typeof parsed.dividendMeta !== 'object') parsed.dividendMeta = {};
+  if (!parsed.krFlows || typeof parsed.krFlows !== 'object') parsed.krFlows = {};
+  if (!parsed.krMarketMeta || typeof parsed.krMarketMeta !== 'object') parsed.krMarketMeta = {};
   parsed.holdings.forEach(function(h) {
     if (!h.symbol) {
       h.symbol = h.id === 'GOLD' ? 'GOLD' : (h.id === 'SOL_SCHD' ? '452360' : (h.id === 'TIGER_CC' ? '441680' : h.id));
@@ -1196,23 +1207,31 @@ function updateBucketTargetPct(bucketKey, newPct) {
   saveState(); renderAll();
 }
 
+function distributeExactTenths(items, totalTenths, weightFn) {
+  var n = items.length;
+  if (!n) return;
+  var wSum = items.reduce(function(s, it) { return s + Math.max(0, Number(weightFn(it)) || 0); }, 0);
+  var acc = 0;
+  items.forEach(function(it, idx) {
+    if (idx === n - 1) {
+      it.targetPct = Math.max(0, (totalTenths - acc) / 10);
+    } else {
+      var share = wSum > 0 ? (Math.max(0, Number(weightFn(it)) || 0) / wSum) : (1 / n);
+      var t = Math.round(totalTenths * share);
+      if (acc + t > totalTenths) t = Math.max(0, totalTenths - acc);
+      it.targetPct = t / 10;
+      acc += t;
+    }
+  });
+}
+
 function normalizeBucketTargetsTo100() {
   ensureBucketsAndIndicators(state);
   var count = state.buckets.length;
   if (!count) return;
-  var total = getTargetSum();
-  if (total <= 0) {
-    var eq = getEqualTargetPct(count);
-    state.buckets.forEach(function(b) { b.targetPct = eq; });
-  } else {
-    var acc = 0;
-    state.buckets.forEach(function(b, idx) {
-      if (idx === count - 1) b.targetPct = Math.max(0, Number((100 - acc).toFixed(1)));
-      else { var val = Number(((Number(b.targetPct) || 0) / total * 100).toFixed(1)); b.targetPct = val; acc += val; }
-    });
-  }
+  distributeExactTenths(state.buckets, 1000, function(b) { return Number(b.targetPct) || 0; });
   saveState(); renderAll();
-  showToast('목표 비중 합계가 100%로 맞춰졌습니다');
+  showToast('목표 비중 합계가 100.0%로 맞춰졌습니다');
 }
 
 function populateBucketSelect() {
@@ -2703,7 +2722,9 @@ function computeRecommendedCashAllocation(bucketStats, grandTotal, fx) {
 
 function applyCashTargetPctToBuckets(targetCashPct) {
   ensureBucketsAndIndicators(state);
-  var cleanCashPct = Math.min(25.0, Math.max(3.0, Number(targetCashPct) || 8.0));
+  var cashTenths = Math.round(Math.min(25.0, Math.max(3.0, Number(targetCashPct) || 8.0)) * 10);
+  var cleanCashPct = cashTenths / 10;
+  var remainTenths = Math.max(0, 1000 - cashTenths);
   var buckets = state.buckets || [];
   if (!buckets.length) return;
 
@@ -2711,37 +2732,14 @@ function applyCashTargetPctToBuckets(targetCashPct) {
   if (cashBucket) {
     cashBucket.targetPct = cleanCashPct;
     var others = buckets.filter(function(b) { return b.key !== cashBucket.key; });
-    var remainPct = Math.max(0, Number((100 - cleanCashPct).toFixed(1)));
-    var otherSum = others.reduce(function(s, b) { return s + (Number(b.targetPct) || 0); }, 0);
-    if (others.length) {
-      var acc = 0;
-      others.forEach(function(b, idx) {
-        if (idx === others.length - 1) b.targetPct = Math.max(0, Number((remainPct - acc).toFixed(1)));
-        else {
-          var share = otherSum > 0 ? ((Number(b.targetPct) || 0) / otherSum) : (1 / others.length);
-          var v = Number((remainPct * share).toFixed(1));
-          b.targetPct = v;
-          acc += v;
-        }
-      });
-    }
+    distributeExactTenths(others, remainTenths, function(b) { return Number(b.targetPct) || 0; });
     saveState();
     if (typeof renderAll === 'function') renderAll();
     showToast('현금 목표 비중이 ' + cleanCashPct.toFixed(1) + '%로 적용되었습니다');
     return;
   }
 
-  var nonCashSum = buckets.reduce(function(s, b) { return s + (Number(b.targetPct) || 0); }, 0);
-  var scale = nonCashSum > 0 ? ((100 - cleanCashPct) / nonCashSum) : 0;
-  var accAll = 0;
-  buckets.forEach(function(b, idx) {
-    if (idx === buckets.length - 1) b.targetPct = Math.max(0, Number((100 - cleanCashPct - accAll).toFixed(1)));
-    else {
-      var nextV = Number(((Number(b.targetPct) || 0) * scale).toFixed(1));
-      b.targetPct = nextV;
-      accAll += nextV;
-    }
-  });
+  distributeExactTenths(buckets, remainTenths, function(b) { return Number(b.targetPct) || 0; });
   buckets.push({ key: '현금', color: '#0f766e', mainTicker: '원화/달러 현금', targetPct: cleanCashPct });
   if (!state.indicators['현금']) state.indicators['현금'] = { rsi: 50, bb: 'mid' };
   saveState();
