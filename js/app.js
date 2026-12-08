@@ -282,7 +282,12 @@ function evaluateBuyActionSignal(p) {
   }
 
   var hasMixedCash = !!p.hasCashInBucket;
-  var fng = Math.min(100, Math.max(0, Math.round(Number(state.fearGreed) || 50)));
+  var rawMoodVal = (p && p.isCryptoBucket && typeof state.cryptoFearGreed === 'number' && !isNaN(state.cryptoFearGreed))
+    ? state.cryptoFearGreed
+    : ((p && p.isKrEquityBucket && typeof state.krFearGreed === 'number' && !isNaN(state.krFearGreed))
+        ? state.krFearGreed
+        : state.fearGreed);
+  var fng = Math.min(100, Math.max(0, Math.round(Number(rawMoodVal) || 50)));
   var isFearMarket = fng <= 40;
   var isGreedMarket = fng >= 70;
   var budgetInp = document.getElementById('todayBudget');
@@ -901,6 +906,7 @@ function renderAll() {
             cashDetailHtml +
             buyPickHtml +
             (p.krOverlaySummary ? '<div class="p-qty-hint" style="color:#1e40af;"><b>국장 수급·심리</b> · ' + p.krOverlaySummary + '</div>' : '') +
+            (p.cryptoOverlaySummary ? '<div class="p-qty-hint" style="color:#6d28d9;"><b>코인 심리</b> · ' + p.cryptoOverlaySummary + '</div>' : '') +
             isaHintHtml +
             qtyHintHtml +
             bioCautionHtml +
