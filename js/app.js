@@ -805,7 +805,8 @@ function renderAll() {
     var sig = evaluateBuyActionSignal(p);
     var isOpen = !!expandedPriorityKeys[p.key];
     var isTrimActive = !isPureCash && !hasMixedCash && p.sellRecommend && sig.level === 'SELL';
-    var itemClass = (isTrimActive ? 'trim-alert ' : (!p.eligible ? 'hold-pick ' : (rankNum === 1 ? 'top-pick ' : ''))) +
+    var hasBuyAlloc = !isPureCash && !isTrimActive && p.eligible && p.allocKRW > 0;
+    var itemClass = (isTrimActive ? 'trim-alert ' : (hasBuyAlloc ? 'top-pick has-alloc ' : (!p.eligible ? 'hold-pick ' : 'wait-pick '))) +
       (isOpen ? 'is-expanded' : 'is-compact');
     var tagClass = isTrimActive ? 'tag-trim' : (rankNum === 1 && p.eligible ? 'tag-top' : '');
     var tagText = isPureCash
@@ -1114,24 +1115,26 @@ function renderAll() {
             '<div style="display:flex; gap:4px; align-items:center; flex-wrap:wrap;">' + actionBtns.join('') + '</div>' +
           '</div>' +
           '<div class="h-bottom ' + (isEditOpen ? 'is-open' : 'is-collapsed') + '" id="holdEdit_' + h.id + '">' +
-            '<div class="h-controls">' +
-              '<span class="locked-tag is-unlockable" data-editprincipal="' + h.id + '">원금수정</span>' +
-              '<select class="hold-input inline-inp" data-id="' + h.id + '" data-field="bucket">' + bucketOpts + '</select>' +
-              '<select class="hold-input inline-inp" data-id="' + h.id + '" data-field="account">' + acctOpts + '</select>' +
-              '<input type="text" class="hold-input inline-inp" data-id="' + h.id + '" data-field="customAccount" value="' + getCustomAccountNameOnly(h).replace(/"/g, '&quot;') + '" placeholder="계좌명(예: 토스)" style="width:82px;" />' +
-              '<span>' + unitLabel + ' <input type="number" class="hold-input inline-inp" data-id="' + h.id + '" data-field="qty" value="' + h.qty + '" step="any" style="width:68px;" /></span>' +
-              '<span>배당% <input type="number" class="hold-input inline-inp" data-id="' + h.id + '" data-field="divYield" value="' + (h.divYield || 0) + '" step="0.1" min="0" max="100" style="width:42px;" /></span>' +
-              ((typeof isIndividualStockHolding === 'function' && isIndividualStockHolding(h))
-                ? '<span>손절-% <input type="number" class="hold-input inline-inp" data-id="' + h.id + '" data-field="stopLossPct" value="' + (typeof h.stopLossPct === 'number' && h.stopLossPct > 0 ? h.stopLossPct : '') + '" placeholder="' + (state.stopLossThreshold || 15) + '" step="1" min="1" max="90" style="width:46px;" /></span>'
-                : '') +
-              '<select class="hold-input inline-inp" data-id="' + h.id + '" data-field="divFreq">' +
+            '<div class="h-edit-grid">' +
+              '<div class="h-edit-field"><label>자산군(버킷)</label><select class="hold-input" data-id="' + h.id + '" data-field="bucket">' + bucketOpts + '</select></div>' +
+              '<div class="h-edit-field"><label>계좌 유형</label><select class="hold-input" data-id="' + h.id + '" data-field="account">' + acctOpts + '</select></div>' +
+              '<div class="h-edit-field"><label>계좌명 (선택)</label><input type="text" class="hold-input" data-id="' + h.id + '" data-field="customAccount" value="' + getCustomAccountNameOnly(h).replace(/"/g, '&quot;') + '" placeholder="예: 토스, KB" /></div>' +
+              '<div class="h-edit-field"><label>보유 수량 (' + unitLabel + ')</label><input type="number" class="hold-input" data-id="' + h.id + '" data-field="qty" value="' + h.qty + '" step="any" /></div>' +
+              '<div class="h-edit-field"><label>연 배당률 (%)</label><input type="number" class="hold-input" data-id="' + h.id + '" data-field="divYield" value="' + (h.divYield || 0) + '" step="0.1" min="0" max="100" /></div>' +
+              '<div class="h-edit-field"><label>배당 주기</label><select class="hold-input" data-id="' + h.id + '" data-field="divFreq">' +
                 '<option value="monthly"' + (freq === 'monthly' ? ' selected' : '') + '>월배당</option>' +
                 '<option value="quarterly"' + (freq === 'quarterly' ? ' selected' : '') + '>분기</option>' +
                 '<option value="semiannual"' + (freq === 'semiannual' ? ' selected' : '') + '>반기</option>' +
                 '<option value="annual"' + (freq === 'annual' ? ' selected' : '') + '>연배당</option>' +
                 '<option value="none"' + (freq === 'none' ? ' selected' : '') + '>무배당</option>' +
-              '</select>' +
-              '<button type="button" class="btn-merge-sm" data-applyacct="' + h.id + '" style="padding:4px 9px;">적용</button>' +
+              '</select></div>' +
+              ((typeof isIndividualStockHolding === 'function' && isIndividualStockHolding(h))
+                ? '<div class="h-edit-field"><label>개별 손절 (-%)</label><input type="number" class="hold-input" data-id="' + h.id + '" data-field="stopLossPct" value="' + (typeof h.stopLossPct === 'number' && h.stopLossPct > 0 ? h.stopLossPct : '') + '" placeholder="기본 ' + (state.stopLossThreshold || 15) + '%" step="1" min="1" max="90" /></div>'
+                : '') +
+            '</div>' +
+            '<div class="h-edit-actions">' +
+              '<button type="button" class="btn-ghost" data-editprincipal="' + h.id + '" style="flex:1; padding:8px 10px;">원금 보정</button>' +
+              '<button type="button" class="btn-main" data-applyacct="' + h.id + '" style="flex:1.6; margin-top:0; padding:8px 10px; font-size:0.78rem;">변경 내용 적용</button>' +
             '</div>' +
           '</div>' +
         '</div>'
@@ -2268,6 +2271,23 @@ document.addEventListener('DOMContentLoaded', function() {
     var btn = e.target.closest('.btn-del-sm');
     if (btn && btn.getAttribute('data-logid')) deleteLog(Number(btn.getAttribute('data-logid')));
   });
+
+  var pSubTabBar = document.getElementById('portfolioSubTabBar');
+  if (pSubTabBar) {
+    pSubTabBar.addEventListener('click', function(e) {
+      var btn = e.target.closest('[data-psec-filter]');
+      if (!btn) return;
+      var targetSec = btn.getAttribute('data-psec-filter') || 'ALL';
+      pSubTabBar.querySelectorAll('.subtab-chip').forEach(function(c) { c.classList.toggle('active', c === btn); });
+      var panelPort = document.getElementById('panel-portfolio');
+      if (panelPort) {
+        panelPort.querySelectorAll('.panel-card[data-psec]').forEach(function(card) {
+          var sec = card.getAttribute('data-psec');
+          card.style.display = (targetSec === 'ALL' || sec === targetSec) ? 'block' : 'none';
+        });
+      }
+    });
+  }
 
   populateBucketSelect();
   populateTradeSelect();
