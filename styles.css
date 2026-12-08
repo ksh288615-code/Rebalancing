@@ -590,3 +590,69 @@ textarea.code-area { width: 100%; height: 110px; background: var(--surface); bor
   width: 100%;
   align-items: center;
 }
+
+
+/* === v23 Guided Onboarding & Mini Preview Cards (Method A) === */
+.guide-step-card {
+  background: #ffffff;
+  border: 1px solid #bfdbfe;
+  border-radius: 10px;
+  padding: 8px 10px;
+  margin-bottom: 7px;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.guide-step-card:last-child {
+  margin-bottom: 0;
+}
+.guide-step-card:hover {
+  border-color: var(--accent);
+  box-shadow: 0 2px 8px rgba(29, 78, 216, 0.1);
+}
+.guide-step-card:active {
+  transform: scale(0.99);
+}
+.guide-step-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 5px;
+}
+.guide-step-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 99px;
+  background: var(--accent);
+  color: #ffffff;
+  font-size: 0.68rem;
+  font-weight: 900;
+  flex-shrink: 0;
+}
+.guide-step-title {
+  font-size: 0.75rem;
+  font-weight: 800;
+  color: var(--text);
+  flex: 1;
+  min-width: 0;
+}
+.guide-step-cta {
+  font-size: 0.67rem;
+  font-weight: 800;
+  color: var(--accent);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.guide-preview-mini {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  background: var(--surface);
+  border: 1px dashed var(--border-strong);
+  border-radius: 7px;
+  padding: 5px 8px;
+  font-size: 0.68rem;
+}
