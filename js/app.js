@@ -510,7 +510,7 @@ function renderFearGreedVisual() {
   var pillEl = document.getElementById('fngStatePill');
   var markerEl = document.getElementById('fngMarker');
   var guideEl = document.getElementById('fngGuideText');
-  var sellInp = document.getElementById('sellReturnThreshold');
+  var stopInp = document.getElementById('stopLossThreshold');
   var cryptoEl = document.getElementById('cryptoFngText');
 
   if (scoreEl) {
@@ -552,7 +552,7 @@ function renderFearGreedVisual() {
   if (guideEl) {
     guideEl.textContent = fng <= 45 ? '공포 · 저점 분할매수 우위' : (fng >= 65 ? '탐욕 · 과열 경계' : '중립 · 지표 기준');
   }
-  if (sellInp && document.activeElement !== sellInp) sellInp.value = state.sellReturnThreshold || 25;
+  if (stopInp && document.activeElement !== stopInp) stopInp.value = state.stopLossThreshold || 15;
 
   if (typeof syncIsaInputsFromState === 'function') syncIsaInputsFromState();
   var ddInp = document.getElementById('nasdaqDrawdownInput');
@@ -875,6 +875,11 @@ function renderAll() {
           rightBadgeHtml +
         '</div>' +
         compactBioTag +
+        (Array.isArray(p.stopLossAlerts) && p.stopLossAlerts.length
+          ? '<div class="p-bio-badge-row">' + p.stopLossAlerts.map(function(sl) {
+              return '<span class="p-bio-badge is-caution">손절 검토 · ' + sl.name + ' ' + sl.retPct.toFixed(1) + '%</span>';
+            }).join('') + '</div>'
+          : '') +
         '<div class="p-detail-collapse">' +
           '<div class="p-rec">' +
             (sig.reason ? '<div class="p-qty-hint">' + sig.reason + '</div>' : '') +
@@ -884,6 +889,12 @@ function renderAll() {
             isaHintHtml +
             qtyHintHtml +
             bioCautionHtml +
+            (Array.isArray(p.stopLossAlerts) && p.stopLossAlerts.length
+              ? '<div class="bio-caution-line" style="background:#fef2f2; color:#b91c1c; border-color:#fecaca;">개별주 손절 기준 도달: ' +
+                p.stopLossAlerts.map(function(sl) {
+                  return sl.name + ' ' + sl.retPct.toFixed(1) + '% (기준 -' + sl.stopLossPct + '%)';
+                }).join(' · ') + '</div>'
+              : '') +
             sellDetailHtml +
           '</div>' +
         '</div>' +
@@ -1064,7 +1075,11 @@ function renderAll() {
         '<div class="holding-card">' +
           '<div class="h-top">' +
             '<div>' +
-              '<div class="h-title">' + h.name + '<span class="acct-tag">' + acctBadgeText + '</span>' + sessionTag + '</div>' +
+              '<div class="h-title">' + h.name + '<span class="acct-tag">' + acctBadgeText + '</span>' + sessionTag +
+                ((typeof isIndividualStockHolding === 'function' && isIndividualStockHolding(h) && pKRW > 0 && itemRetPct <= -(typeof getEffectiveStopLossPct === 'function' ? getEffectiveStopLossPct(h) : (state.stopLossThreshold || 15)))
+                  ? '<span class="p-bio-badge is-caution" style="margin-left:4px;">손절 검토</span>'
+                  : '') +
+              '</div>' +
               '<div class="h-sub">' + subMetaStr + '</div>' +
               holdingChangeHtml +
             '</div>' +
@@ -1084,6 +1099,9 @@ function renderAll() {
               '<select class="hold-input inline-inp" data-id="' + h.id + '" data-field="account">' + acctOpts + '</select>' +
               '<span>' + unitLabel + ' <input type="number" class="hold-input inline-inp" data-id="' + h.id + '" data-field="qty" value="' + h.qty + '" step="any" style="width:68px;" /></span>' +
               '<span>배당% <input type="number" class="hold-input inline-inp" data-id="' + h.id + '" data-field="divYield" value="' + (h.divYield || 0) + '" step="0.1" min="0" max="100" style="width:42px;" /></span>' +
+              ((typeof isIndividualStockHolding === 'function' && isIndividualStockHolding(h))
+                ? '<span>손절-% <input type="number" class="hold-input inline-inp" data-id="' + h.id + '" data-field="stopLossPct" value="' + (typeof h.stopLossPct === 'number' && h.stopLossPct > 0 ? h.stopLossPct : '') + '" placeholder="' + (state.stopLossThreshold || 15) + '" step="1" min="1" max="90" style="width:46px;" /></span>'
+                : '') +
               '<select class="hold-input inline-inp" data-id="' + h.id + '" data-field="divFreq">' +
                 '<option value="monthly"' + (freq === 'monthly' ? ' selected' : '') + '>월배당</option>' +
                 '<option value="quarterly"' + (freq === 'quarterly' ? ' selected' : '') + '>분기</option>' +
@@ -1680,10 +1698,13 @@ document.addEventListener('DOMContentLoaded', function() {
   document.getElementById('btnNormalizeTargets').addEventListener('click', normalizeBucketTargetsTo100);
   document.getElementById('btnAddBucket').addEventListener('click', addCustomBucket);
   document.getElementById('newBucketName').addEventListener('keydown', function(e) { if (e.key === 'Enter') { e.preventDefault(); addCustomBucket(); } });
-  document.getElementById('sellReturnThreshold').addEventListener('input', function() {
-    var v = parseFloat(this.value);
-    if (!isNaN(v) && v > 0) { state.sellReturnThreshold = v; saveState(); renderAll(); }
-  });
+  var stopLossEl = document.getElementById('stopLossThreshold');
+  if (stopLossEl) {
+    stopLossEl.addEventListener('input', function() {
+      var v = parseFloat(this.value);
+      if (!isNaN(v) && v > 0) { state.stopLossThreshold = Math.min(90, Math.max(1, v)); saveState(); renderAll(); }
+    });
+  }
 
   var manualModal = document.getElementById('manualModal');
   var btnOpenManual = document.getElementById('btnOpenManual');
