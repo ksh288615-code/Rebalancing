@@ -362,6 +362,8 @@ function estimateBucketAnnualReturnPct(bucket) {
     baseRate = 7.5;
   } else if (/(바이오|제약|헬스케어|의료|BIO|BIOTECH|PHARMA)/i.test(combined)) {
     baseRate = 9.0;
+  } else if (/(코인|크립토|암호화폐|가상자산|비트코인|이더리움|CRYPTO|BTC|ETH)/i.test(combined)) {
+    baseRate = 12.0;
   } else if (/(QLD|TQQQ|SOXL|레버리지|2X|3X|나스닥|성장|QQQ|QQQM|M7)/i.test(combined)) {
     baseRate = 11.5;
   } else if (/(반도체|AI|NVDA|SNDK|샌디스크|하이닉스|삼성전기|AVGO|INTC|MRVL|SOX)/i.test(combined)) {
