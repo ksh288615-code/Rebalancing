@@ -14,6 +14,16 @@ var HOLDING_SORT_LABELS = {
   DIV_DESC: '배당률 높은순'
 };
 
+function getCustomAccountNameOnly(h) {
+  if (!h) return '';
+  var cat = getHoldingAccountCategory(h);
+  var raw = String(h.account || '').trim();
+  if (!raw || raw === cat) return '';
+  return raw.split(/[·/|+]+/).map(function(s) { return s.trim(); }).filter(function(p) {
+    return p && p !== '중개형 ISA' && p !== '연금저축' && p !== '일반계좌' && p !== '기타' && resolveAccountCategory(p) !== cat;
+  }).join(' · ');
+}
+
 function isCashHoldingItem(h) {
   if (!h) return false;
   var sym = String(h.symbol || h.id || '').toUpperCase().trim();
@@ -1097,6 +1107,7 @@ function renderAll() {
               '<span class="locked-tag is-unlockable" data-editprincipal="' + h.id + '">원금수정</span>' +
               '<select class="hold-input inline-inp" data-id="' + h.id + '" data-field="bucket">' + bucketOpts + '</select>' +
               '<select class="hold-input inline-inp" data-id="' + h.id + '" data-field="account">' + acctOpts + '</select>' +
+              '<input type="text" class="hold-input inline-inp" data-id="' + h.id + '" data-field="customAccount" value="' + getCustomAccountNameOnly(h).replace(/"/g, '&quot;') + '" placeholder="계좌명(예: 토스)" style="width:76px;" />' +
               '<span>' + unitLabel + ' <input type="number" class="hold-input inline-inp" data-id="' + h.id + '" data-field="qty" value="' + h.qty + '" step="any" style="width:68px;" /></span>' +
               '<span>배당% <input type="number" class="hold-input inline-inp" data-id="' + h.id + '" data-field="divYield" value="' + (h.divYield || 0) + '" step="0.1" min="0" max="100" style="width:42px;" /></span>' +
               ((typeof isIndividualStockHolding === 'function' && isIndividualStockHolding(h))
