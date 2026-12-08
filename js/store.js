@@ -750,9 +750,6 @@ function creditProceedsToCashHolding(accountName, currencyCode, proceedsUnitAmou
   var targetCashHolding = found.holding;
 
   var missingIsaCashWarning = '';
-  if (targetCat === '중개형 ISA' && targetCashHolding && getHoldingAccountCategory(targetCashHolding) !== '중개형 ISA') {
-    missingIsaCashWarning = '중개형 ISA 현금 미등록 → ' + (targetCashHolding.account || '일반계좌') + ' 현금에 합산됨';
-  }
 
   if (targetCashHolding) {
     var prevQ = Number(targetCashHolding.qty) || 0;
@@ -771,7 +768,7 @@ function creditProceedsToCashHolding(accountName, currencyCode, proceedsUnitAmou
     return { cashId: targetCashHolding.id, addedQty: addQty, addedPrincipalKRW: addPrincipalKRW, currency: isUsd ? 'USD' : 'KRW', bucket: targetCashHolding.bucket, name: targetCashHolding.name || cashName };
   }
 
-  var createdAcct = targetCat === '중개형 ISA' ? '일반계좌' : targetCat;
+  var createdAcct = (acct && acct !== targetCat) ? formatAccountBadgeText({ account: acct, accountCategory: targetCat }) : targetCat;
   var newId = 'CASH_' + cashSym + '_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
   var newCashObj = {
     id: newId, symbol: cashSym, name: cashName, bucket: targetBucket,
