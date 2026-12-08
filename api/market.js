@@ -75,6 +75,98 @@ function calcDrawdownFromBars(bars, latestPrice) {
   return Number(Math.min(0, dd).toFixed(1));
 }
 
+function calcMa20DisparityPct(bars, latestVal) {
+  if (!Array.isArray(bars) || bars.length < 5) return 0;
+  const recent = bars.slice(-20);
+  const closes = recent.map((b) => Number(b && b.c)).filter((n) => !isNaN(n) && n > 0);
+  if (!closes.length) return 0;
+  const ma20 = closes.reduce((s, v) => s + v, 0) / closes.length;
+  const cur = Number(latestVal) > 0 ? Number(latestVal) : closes[closes.length - 1];
+  if (!ma20 || ma20 <= 0 || !cur || cur <= 0) return 0;
+  return Number((((cur - ma20) / ma20) * 100).toFixed(2));
+}
+
+function computeIndexSentimentScore(bars, latestVal) {
+  if (!Array.isArray(bars) || bars.length < 5) {
+    return { score: 50, drawdownPct: 0, rsi: 50, disparity20Pct: 0 };
+  }
+  const dd = calcDrawdownFromBars(bars, latestVal);
+  const disp = calcMa20DisparityPct(bars, latestVal);
+  let lastRsi = 50;
+  for (let i = bars.length - 1; i >= 0; i--) {
+    if (typeof bars[i].rsi === 'number' && !isNaN(bars[i].rsi)) {
+      lastRsi = bars[i].rsi;
+      break;
+    }
+  }
+  // Map: RSI (0~100) weight 50%, Drawdown (-25%~0% -> 10~85) weight 30%, MA20 Disparity (-8%~+8% -> 10~90) weight 20%
+  const ddScore = Math.min(85, Math.max(5, 78 + dd * 3.2));
+  const dispScore = Math.min(95, Math.max(5, 50 + disp * 5.0));
+  const raw = lastRsi * 0.5 + ddScore * 0.3 + dispScore * 0.2;
+  const score = Math.min(100, Math.max(0, Math.round(raw)));
+  return {
+    score,
+    drawdownPct: dd,
+    rsi: Number(lastRsi.toFixed(1)),
+    disparity20Pct: disp
+  };
+}
+
+function isLikelyKoreanEtfName(nameStr) {
+  const s = String(nameStr || '');
+  return /(ETF|ETN|TIGER|KODEX|SOL|ACE|RISE|PLUS|KBSTAR|HANARO|ARIRANG|KOSEF|TIMEFOLIO|WOORI|미국|나스닥|S&P|다우|금현물|커버드콜|인버스|레버리지)/i.test(s);
+}
+
+function parseSignedInt(raw) {
+  if (raw == null) return 0;
+  const cleaned = String(raw).replace(/[^0-9+\-]/g, '');
+  const n = parseInt(cleaned, 10);
+  return isNaN(n) ? 0 : n;
+}
+
+async function fetchNaverInvestorTrend(code) {
+  try {
+    const url = 'https://m.stock.naver.com/api/stock/' + encodeURIComponent(code) + '/trend?pageSize=5&page=1';
+    const res = await fetch(url, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0',
+        Referer: 'https://m.stock.naver.com/'
+      }
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const list = Array.isArray(data) ? data : (Array.isArray(data && data.datas) ? data.datas : (Array.isArray(data && data.items) ? data.items : []));
+    if (!list.length) return null;
+
+    let foreign5d = 0;
+    let inst5d = 0;
+    let days = 0;
+    list.slice(0, 5).forEach((row) => {
+      if (!row || typeof row !== 'object') return;
+      const fVal = parseSignedInt(row.foreignerPureBuyQuant != null ? row.foreignerPureBuyQuant : (row.foreignerNetBuyQuant != null ? row.foreignerNetBuyQuant : row.frgnPureBuyQuant));
+      const iVal = parseSignedInt(row.organPureBuyQuant != null ? row.organPureBuyQuant : (row.organNetBuyQuant != null ? row.organNetBuyQuant : row.instPureBuyQuant));
+      foreign5d += fVal;
+      inst5d += iVal;
+      days++;
+    });
+
+    if (days === 0) return null;
+    let signal = 'NEUTRAL';
+    if (foreign5d > 0 && inst5d > 0) signal = 'DOUBLE_BUY';
+    else if (foreign5d < 0 && inst5d < 0) signal = 'DOUBLE_SELL';
+    else if (foreign5d > 0 || inst5d > 0) signal = 'SINGLE_BUY';
+
+    return {
+      days,
+      foreign5d,
+      inst5d,
+      signal
+    };
+  } catch (e) {
+    return null;
+  }
+}
+
 function isKoreanStockCode(code) {
   return /^\d{6}$/.test(String(code || '').trim());
 }
@@ -332,12 +424,24 @@ async function fetchNaverStockQuoteAndBars(code) {
     });
 
     const dividendInfo = parseNaverDividendInfo(basicJson, regularPrice, htmlYield);
+    const stockNameStr = String((basicJson && basicJson.stockName) || '');
+    const exchRaw = String(
+      (basicJson && basicJson.stockExchangeType && (basicJson.stockExchangeType.name || basicJson.stockExchangeType.code)) ||
+      (basicJson && basicJson.marketName) ||
+      ''
+    ).toUpperCase();
+    const krMarket = exchRaw.indexOf('KOSDAQ') !== -1 || exchRaw.indexOf('코스닥') !== -1 ? 'KOSDAQ' : 'KOSPI';
+    const isEtf = isLikelyKoreanEtfName(stockNameStr) || String((basicJson && basicJson.stockEndType) || '').toLowerCase() === 'etf';
+    const krFlow = !isEtf ? await fetchNaverInvestorTrend(cleanCode) : null;
 
     return {
       bars: slicedBars,
       regularPrice,
       extPrice: null,
       dividendInfo,
+      krMarket,
+      isEtf,
+      krFlow,
       source: 'NAVER'
     };
   } catch (e) {
@@ -988,6 +1092,8 @@ export default async function handler(req, res) {
   const priceSources = {};
   const charts = {};
   const dividends = {};
+  const krFlows = {};
+  const krMarketMeta = {};
   let nasdaqFullBars = null;
 
   await Promise.all(
@@ -1012,6 +1118,12 @@ export default async function handler(req, res) {
           dividends[sym] = fetched.dividendInfo;
         } else {
           dividends[sym] = ZERO_DIVIDEND_SYMBOLS[sym] || { divYield: 0, divFreq: 'none' };
+        }
+        if (fetched.krFlow) {
+          krFlows[sym] = fetched.krFlow;
+        }
+        if (fetched.krMarket) {
+          krMarketMeta[sym] = { market: fetched.krMarket, isEtf: !!fetched.isEtf };
         }
 
         const isUsOrTicker = (!INDEX_SYMBOL_MAP[sym] || !!FUTURES_KEYS[sym]) && !/^\d{6}$/.test(sym) && sym !== 'GOLD' && sym !== 'KRX_GOLD';
@@ -1103,14 +1215,28 @@ export default async function handler(req, res) {
     fetchBiotechNews(requestedBioNames)
   ]);
 
+  const kospiSent = computeIndexSentimentScore(charts.KOSPI, prices.KOSPI || regularPrices.KOSPI);
+  const kosdaqSent = computeIndexSentimentScore(charts.KOSDAQ, prices.KOSDAQ || regularPrices.KOSDAQ);
+  const krFearGreed = Math.round((kospiSent.score + kosdaqSent.score) / 2);
+  const fxDisparity20Pct = calcMa20DisparityPct(charts.FX, fxRate);
+
   return res.status(200).json({
     ok: true,
     fxRate,
+    fxDisparity20Pct,
     jpy100Krw,
     goldKrw1g,
     nasdaqDrawdownPct,
     fearGreed,
     cryptoFearGreed,
+    krFearGreed,
+    krSentiment: {
+      overall: krFearGreed,
+      kospi: kospiSent,
+      kosdaq: kosdaqSent
+    },
+    krFlows,
+    krMarketMeta,
     prices,
     regularPrices,
     prePostPrices,
