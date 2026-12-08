@@ -2591,9 +2591,14 @@ function updateHoldingDirect(id, field, val) {
   }
   else if (field === 'customAccount') {
     var catForCustom = getHoldingAccountCategory(h);
-    h.account = buildEffectiveAccountLabel(catForCustom, val);
+    var cleanCustomVal = String(val == null ? '' : val).trim();
+    if (typeof window !== 'undefined' && window._pendingCustomAcctMap && window._pendingCustomAcctMap.hasOwnProperty(id)) {
+      delete window._pendingCustomAcctMap[id];
+    }
+    h.accountCategory = catForCustom;
+    h.account = cleanCustomVal ? (cleanCustomVal + ' · ' + catForCustom) : catForCustom;
     saveState(); populateTradeSelect(); renderAll();
-    showToast(h.name + ' 계좌명이 "' + formatAccountBadgeText(h) + '"(으)로 반영되었습니다');
+    showToast(h.name + ' 계좌명이 "' + h.account + '"(으)로 반영되었습니다');
     return;
   }
   else if (field === 'stopLossPct') {
