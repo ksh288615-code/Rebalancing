@@ -12,7 +12,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" href="./icon-512.png" />
   <link rel="apple-touch-icon" href="./icon-512.png" />
-  <link rel="stylesheet" href="./styles.css?v=20261208_v8" />
+  <link rel="stylesheet" href="./styles.css?v=20261208_v9" />
 </head>
 <body>
 
@@ -120,6 +120,10 @@
         <div class="fng-crypto-row">
           <span style="font-weight:700; color:#475569;">코인 공탐</span>
           <strong id="cryptoFngText" style="color:#0f172a;">중립 · 50점</strong>
+        </div>
+        <div class="fng-crypto-row">
+          <span style="font-weight:700; color:#475569;">국장 심리</span>
+          <strong id="krFngText" style="color:#0f172a;">중립 · 50점</strong>
         </div>
         <div class="fng-footer">
           <span id="fngGuideText">중립 · 지표 기준</span>
@@ -326,7 +330,10 @@
       <div class="proj-ctrl-box">
         <div class="field-grid-3" style="margin-bottom:0;">
           <div>
-            <label style="display:block; font-size:0.66rem; color:#64748b; font-weight:700; margin-bottom:2px;">기대수익(%)</label>
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:2px; gap:4px;">
+              <label style="font-size:0.66rem; color:#64748b; font-weight:700;">기대수익(%)</label>
+              <button type="button" id="btnResetProjRateAuto" style="display:none; border:1px solid #bfdbfe; background:#eff6ff; color:#1d4ed8; font-size:0.6rem; font-weight:800; padding:1px 5px; border-radius:4px; cursor:pointer; line-height:1.2;">자동</button>
+            </div>
             <input type="number" id="projReturnRate" class="proj-mini-input" value="8.0" step="0.5" min="-20" max="50" />
           </div>
           <div>
@@ -520,9 +527,14 @@
       <div class="panel-header">
         <h2 class="panel-title">백업 및 복원</h2>
       </div>
-      <div style="display:flex; gap:8px; margin-bottom:8px;">
+      <div style="display:flex; gap:8px; margin-bottom:6px;">
         <button type="button" class="btn-ghost" style="flex:1; padding:8px;" id="btnExportJson">백업 코드 복사</button>
         <button type="button" class="btn-main" style="flex:1; margin-top:0; padding:8px;" id="btnImportJson">코드 복원</button>
+      </div>
+      <div style="display:flex; gap:8px; margin-bottom:8px;">
+        <button type="button" class="btn-ghost" style="flex:1; padding:7px;" id="btnDownloadJsonFile">파일 저장 (.json)</button>
+        <button type="button" class="btn-ghost" style="flex:1; padding:7px;" id="btnUploadJsonFile">파일 불러오기</button>
+        <input type="file" id="backupJsonFileInput" accept=".json,application/json" style="display:none;" />
       </div>
       <textarea id="backupJsonBox" class="code-area" style="display:block; height:78px;" placeholder="JSON 백업 코드"></textarea>
     </div>
@@ -632,10 +644,10 @@
   })();
   </script>
 
-  <script src="./js/store.js?v=20261208_v8"></script>
-  <script src="./js/hybrid.js?v=20261208_v8"></script>
-  <script src="./js/charts.js?v=20261208_v8"></script>
-  <script src="./js/app.js?v=20261208_v8"></script>
+  <script src="./js/store.js?v=20261208_v9"></script>
+  <script src="./js/hybrid.js?v=20261208_v9"></script>
+  <script src="./js/charts.js?v=20261208_v9"></script>
+  <script src="./js/app.js?v=20261208_v9"></script>
   <script>
   (function() {
     function keepBuyPreviewVisible() {
