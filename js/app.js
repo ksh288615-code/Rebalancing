@@ -587,7 +587,7 @@ function renderBucketDonut(totals, grandTotal) {
     activeDonutBucketKey = null;
   }
 
-  var r = 36, cx = 46, cy = 46, strokeW = 13, circumference = 2 * Math.PI * r;
+  var r = 34, cx = 42, cy = 42, strokeW = 12, circumference = 2 * Math.PI * r;
   var palette = (typeof BUCKET_PALETTE !== 'undefined' && Array.isArray(BUCKET_PALETTE))
     ? BUCKET_PALETTE
     : ['#1d4ed8', '#047857', '#d97706', '#6d28d9', '#0284c7', '#db2777', '#0f766e', '#4338ca'];
@@ -629,24 +629,32 @@ function renderBucketDonut(totals, grandTotal) {
           var col = palette[idx % palette.length];
           var inPct = bTotal > 0 ? ((item.val / bTotal) * 100).toFixed(1) : '0.0';
           var manTxt = item.val >= 10000 ? (Math.round(item.val / 10000).toLocaleString('ko-KR') + '만') : formatKRW(item.val);
-          return '<div class="dl-item"><span style="min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"><span class="dl-dot" style="background:' + col + ';"></span><b>' + item.name + '</b></span><span style="white-space:nowrap;"><b>' + inPct + '%</b> <span style="color:#64748b;">(' + manTxt + ')</span></span></div>';
+          return (
+            '<div class="dl-item" style="background:#ffffff; border:1px solid #e2e8f0; border-radius:7px; padding:4px 7px; min-width:0; gap:6px;">' +
+              '<span style="display:flex; align-items:center; min-width:0; flex:1; overflow:hidden;">' +
+                '<span class="dl-dot" style="background:' + col + '; flex-shrink:0;"></span>' +
+                '<b style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:0.69rem;">' + item.name + '</b>' +
+              '</span>' +
+              '<span style="white-space:nowrap; flex-shrink:0; font-size:0.69rem;"><b>' + inPct + '%</b> <span style="color:#64748b;">(' + manTxt + ')</span></span>' +
+            '</div>'
+          );
         }).join('')
       : '<div style="font-size:0.71rem; color:#64748b;">이 버킷에 보유 중인 종목이 없습니다.</div>';
 
     var bShareAll = grandTotal > 0 ? ((bTotal / grandTotal) * 100).toFixed(1) : '0.0';
     box.innerHTML =
-      '<div class="donut-wrap" style="flex-direction:column; align-items:stretch; gap:8px;">' +
-        '<div style="display:flex; justify-content:space-between; align-items:center; gap:6px; font-size:0.71rem;">' +
-          '<button type="button" class="quick-pick-btn" data-donutback="1" style="padding:2px 8px; font-size:0.68rem;">← 전체 버킷</button>' +
-          '<span style="font-weight:800; color:#0f172a;">' + activeDonutBucketKey + ' 내부 비중 <span style="color:#64748b; font-weight:600;">(전체의 ' + bShareAll + '%)</span></span>' +
+      '<div class="donut-wrap" style="flex-direction:column; align-items:stretch; gap:8px; overflow:hidden;">' +
+        '<div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap; font-size:0.71rem;">' +
+          '<button type="button" class="quick-pick-btn" data-donutback="1" style="padding:3px 9px; font-size:0.69rem; background:#eff6ff; color:#1d4ed8; border-color:#bfdbfe;">← 전체 버킷</button>' +
+          '<span style="font-weight:800; color:#0f172a; word-break:keep-all;">' + activeDonutBucketKey + ' 내부 <span style="color:#64748b; font-weight:600;">(전체의 ' + bShareAll + '%)</span></span>' +
         '</div>' +
-        '<div style="display:flex; align-items:center; gap:12px;">' +
-          '<svg width="92" height="92" viewBox="0 0 92 92" data-donutback="1" style="flex-shrink:0; cursor:pointer;" title="탭하면 전체 버킷으로 복귀">' +
+        '<div style="display:flex; align-items:center; gap:10px; min-width:0;">' +
+          '<svg width="84" height="84" viewBox="0 0 84 84" data-donutback="1" style="flex-shrink:0; cursor:pointer;" title="탭하면 전체 버킷으로 복귀">' +
             '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="#e2e8f0" stroke-width="' + strokeW + '" />' +
             subSlicesSvg +
             '<text x="' + cx + '" y="' + (cy + 3) + '" text-anchor="middle" fill="#0f172a" font-size="9.5" font-weight="800">전체</text>' +
           '</svg>' +
-          '<div class="donut-legend">' + subLegendHtml + '</div>' +
+          '<div class="donut-legend" style="min-width:0; flex:1;">' + subLegendHtml + '</div>' +
         '</div>' +
       '</div>';
     return;
@@ -664,20 +672,30 @@ function renderBucketDonut(totals, grandTotal) {
   var legendHtml = state.buckets.map(function(b) {
     var pct = ((totals[b.key] || 0) / grandTotal * 100).toFixed(1);
     var encKey = encodeURIComponent(b.key);
-    return '<div class="dl-item" data-donutbucket="' + encKey + '" style="cursor:pointer; padding:2px 4px; border-radius:6px;"><span><span class="dl-dot" style="background:' + (b.color || '#1d4ed8') + ';"></span><b>' + b.key + '</b></span><span><b>' + pct + '%</b> <span style="color:#64748b;">/ ' + (b.targetPct || 0).toFixed(0) + '% ›</span></span></div>';
+    return (
+      '<div class="dl-item" data-donutbucket="' + encKey + '" style="cursor:pointer; background:#ffffff; border:1px solid #e2e8f0; border-radius:7px; padding:4px 7px; min-width:0; gap:6px;">' +
+        '<span style="display:flex; align-items:center; min-width:0; flex:1; overflow:hidden;">' +
+          '<span class="dl-dot" style="background:' + (b.color || '#1d4ed8') + '; flex-shrink:0;"></span>' +
+          '<b style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:0.7rem;">' + b.key + '</b>' +
+        '</span>' +
+        '<span style="white-space:nowrap; flex-shrink:0; font-size:0.7rem;"><b>' + pct + '%</b> <span style="color:#64748b;">/ ' + (b.targetPct || 0).toFixed(0) + '%</span> <span style="color:#1d4ed8; font-weight:800;">›</span></span>' +
+      '</div>'
+    );
   }).join('');
 
   box.innerHTML =
-    '<div class="donut-wrap" style="flex-direction:column; align-items:stretch; gap:6px;">' +
-      '<div style="display:flex; align-items:center; gap:12px;">' +
-        '<svg width="92" height="92" viewBox="0 0 92 92" style="flex-shrink:0;">' +
+    '<div class="donut-wrap" style="flex-direction:column; align-items:stretch; gap:8px; overflow:hidden;">' +
+      '<div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">' +
+        '<span style="font-size:0.69rem; font-weight:800; color:#1d4ed8; background:#eff6ff; border:1px solid #bfdbfe; border-radius:99px; padding:2px 8px;">버킷 탭 → 내부 종목 비중 보기</span>' +
+      '</div>' +
+      '<div style="display:flex; align-items:center; gap:10px; min-width:0;">' +
+        '<svg width="84" height="84" viewBox="0 0 84 84" style="flex-shrink:0;">' +
           '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="#e2e8f0" stroke-width="' + strokeW + '" />' +
           slicesSvg +
-          '<text x="' + cx + '" y="' + (cy + 3) + '" text-anchor="middle" fill="#0f172a" font-size="10" font-weight="800">배분</text>' +
+          '<text x="' + cx + '" y="' + (cy + 3) + '" text-anchor="middle" fill="#0f172a" font-size="9.5" font-weight="800">배분</text>' +
         '</svg>' +
-        '<div class="donut-legend">' + legendHtml + '</div>' +
+        '<div class="donut-legend" style="min-width:0; flex:1;">' + legendHtml + '</div>' +
       '</div>' +
-      '<div style="font-size:0.65rem; color:#64748b; text-align:right;">버킷을 탭하면 내부 종목별 비중을 볼 수 있습니다</div>' +
     '</div>';
 }
 
