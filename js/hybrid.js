@@ -616,6 +616,7 @@ function inferHybridVolType(asset, bucket) {
   if (/(바이오|제약|헬스케어|의료|신약|알테오젠|리가켐|유한양행|셀트리온|삼성바이오|BIOTECH|PHARMA|XBI|IBB|196170|207940|068270|000100|141080)/i.test(combined) || /(BIOTECH|PHARMA|XBI|IBB)/.test(upper)) {
     return 'BIOTECH';
   }
+  if (/(코인|크립토|암호화폐|가상자산|비트코인|이더리움|솔라나|리플|도지|CRYPTO|BTC|ETH|SOL-USD|XRP-USD|DOGE-USD|-USD)/.test(upper)) return 'HIGH_VOL';
   if (/(QLD|TQQQ|SOXL|NVDA|TSLA|M7|반도체|레버리지|SNDK|샌디스크|하이닉스|삼성전기|AVGO|INTC|MRVL|AI|2X|3X)/.test(upper)) return 'HIGH_VOL';
   if (/(SCHD|배당다우|VIG|JEPI|방어주|필수소비재|유틸리티|리츠|REIT|XLP|XLU)/.test(upper)) return 'LOW_VOL';
   if (/(금|GOLD|KRX|SGOV|BIL|채권|국채|TLT|IEF|AGG)/.test(upper)) return 'SAFE_HAVEN';
@@ -921,7 +922,67 @@ function computePortfolioPriority(buckets, totalPortfolioValue, isaStatus, conce
         krNoteList.push(mktLabelB + ' 중립 구간 (' + mktScoreB + '점)');
       }
     }
-    var finalBucketScore = isZeroTarget ? 0 : Number((bucketWeightScore + weightedRsiScore + bucketIsaAdj + switchAdj + weightedKrAdj).toFixed(2));
+    var isCryptoBucket = /(코인|크립토|암호화폐|가상자산|비트코인|이더리움|CRYPTO|BTC|ETH)/i.test(String(bucket.name || '')) ||
+      rankedAssets.some(function(ra) {
+        return /(BTC|ETH|SOL-USD|XRP-USD|DOGE-USD|-USD|비트코인|이더리움|코인|크립토)/i.test(String((ra.ticker || '') + ' ' + (ra.name || '')));
+      });
+    var cryptoAdj = 0;
+    var cryptoOverlaySummary = '';
+    var cryptoOverheatTrim = false;
+    if (isCryptoBucket) {
+      var cfngVal = Math.min(100, Math.max(0, Math.round(Number(state && state.cryptoFearGreed) || 50)));
+      var cParts = ['코인 공탐 ' + cfngVal + '점'];
+      if (cfngVal <= 25) {
+        cryptoAdj += 10;
+        cParts.push('극단 공포 +10점');
+      } else if (cfngVal <= 40) {
+        cryptoAdj += 5;
+        cParts.push('공포 +5점');
+      } else if (cfngVal >= 75) {
+        cryptoAdj -= 8;
+        cParts.push('과열 -8점');
+      } else {
+        cParts.push('중립');
+      }
+
+      var maxCryptoDd = 0;
+      if (state && state.charts) {
+        var cKeys = ['BTC', 'ETH', 'CUSTOM_BTC-USD', 'CUSTOM_ETH-USD', 'CUSTOM_BTC', 'CUSTOM_ETH'];
+        rankedAssets.forEach(function(ra) {
+          var tU = String((ra && ra.ticker) || '').toUpperCase().trim();
+          if (tU) cKeys.push('CUSTOM_' + tU, tU);
+        });
+        cKeys.forEach(function(ck) {
+          var bars = state.charts[ck];
+          if (!Array.isArray(bars) || bars.length < 5) return;
+          var peak = 0;
+          for (var bi = 0; bi < bars.length; bi++) {
+            var hv = Number(bars[bi] && (bars[bi].h || bars[bi].c));
+            if (!isNaN(hv) && hv > peak) peak = hv;
+          }
+          var lastC = Number(bars[bars.length - 1] && bars[bars.length - 1].c);
+          if (peak > 0 && lastC > 0) {
+            var ddPct = ((lastC - peak) / peak) * 100;
+            if (ddPct < maxCryptoDd) maxCryptoDd = ddPct;
+          }
+        });
+      }
+
+      if (maxCryptoDd <= -20 && weightedRsi <= 40) {
+        cryptoAdj += 6;
+        cParts.push('고점대비 ' + maxCryptoDd.toFixed(1) + '% 낙폭 +6점');
+      } else if (maxCryptoDd <= -15) {
+        cParts.push('낙폭 ' + maxCryptoDd.toFixed(1) + '%');
+      }
+
+      if (cfngVal >= 80 && weightedRsi >= 75 && bucketValue > 0) {
+        cryptoOverheatTrim = true;
+        cParts.push('극과열 15% 분할익절 검토');
+      }
+
+      cryptoOverlaySummary = cParts.join(' · ');
+    }
+    var finalBucketScore = isZeroTarget ? 0 : Number((bucketWeightScore + weightedRsiScore + bucketIsaAdj + switchAdj + weightedKrAdj + cryptoAdj).toFixed(2));
     var rebalanceThreshold = Number(bucket.rebalanceThreshold) || (targetWeight + 5);
 
     return {
@@ -941,6 +1002,9 @@ function computePortfolioPriority(buckets, totalPortfolioValue, isaStatus, conce
       krOverlayAdj: Number(weightedKrAdj.toFixed(2)),
       krOverlaySummary: krNoteList.join(' / '),
       isKrEquityBucket: rankedAssets.some(function(ra) { return !!ra.isKrEquity; }) || !!bucketKrHint,
+      isCryptoBucket: isCryptoBucket,
+      cryptoOverlaySummary: cryptoOverlaySummary,
+      cryptoOverheatTrim: cryptoOverheatTrim,
       topPickAsset: rankedAssets[0] || null,
       rankedAssets: rankedAssets
     };
@@ -1113,7 +1177,8 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
     var bucketVolProfForTp = HYBRID_VOL_PROFILES[volType] || HYBRID_VOL_PROFILES.MID_VOL;
     var autoTpLimit = Number(bucketVolProfForTp.autoTakeProfitPct) || 25;
     var isOverReturn = !isPureCashBucket && principal > 0 && retPct >= autoTpLimit;
-    var rawSellFlag = !isPureCashBucket && grandTotal > 0 && (isOver30 || (isOverReturn && (isGreedMarket || rsi >= 65 || nonCashPct > targetPct + 5)));
+    var isCryptoOverheat = !!(hb && hb.cryptoOverheatTrim && retPct > 0);
+    var rawSellFlag = !isPureCashBucket && grandTotal > 0 && (isOver30 || isCryptoOverheat || (isOverReturn && (isGreedMarket || rsi >= 65 || nonCashPct > targetPct + 5)));
     var suppressSellForDilution = !isPureCashBucket && !hasCashInBucket && rawSellFlag && (isEarlyStage || retPct < 0 || isFearMarket);
     var sellRecommend = !isPureCashBucket && rawSellFlag && !suppressSellForDilution && !hasCashInBucket;
 
@@ -1127,6 +1192,7 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
     if (sellRecommend) {
       var trimCapPct = Math.min(OVERWEIGHT_TRIM_PCT, rel130Cut);
       if (isOver30) trimAmountKRW = Math.max(0, Math.round((nonCashVal - grandTotal * (trimCapPct / 100)) / 1000) * 1000);
+      else if (isCryptoOverheat && nonCashVal > 0) trimAmountKRW = Math.max(0, Math.round((nonCashVal * 0.15) / 1000) * 1000);
       else if (isOverReturn && nonCashVal > 0) trimAmountKRW = Math.max(0, Math.round((nonCashVal * 0.2) / 1000) * 1000);
     }
 
@@ -1173,6 +1239,9 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
       bioStockAlerts: bioStockAlerts,
       krOverlaySummary: (hb && hb.krOverlaySummary) || '',
       isKrEquityBucket: !!(hb && hb.isKrEquityBucket),
+      isCryptoBucket: !!(hb && hb.isCryptoBucket),
+      cryptoOverlaySummary: (hb && hb.cryptoOverlaySummary) || '',
+      cryptoOverheatTrim: !!(hb && hb.cryptoOverheatTrim),
       autoTakeProfitPct: autoTpLimit,
       stopLossAlerts: isPureCashBucket ? [] : bucketHoldings.filter(function(h) {
         return isIndividualStockHolding(h);
