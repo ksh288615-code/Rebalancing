@@ -19,9 +19,14 @@ function getCustomAccountNameOnly(h) {
   var cat = getHoldingAccountCategory(h);
   var raw = String(h.account || '').trim();
   if (!raw || raw === cat) return '';
-  return raw.split(/[·/|+]+/).map(function(s) { return s.trim(); }).filter(function(p) {
-    return p && p !== '중개형 ISA' && p !== '연금저축' && p !== '일반계좌' && p !== '기타' && resolveAccountCategory(p) !== cat;
-  }).join(' · ');
+  var parts = raw.split(/[·/|+]+/).map(function(s) { return s.trim(); }).filter(Boolean);
+  var filtered = parts.filter(function(p) {
+    if (!p) return false;
+    if (p === '중개형 ISA' || p === '연금저축' || p === '일반계좌' || p === '기타') return false;
+    if (resolveAccountCategory(p) === cat && parts.length > 1) return false;
+    return true;
+  });
+  return filtered.join(' · ');
 }
 
 function isCashHoldingItem(h) {
@@ -2217,6 +2222,7 @@ document.addEventListener('DOMContentLoaded', function() {
             if (dfSel.value === 'none') targetH.divYield = 0;
           }
 
+          expandedHoldingEditIds[hIdApply] = true;
           saveState();
           populateTradeSelect();
           renderAll();
