@@ -178,8 +178,6 @@ function formatAccountBadgeText(item) {
 
   var cleaned = [];
   parts.forEach(function(part) {
-    var norm = resolveAccountCategory(part);
-    if (norm === acctCat && part !== acctCat && parts.indexOf(acctCat) !== -1) return;
     if (cleaned.indexOf(part) === -1) cleaned.push(part);
   });
 
