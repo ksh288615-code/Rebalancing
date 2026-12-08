@@ -1107,7 +1107,7 @@ function renderAll() {
               '<span class="locked-tag is-unlockable" data-editprincipal="' + h.id + '">원금수정</span>' +
               '<select class="hold-input inline-inp" data-id="' + h.id + '" data-field="bucket">' + bucketOpts + '</select>' +
               '<select class="hold-input inline-inp" data-id="' + h.id + '" data-field="account">' + acctOpts + '</select>' +
-              '<input type="text" class="hold-input inline-inp" data-id="' + h.id + '" data-field="customAccount" value="' + getCustomAccountNameOnly(h).replace(/"/g, '&quot;') + '" placeholder="계좌명(예: 토스)" style="width:76px;" />' +
+              '<span style="display:inline-flex; align-items:center; gap:3px;"><input type="text" class="hold-input inline-inp" data-id="' + h.id + '" data-field="customAccount" value="' + getCustomAccountNameOnly(h).replace(/"/g, '&quot;') + '" placeholder="계좌명(예: 토스)" style="width:82px;" /><button type="button" class="btn-edit-sm" data-applyacct="' + h.id + '" style="padding:3px 6px;">적용</button></span>' +
               '<span>' + unitLabel + ' <input type="number" class="hold-input inline-inp" data-id="' + h.id + '" data-field="qty" value="' + h.qty + '" step="any" style="width:68px;" /></span>' +
               '<span>배당% <input type="number" class="hold-input inline-inp" data-id="' + h.id + '" data-field="divYield" value="' + (h.divYield || 0) + '" step="0.1" min="0" max="100" style="width:42px;" /></span>' +
               ((typeof isIndividualStockHolding === 'function' && isIndividualStockHolding(h))
@@ -2106,8 +2106,26 @@ document.addEventListener('DOMContentLoaded', function() {
       var el = e.target.closest('.hold-input');
       if (el) updateHoldingDirect(el.getAttribute('data-id'), el.getAttribute('data-field'), el.value);
     });
+    containerEl.addEventListener('keydown', function(e) {
+      if (e.key === 'Enter') {
+        var el = e.target.closest('.hold-input[data-field="customAccount"]');
+        if (el) {
+          e.preventDefault();
+          updateHoldingDirect(el.getAttribute('data-id'), 'customAccount', el.value);
+        }
+      }
+    });
     containerEl.addEventListener('click', function(e) {
+      var applyAcctBtn = e.target.closest('[data-applyacct]');
+      if (applyAcctBtn) {
+        var hIdApply = applyAcctBtn.getAttribute('data-applyacct');
+        var boxEl = document.getElementById('holdEdit_' + hIdApply);
+        var inpEl = boxEl ? boxEl.querySelector('.hold-input[data-field="customAccount"]') : null;
+        if (inpEl) updateHoldingDirect(hIdApply, 'customAccount', inpEl.value);
+        return;
+      }
       var editBtn = e.target.closest('[data-toggleholdedit]');
+
       if (editBtn) {
         var hId = editBtn.getAttribute('data-toggleholdedit');
         if (!hId) return;
