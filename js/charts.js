@@ -431,6 +431,8 @@ function syncProjectionInputs() {
   var s2M = document.getElementById('projStep2MonthlyMan');
   if (yInp && document.activeElement !== yInp) yInp.value = state.projYears || 5;
   if (rInp && document.activeElement !== rInp) rInp.value = state.projReturnPct;
+  var resetAutoBtn = document.getElementById('btnResetProjRateAuto');
+  if (resetAutoBtn) resetAutoBtn.style.display = state.projRateManual ? 'inline-block' : 'none';
   if (mInp && document.activeElement !== mInp) mInp.value = state.projMonthlyAddMan;
   if (s2Y && document.activeElement !== s2Y) s2Y.value = state.projStep2AfterYear;
   if (s2M && document.activeElement !== s2M) s2M.value = state.projStep2MonthlyMan;
