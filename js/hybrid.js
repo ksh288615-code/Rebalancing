@@ -471,6 +471,95 @@ function evaluateCashStance(fngScore, drawdownPct, cashInfo, grandTotal, priorit
   };
 }
 
+function isDomesticOverseasOrGoldEtf(asset) {
+  var text = String((asset && asset.name) || '') + ' ' + String((asset && (asset.ticker || asset.symbol)) || '');
+  return /(미국|나스닥|S&P|다우|금현물|GOLD|글로벌|일본|인도|차이나|NASDAQ|SP500|411060|452360|441680|360750)/i.test(text);
+}
+
+function isDomesticKoreanEtfAsset(asset) {
+  var sym = String((asset && (asset.ticker || asset.symbol)) || '').toUpperCase().trim();
+  if (state && state.krMarketMeta && state.krMarketMeta[sym] && state.krMarketMeta[sym].isEtf) return true;
+  var nameStr = String((asset && asset.name) || '');
+  return /(ETF|ETN|TIGER|KODEX|SOL|ACE|RISE|PLUS|KBSTAR|HANARO|ARIRANG|KOSEF|TIMEFOLIO)/i.test(nameStr);
+}
+
+function isDomesticKoreanEquityAsset(asset) {
+  if (!asset) return false;
+  var sym = String(asset.ticker || asset.symbol || '').toUpperCase().trim();
+  if (!/^\d{6}$/.test(sym)) return false;
+  if (isDomesticOverseasOrGoldEtf(asset)) return false;
+  return true;
+}
+
+function isDomesticKoreanIndividualStock(asset) {
+  return isDomesticKoreanEquityAsset(asset) && !isDomesticKoreanEtfAsset(asset);
+}
+
+function formatFlowQtyShort(n) {
+  var v = Number(n) || 0;
+  var sgn = v > 0 ? '+' : (v < 0 ? '-' : '');
+  var abs = Math.abs(v);
+  if (abs >= 10000) return sgn + (abs / 10000).toFixed(1) + '만주';
+  return sgn + Math.round(abs).toLocaleString('ko-KR') + '주';
+}
+
+function evaluateKoreanStockOverlay(asset, rsiVal) {
+  var res = { isKrEquity: false, isKrIndiv: false, market: '', flowAdj: 0, sentAdj: 0, fxAdj: 0, totalAdj: 0, note: '' };
+  if (!isDomesticKoreanEquityAsset(asset)) return res;
+  res.isKrEquity = true;
+  res.isKrIndiv = isDomesticKoreanIndividualStock(asset);
+
+  var sym = String(asset.ticker || asset.symbol || '').toUpperCase().trim();
+  var meta = (state && state.krMarketMeta && state.krMarketMeta[sym]) || null;
+  var mkt = (meta && meta.market) || 'KOSPI';
+  res.market = mkt;
+
+  var notes = [];
+
+  // 1) 5-day Foreign / Institutional flow (individual KR stocks only)
+  if (res.isKrIndiv && state && state.krFlows && state.krFlows[sym]) {
+    var fl = state.krFlows[sym];
+    var f5 = Number(fl.foreign5d) || 0;
+    var i5 = Number(fl.inst5d) || 0;
+    if (f5 > 0 && i5 > 0) {
+      res.flowAdj = 10;
+      notes.push('5일 수급 쌍끌이(외인 ' + formatFlowQtyShort(f5) + ' · 기관 ' + formatFlowQtyShort(i5) + ', +10)');
+    } else if (f5 < 0 && i5 < 0) {
+      var isExtremeDip = Number(rsiVal) <= 30;
+      res.flowAdj = isExtremeDip ? -3 : -8;
+      notes.push('5일 수급 동반이탈(외인 ' + formatFlowQtyShort(f5) + ' · 기관 ' + formatFlowQtyShort(i5) + ', ' + res.flowAdj + ')');
+    } else if (f5 > 0 || i5 > 0) {
+      res.flowAdj = 4;
+      notes.push('5일 수급 단독순매수(외인 ' + formatFlowQtyShort(f5) + ' · 기관 ' + formatFlowQtyShort(i5) + ', +4)');
+    }
+  }
+
+  // 2) KOSPI / KOSDAQ split sentiment
+  var krSentObj = (state && state.krSentiment) || null;
+  var mktSent = krSentObj ? (mkt === 'KOSDAQ' ? krSentObj.kosdaq : krSentObj.kospi) : null;
+  var mktScore = (mktSent && typeof mktSent.score === 'number') ? mktSent.score : (Number(state && state.krFearGreed) || 50);
+  if (mktScore <= 30) {
+    res.sentAdj = 6;
+    notes.push((mkt === 'KOSDAQ' ? '코스닥' : '코스피') + ' 공포(' + mktScore + '점, +6)');
+  } else if (mktScore <= 42) {
+    res.sentAdj = 3;
+  } else if (mktScore >= 75) {
+    res.sentAdj = -5;
+    notes.push((mkt === 'KOSDAQ' ? '코스닥' : '코스피') + ' 과열(' + mktScore + '점, -5)');
+  }
+
+  // 3) USD/KRW 20-day disparity surge filter (foreign outflow warning)
+  var fxDisp = Number(state && state.fxDisparity20Pct) || 0;
+  if (res.isKrIndiv && fxDisp >= 1.5) {
+    res.fxAdj = -4;
+    notes.push('환율 급등(+' + fxDisp.toFixed(1) + '% · 외인 이탈 경계, -4)');
+  }
+
+  res.totalAdj = res.flowAdj + res.sentAdj + res.fxAdj;
+  res.note = notes.join(' · ');
+  return res;
+}
+
 function isBiotechAssetItem(asset) {
   if (!asset) return false;
   if (asset.volType === 'BIOTECH') return true;
@@ -721,8 +810,9 @@ function computePortfolioPriority(buckets, totalPortfolioValue, isaStatus, conce
 
         var targetAssetShare = equalShare;
         var underweightInBucket = bucketValue > 0 ? Math.max(0, targetAssetShare - shareInBucket) : 0.25;
+        var krOv = evaluateKoreanStockOverlay(asset, scored.rsi);
         var bioAdj = bioItemImp.adverse ? -20 : (bioItemImp.positive ? 6 : 0);
-        var internalBuyScore = (scored.rsiScore * 0.65) + (underweightInBucket * 100 * 0.35) + bioAdj + isaPenalty + concPenalty;
+        var internalBuyScore = (scored.rsiScore * 0.65) + (underweightInBucket * 100 * 0.35) + bioAdj + isaPenalty + concPenalty + krOv.totalAdj;
 
         return Object.assign({}, asset, {
           value: val,
@@ -731,6 +821,10 @@ function computePortfolioPriority(buckets, totalPortfolioValue, isaStatus, conce
           bioAssetCaution: !!bioItemImp.adverse,
           bioAssetPositive: !!bioItemImp.positive && !bioItemImp.adverse,
           bioAssetNote: bioItemImp.note || '',
+          isKrEquity: krOv.isKrEquity,
+          krMarket: krOv.market,
+          krOverlayAdj: krOv.totalAdj,
+          krOverlayNote: krOv.note,
           isaBlockedByLimit: isaBlockedByLimit
         }, scored, {
           internalBuyScore: Number(internalBuyScore.toFixed(2))
@@ -757,7 +851,18 @@ function computePortfolioPriority(buckets, totalPortfolioValue, isaStatus, conce
       if (bName === switchInfo.goldKey) switchAdj = -15;
       else if (/나스닥|성장|QLD|QQQ/i.test(bName)) switchAdj = 15;
     }
-    var finalBucketScore = Number((bucketWeightScore + weightedRsiScore + bucketIsaAdj + switchAdj).toFixed(2));
+    var weightedKrAdj = 0;
+    var krNoteList = [];
+    if (assets.length) {
+      rankedAssets.forEach(function(ra) {
+        var wShare = bucketValue > 0 ? ((Number(ra.value) || 0) / bucketValue) : equalShare;
+        if (ra.krOverlayAdj) weightedKrAdj += ra.krOverlayAdj * wShare;
+        if (ra.krOverlayNote && krNoteList.length < 2) {
+          krNoteList.push((ra.name || ra.ticker) + ': ' + ra.krOverlayNote);
+        }
+      });
+    }
+    var finalBucketScore = Number((bucketWeightScore + weightedRsiScore + bucketIsaAdj + switchAdj + weightedKrAdj).toFixed(2));
     var rebalanceThreshold = Number(bucket.rebalanceThreshold) || (targetWeight + 5);
 
     return {
@@ -774,6 +879,9 @@ function computePortfolioPriority(buckets, totalPortfolioValue, isaStatus, conce
       rsiScore: Number(weightedRsiScore.toFixed(2)),
       finalBucketScore: finalBucketScore,
       rebalanceAlert: currentWeight >= rebalanceThreshold,
+      krOverlayAdj: Number(weightedKrAdj.toFixed(2)),
+      krOverlaySummary: krNoteList.join(' / '),
+      isKrEquityBucket: rankedAssets.some(function(ra) { return !!ra.isKrEquity; }),
       topPickAsset: rankedAssets[0] || null,
       rankedAssets: rankedAssets
     };
@@ -1002,6 +1110,8 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
       bioPositive: bioPositive,
       bioNote: bioImpact.note || '',
       bioStockAlerts: bioStockAlerts,
+      krOverlaySummary: (hb && hb.krOverlaySummary) || '',
+      isKrEquityBucket: !!(hb && hb.isKrEquityBucket),
       isaNote: isaNote,
       isaStatus: isaStatus,
       concentrationInfo: concentrationInfo,
