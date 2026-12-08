@@ -1,4 +1,4 @@
-const CACHE_NAME = 'quant-rebalancer-v22';
+const CACHE_NAME = 'quant-rebalancer-v23';
 const ASSETS = [
   './',
   './index.html',
