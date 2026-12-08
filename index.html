@@ -12,7 +12,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" href="./icon-512.png" />
   <link rel="apple-touch-icon" href="./icon-512.png" />
-  <link rel="stylesheet" href="./styles.css?v=20261209_v22" />
+  <link rel="stylesheet" href="./styles.css?v=20261209_v23" />
 </head>
 <body>
 
@@ -92,13 +92,47 @@
       </div>
 
       <div id="starterGuideBox" class="onboarding-box">
-        <div class="ob-title">시작 3단계</div>
-        <ol>
-          <li><b>비중·배당</b>에서 버킷과 목표 비중(%) 설정</li>
-          <li><b>새 종목 추가</b>에 종목·계좌·수량·평단 입력</li>
-          <li><b>매수·매도</b>에서 체결 또는 자동 적립(매일·매주·매월) 등록</li>
-        </ol>
-        <button type="button" class="btn-main" id="btnGoPortfolioTab" style="margin-top:8px; padding:8px 10px; font-size:0.78rem;">버킷·종목 설정하기</button>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:6px;">
+          <div class="ob-title" style="margin-bottom:0;">처음 시작 가이드 (1 → 2 → 3단계)</div>
+          <span style="font-size:0.65rem; font-weight:800; color:#1d4ed8; background:#ffffff; border:1px solid #bfdbfe; padding:2px 7px; border-radius:99px;">탭해서 이동</span>
+        </div>
+
+        <div class="guide-step-card" data-guideaction="BUCKETS">
+          <div class="guide-step-head">
+            <span class="guide-step-num">1</span>
+            <span class="guide-step-title">비중·배당 탭에서 목표 비중 100% 맞추기</span>
+            <span class="guide-step-cta">버킷 설정 →</span>
+          </div>
+          <div class="guide-preview-mini">
+            <span style="font-weight:800; color:#047857;">✓ 합계 100.0%</span>
+            <span style="color:#475569;">나스닥 성장 25% · 배당성장 25% · 인컴 25% · 금 25%</span>
+          </div>
+        </div>
+
+        <div class="guide-step-card" data-guideaction="ADD_STOCK">
+          <div class="guide-step-head">
+            <span class="guide-step-num">2</span>
+            <span class="guide-step-title">새 종목/현금 추가에서 종목·계좌·수량 등록</span>
+            <span class="guide-step-cta">종목 추가 →</span>
+          </div>
+          <div class="guide-preview-mini">
+            <span style="font-weight:800; color:#0f172a;">GPIQ</span>
+            <span class="acct-tag" style="margin-left:0;">토스 · 일반계좌</span>
+            <span style="color:#047857; font-weight:700;">10주 · 평단 $52.40</span>
+          </div>
+        </div>
+
+        <div class="guide-step-card" data-guideaction="SYNC_AND_TRADE">
+          <div class="guide-step-head">
+            <span class="guide-step-num">3</span>
+            <span class="guide-step-title">업데이트로 시세 반영 후 매수·매도 체결 기록</span>
+            <span class="guide-step-cta">체결 탭 →</span>
+          </div>
+          <div class="guide-preview-mini">
+            <span style="font-weight:800; color:#1d4ed8;">1순위 배분 ₩263,000</span>
+            <span style="color:#475569;">체결 반영 시 보유수량·현금·세금 자동 갱신</span>
+          </div>
+        </div>
       </div>
 
       <div class="fng-card">
@@ -579,16 +613,46 @@
 
       <div id="manualPage1" class="manual-page is-active" style="display:block;">
         <div class="manual-section">
-          <h3>1단계 · 초기 세팅 (1회)</h3>
-          <p><b>비중·배당</b> 탭에서 버킷을 추가·삭제한 뒤 <b>100% 맞추기</b>로 목표 비중 합계를 맞추고, 계좌·수량·평단을 입력해 종목을 등록합니다.</p>
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:4px;">
+            <h3 style="margin-bottom:0;">1단계 · 버킷 목표 비중 100% 맞추기</h3>
+            <button type="button" class="quick-pick-btn" data-guidejump="BUCKETS">비중·배당 열기 →</button>
+          </div>
+          <p><b>비중·배당</b> 탭에서 자산군(버킷)을 정하고 목표 비중을 입력한 뒤 <b>100% 맞추기</b>를 누릅니다.</p>
+          <div class="guide-preview-mini" style="margin-top:6px;">
+            <span style="font-weight:800; color:#047857;">합계 100.0%</span>
+            <span style="color:#475569;">각 버킷 막대에 현재 %와 목표 핀(|)이 표시됩니다.</span>
+          </div>
         </div>
         <div class="manual-section">
-          <h3>2단계 · 매일 실행 루틴</h3>
-          <p>상단 <b>업데이트</b>로 시세·환율·차트·바이오 이슈를 동기화한 뒤, <b>우선순위</b> 탭에서 오늘 투자금 기준 1순위 배분액, 30% 초과/익절 매도 신호, 바이오 이슈 주의 여부를 확인합니다.</p>
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:4px;">
+            <h3 style="margin-bottom:0;">2단계 · 새 종목 / 현금 등록</h3>
+            <button type="button" class="quick-pick-btn" data-guidejump="ADD_STOCK">종목 추가 열기 →</button>
+          </div>
+          <p>종목/티커(또는 <b>현금</b>·<b>달러현금</b>), 계좌 유형·계좌명, 수량·평단가를 입력하고 <b>종목 등록</b>을 누릅니다.</p>
+          <div class="guide-preview-mini" style="margin-top:6px;">
+            <span style="font-weight:800; color:#0f172a;">SCHD</span>
+            <span class="acct-tag" style="margin-left:0;">토스 · 일반계좌</span>
+            <span style="color:#047857; font-weight:700;">총평가액 · 예상 배당금 즉시 반영</span>
+          </div>
         </div>
         <div class="manual-section">
-          <h3>3단계 · 체결 반영 &amp; 백업</h3>
-          <p>실제 체결 내역을 <b>매수·매도</b> 탭에 기록하거나 자동 적립(매일·매주·매월)을 관리하고, 주요 변경 후에는 <b>비중·배당</b> 하단에서 <b>백업 코드 복사</b>로 메모에 보관합니다.</p>
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:4px;">
+            <h3 style="margin-bottom:0;">3단계 · 업데이트 후 오늘 배분 확인</h3>
+            <button type="button" class="quick-pick-btn" data-guidejump="PRIORITY">우선순위 보기 →</button>
+          </div>
+          <p>상단 <b>업데이트</b>로 시세·환율·RSI·공탐을 갱신한 뒤, <b>우선순위</b> 탭에서 오늘 투자금을 넣고 연초록 강조 카드를 탭해 근거를 봅니다.</p>
+          <div class="guide-preview-mini" style="margin-top:6px;">
+            <span style="font-weight:800; color:#047857;">1위 · 적극 매수</span>
+            <span style="font-weight:800; color:#047857;">₩263,000</span>
+            <span style="color:#475569;">카드 탭 시 RSI·심리·추천종목 펼침</span>
+          </div>
+        </div>
+        <div class="manual-section">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:4px;">
+            <h3 style="margin-bottom:0;">4단계 · 체결 반영 &amp; 백업</h3>
+            <button type="button" class="quick-pick-btn" data-guidejump="TRADE">매수·매도 열기 →</button>
+          </div>
+          <p>실제 체결 내역을 <b>매수·매도</b> 탭에 반영하거나 자동 적립을 등록하고, 변경 후에는 <b>백업 코드 복사</b>로 저장해 둡니다.</p>
         </div>
       </div>
 
@@ -651,10 +715,10 @@
   })();
   </script>
 
-  <script src="./js/store.js?v=20261209_v22"></script>
-  <script src="./js/hybrid.js?v=20261209_v22"></script>
-  <script src="./js/charts.js?v=20261209_v22"></script>
-  <script src="./js/app.js?v=20261209_v22"></script>
+  <script src="./js/store.js?v=20261209_v23"></script>
+  <script src="./js/hybrid.js?v=20261209_v23"></script>
+  <script src="./js/charts.js?v=20261209_v23"></script>
+  <script src="./js/app.js?v=20261209_v23"></script>
   <script>
   (function() {
     function keepBuyPreviewVisible() {
