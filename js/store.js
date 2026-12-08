@@ -99,7 +99,7 @@ var DEFAULT_BUCKETS = [
 ];
 
 var DEFAULT_STATE = {
-  fxRate: 1327.73, divTaxRate: 15.4, fearGreed: 50, cryptoFearGreed: 50, sellReturnThreshold: 25,
+  fxRate: 1327.73, divTaxRate: 15.4, fearGreed: 50, cryptoFearGreed: 50, sellReturnThreshold: 25, stopLossThreshold: 15,
   isaInitialBalanceKRW: 0, isaAnnualUsedKRW: 0, isaAnnualYear: new Date().getFullYear(), nasdaqDrawdownPct: 0,
   extPrices: {}, regularPrices: {},
   projYears: 5, projReturnPct: 8.0, projMonthlyAddMan: 50,
@@ -407,6 +407,7 @@ function ensureBucketsAndIndicators(targetState) {
   if (typeof s.cryptoFearGreed !== 'number' || isNaN(s.cryptoFearGreed)) s.cryptoFearGreed = 50;
   s.cryptoFearGreed = Math.min(100, Math.max(0, Math.round(s.cryptoFearGreed)));
   if (typeof s.sellReturnThreshold !== 'number' || isNaN(s.sellReturnThreshold) || s.sellReturnThreshold <= 0) s.sellReturnThreshold = 25;
+  if (typeof s.stopLossThreshold !== 'number' || isNaN(s.stopLossThreshold) || s.stopLossThreshold <= 0) s.stopLossThreshold = 15;
 
   var curYr = new Date().getFullYear();
   if (typeof s.isaAnnualYear !== 'number' || isNaN(s.isaAnnualYear)) s.isaAnnualYear = curYr;
@@ -2582,6 +2583,22 @@ function updateHoldingDirect(id, field, val) {
     }
     saveState(); populateTradeSelect(); renderAll();
     showToast(h.name + ' 계좌 유형이 "' + nextCat + '"(으)로 변경되었습니다');
+    return;
+  }
+  else if (field === 'stopLossPct') {
+    var trimmedSl = String(val == null ? '' : val).trim();
+    if (!trimmedSl) {
+      delete h.stopLossPct;
+    } else {
+      var slNum = parseFloat(trimmedSl);
+      if (isNaN(slNum) || slNum <= 0) {
+        delete h.stopLossPct;
+      } else {
+        h.stopLossPct = Math.min(90, Math.max(1, Number(slNum.toFixed(1))));
+      }
+    }
+    saveState(); renderAll();
+    showToast(h.name + (h.stopLossPct ? (' 개별 손절 기준 -' + h.stopLossPct + '% 적용') : ' 기본 손절 기준 사용'));
     return;
   }
   else if (field === 'qty' || field === 'divYield') {
