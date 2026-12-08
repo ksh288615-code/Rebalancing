@@ -1107,7 +1107,7 @@ function renderAll() {
               '<span class="locked-tag is-unlockable" data-editprincipal="' + h.id + '">원금수정</span>' +
               '<select class="hold-input inline-inp" data-id="' + h.id + '" data-field="bucket">' + bucketOpts + '</select>' +
               '<select class="hold-input inline-inp" data-id="' + h.id + '" data-field="account">' + acctOpts + '</select>' +
-              '<span style="display:inline-flex; align-items:center; gap:3px;"><input type="text" class="hold-input inline-inp" data-id="' + h.id + '" data-field="customAccount" value="' + getCustomAccountNameOnly(h).replace(/"/g, '&quot;') + '" placeholder="계좌명(예: 토스)" style="width:82px;" /><button type="button" class="btn-edit-sm" data-applyacct="' + h.id + '" style="padding:3px 6px;">적용</button></span>' +
+              '<input type="text" class="hold-input inline-inp" data-id="' + h.id + '" data-field="customAccount" value="' + getCustomAccountNameOnly(h).replace(/"/g, '&quot;') + '" placeholder="계좌명(예: 토스)" style="width:82px;" />' +
               '<span>' + unitLabel + ' <input type="number" class="hold-input inline-inp" data-id="' + h.id + '" data-field="qty" value="' + h.qty + '" step="any" style="width:68px;" /></span>' +
               '<span>배당% <input type="number" class="hold-input inline-inp" data-id="' + h.id + '" data-field="divYield" value="' + (h.divYield || 0) + '" step="0.1" min="0" max="100" style="width:42px;" /></span>' +
               ((typeof isIndividualStockHolding === 'function' && isIndividualStockHolding(h))
@@ -1120,6 +1120,7 @@ function renderAll() {
                 '<option value="annual"' + (freq === 'annual' ? ' selected' : '') + '>연배당</option>' +
                 '<option value="none"' + (freq === 'none' ? ' selected' : '') + '>무배당</option>' +
               '</select>' +
+              '<button type="button" class="btn-merge-sm" data-applyacct="' + h.id + '" style="padding:4px 9px;">적용</button>' +
             '</div>' +
           '</div>' +
         '</div>'
@@ -2102,16 +2103,37 @@ document.addEventListener('DOMContentLoaded', function() {
 
   function attachHoldingCardListeners(containerEl) {
     if (!containerEl) return;
+    if (!window._pendingCustomAcctMap) window._pendingCustomAcctMap = {};
+    containerEl.addEventListener('input', function(e) {
+      var caInp = e.target.closest('.hold-input[data-field="customAccount"]');
+      if (caInp) {
+        window._pendingCustomAcctMap[caInp.getAttribute('data-id')] = caInp.value;
+      }
+    });
     containerEl.addEventListener('change', function(e) {
       var el = e.target.closest('.hold-input');
-      if (el) updateHoldingDirect(el.getAttribute('data-id'), el.getAttribute('data-field'), el.value);
+      if (!el) return;
+      var fName = el.getAttribute('data-field');
+      var hIdChg = el.getAttribute('data-id');
+      if (fName === 'customAccount') {
+        var vChg = (window._pendingCustomAcctMap && window._pendingCustomAcctMap.hasOwnProperty(hIdChg))
+          ? window._pendingCustomAcctMap[hIdChg]
+          : el.value;
+        updateHoldingDirect(hIdChg, 'customAccount', vChg);
+        return;
+      }
+      updateHoldingDirect(hIdChg, fName, el.value);
     });
     containerEl.addEventListener('keydown', function(e) {
       if (e.key === 'Enter') {
         var el = e.target.closest('.hold-input[data-field="customAccount"]');
         if (el) {
           e.preventDefault();
-          updateHoldingDirect(el.getAttribute('data-id'), 'customAccount', el.value);
+          var hIdEnt = el.getAttribute('data-id');
+          var vEnt = (window._pendingCustomAcctMap && window._pendingCustomAcctMap.hasOwnProperty(hIdEnt))
+            ? window._pendingCustomAcctMap[hIdEnt]
+            : el.value;
+          updateHoldingDirect(hIdEnt, 'customAccount', vEnt);
         }
       }
     });
@@ -2120,8 +2142,86 @@ document.addEventListener('DOMContentLoaded', function() {
       if (applyAcctBtn) {
         var hIdApply = applyAcctBtn.getAttribute('data-applyacct');
         var boxEl = document.getElementById('holdEdit_' + hIdApply);
-        var inpEl = boxEl ? boxEl.querySelector('.hold-input[data-field="customAccount"]') : null;
-        if (inpEl) updateHoldingDirect(hIdApply, 'customAccount', inpEl.value);
+        var targetH = (state.holdings || []).find(function(x) { return x && x.id === hIdApply; });
+        if (boxEl && targetH) {
+          var bSel = boxEl.querySelector('.hold-input[data-field="bucket"]');
+          var aSel = boxEl.querySelector('.hold-input[data-field="account"]');
+          var caInp = boxEl.querySelector('.hold-input[data-field="customAccount"]');
+          var qInp = boxEl.querySelector('.hold-input[data-field="qty"]');
+          var dyInp = boxEl.querySelector('.hold-input[data-field="divYield"]');
+          var slInp = boxEl.querySelector('.hold-input[data-field="stopLossPct"]');
+          var dfSel = boxEl.querySelector('.hold-input[data-field="divFreq"]');
+
+          if (bSel && bSel.value) targetH.bucket = bSel.value;
+          var nextCatApply = aSel ? resolveAccountCategory(aSel.value) : getHoldingAccountCategory(targetH);
+          targetH.accountCategory = nextCatApply;
+
+          var rawCaApply = (window._pendingCustomAcctMap && window._pendingCustomAcctMap.hasOwnProperty(hIdApply))
+            ? window._pendingCustomAcctMap[hIdApply]
+            : (caInp ? caInp.value : '');
+          if (window._pendingCustomAcctMap && window._pendingCustomAcctMap.hasOwnProperty(hIdApply)) {
+            delete window._pendingCustomAcctMap[hIdApply];
+          }
+          var cleanCaApply = String(rawCaApply == null ? '' : rawCaApply).trim();
+          targetH.account = cleanCaApply ? (cleanCaApply + ' · ' + nextCatApply) : nextCatApply;
+
+          var symApply = String(targetH.symbol || targetH.id || '').toUpperCase().trim();
+          var fxApply = Number(state.fxRate) || 1327.73;
+          var multApply = targetH.currency === 'USD' ? fxApply : 1;
+
+          if (qInp) {
+            var qNumApply = parseFloat(qInp.value);
+            if (!isNaN(qNumApply) && qNumApply >= 0) {
+              var prevQApply = Number(targetH.qty) || 0;
+              var dQApply = qNumApply - prevQApply;
+              targetH.qty = qNumApply;
+              if (isCashSymbol(symApply)) {
+                var cPApply = getCashUnitPrice(symApply);
+                targetH.price = cPApply;
+                targetH.avgBuyPrice = cPApply;
+                targetH.principalKRW = Math.round(qNumApply * cPApply * multApply);
+                if (qNumApply <= 0) clearCashChangeMarks(targetH);
+                else if (Math.abs(dQApply) > 1e-9) markCashHoldingChanged(targetH, dQApply, targetH.currency === 'USD', dQApply > 0 ? '현금 직접 추가' : '현금 직접 차감', '');
+              } else {
+                var avgApply = Number(targetH.avgBuyPrice) > 0 ? Number(targetH.avgBuyPrice) : Number(targetH.price);
+                targetH.principalKRW = Math.round(qNumApply * avgApply * multApply);
+                if (qNumApply <= 0) clearHoldingTradeMarks(targetH);
+                else if (Math.abs(dQApply) > 1e-9) markHoldingTradeChanged(targetH, dQApply, '수량 직접 수정');
+              }
+            }
+          }
+
+          if (dyInp && !isCashSymbol(symApply)) {
+            var dyNumApply = parseFloat(dyInp.value);
+            if (!isNaN(dyNumApply) && dyNumApply >= 0) {
+              targetH.divYield = dyNumApply;
+              targetH.divManual = true;
+            }
+          }
+
+          if (slInp) {
+            var slTrimApply = String(slInp.value == null ? '' : slInp.value).trim();
+            if (!slTrimApply) {
+              delete targetH.stopLossPct;
+            } else {
+              var slNumApply = parseFloat(slTrimApply);
+              if (!isNaN(slNumApply) && slNumApply > 0) {
+                targetH.stopLossPct = Math.min(90, Math.max(1, Number(slNumApply.toFixed(1))));
+              }
+            }
+          }
+
+          if (dfSel && !isCashSymbol(symApply)) {
+            targetH.divFreq = dfSel.value;
+            targetH.divManual = true;
+            if (dfSel.value === 'none') targetH.divYield = 0;
+          }
+
+          saveState();
+          populateTradeSelect();
+          renderAll();
+          showToast(targetH.name + ' (' + targetH.account + ') 수정 내용이 적용되었습니다');
+        }
         return;
       }
       var editBtn = e.target.closest('[data-toggleholdedit]');
