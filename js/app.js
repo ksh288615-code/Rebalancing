@@ -880,7 +880,7 @@ function renderAll() {
             (sig.reason ? '<div class="p-qty-hint">' + sig.reason + '</div>' : '') +
             cashDetailHtml +
             buyPickHtml +
-            (p.krOverlaySummary ? '<div class="p-qty-hint" style="color:#1e40af;"><b>국장 수급·심리:</b> ' + p.krOverlaySummary + '</div>' : '') +
+            (p.krOverlaySummary ? '<div class="p-qty-hint" style="color:#1e40af;"><b>국장 수급·심리</b> · ' + p.krOverlaySummary + '</div>' : '') +
             isaHintHtml +
             qtyHintHtml +
             bioCautionHtml +
