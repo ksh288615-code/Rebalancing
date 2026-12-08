@@ -205,7 +205,8 @@ function getCleanAccountBadgeText(h) {
 }
 
 function getCashBucketGuidance(p) {
-  var fng = Math.min(100, Math.max(0, Math.round(Number(state.fearGreed) || 50)));
+  var rawFngSrc = (p && p.isKrEquityBucket && typeof state.krFearGreed === 'number' && !isNaN(state.krFearGreed)) ? state.krFearGreed : state.fearGreed;
+  var fng = Math.min(100, Math.max(0, Math.round(Number(rawFngSrc) || 50)));
   var dd = Number(state.nasdaqDrawdownPct) || 0;
   var cashAmt = Number((p && (p.bucketCashKRW || p.val)) || 0);
 
@@ -538,6 +539,16 @@ function renderFearGreedVisual() {
     cryptoEl.textContent = getFearGreedLabel(cfng);
     cryptoEl.style.color = getFearGreedColor(cfng);
   }
+  var krEl = document.getElementById('krFngText');
+  if (krEl) {
+    var kfng = Math.min(100, Math.max(0, Math.round(Number(state.krFearGreed) || 50)));
+    var krS = state.krSentiment;
+    var krSub = (krS && krS.kospi && krS.kosdaq)
+      ? (' (코스피 ' + krS.kospi.score + ' · 코스닥 ' + krS.kosdaq.score + ')')
+      : '';
+    krEl.textContent = getFearGreedLabel(kfng) + krSub;
+    krEl.style.color = getFearGreedColor(kfng);
+  }
   if (guideEl) {
     guideEl.textContent = fng <= 45 ? '공포 · 저점 분할매수 우위' : (fng >= 65 ? '탐욕 · 과열 경계' : '중립 · 지표 기준');
   }
@@ -869,6 +880,7 @@ function renderAll() {
             (sig.reason ? '<div class="p-qty-hint">' + sig.reason + '</div>' : '') +
             cashDetailHtml +
             buyPickHtml +
+            (p.krOverlaySummary ? '<div class="p-qty-hint" style="color:#1e40af;"><b>국장 수급·심리:</b> ' + p.krOverlaySummary + '</div>' : '') +
             isaHintHtml +
             qtyHintHtml +
             bioCautionHtml +
@@ -1218,6 +1230,11 @@ async function syncMarketData(manualNotify) {
     }
     if (typeof data.fearGreed === 'number' && !isNaN(data.fearGreed)) state.fearGreed = data.fearGreed;
     if (typeof data.cryptoFearGreed === 'number' && !isNaN(data.cryptoFearGreed)) state.cryptoFearGreed = data.cryptoFearGreed;
+    if (typeof data.krFearGreed === 'number' && !isNaN(data.krFearGreed)) state.krFearGreed = data.krFearGreed;
+    if (data.krSentiment && typeof data.krSentiment === 'object') state.krSentiment = data.krSentiment;
+    if (data.krFlows && typeof data.krFlows === 'object') state.krFlows = Object.assign({}, state.krFlows || {}, data.krFlows);
+    if (data.krMarketMeta && typeof data.krMarketMeta === 'object') state.krMarketMeta = Object.assign({}, state.krMarketMeta || {}, data.krMarketMeta);
+    if (typeof data.fxDisparity20Pct === 'number' && !isNaN(data.fxDisparity20Pct)) state.fxDisparity20Pct = data.fxDisparity20Pct;
     if (data.regularPrices) state.regularPrices = Object.assign({}, state.regularPrices || {}, data.regularPrices);
     state.extPrices = (data.prePostPrices && typeof data.prePostPrices === 'object') ? Object.assign({}, data.prePostPrices) : {};
     if (data.priceSources) state.priceSources = Object.assign({}, state.priceSources || {}, data.priceSources);
@@ -1513,6 +1530,49 @@ function importBackupJson() {
   } catch (e) { showToast('백업 코드 형식을 확인해 주세요'); }
 }
 
+function downloadBackupJsonFile() {
+  try {
+    var raw = JSON.stringify(state, null, 2);
+    var blob = new Blob([raw], { type: 'application/json;charset=utf-8' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    var today = typeof getTodayDateStr === 'function' ? getTodayDateStr() : new Date().toISOString().slice(0, 10);
+    a.href = url;
+    a.download = 'portfolio-backup-' + today + '.json';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function() { URL.revokeObjectURL(url); }, 1000);
+    showToast('백업 파일(.json)이 저장되었습니다');
+  } catch (e) {
+    showToast('파일 저장 중 오류가 발생했습니다');
+  }
+}
+
+function handleBackupJsonFileSelected(file) {
+  if (!file) return;
+  var reader = new FileReader();
+  reader.onload = function(evt) {
+    try {
+      var parsed = JSON.parse(String(evt.target.result || ''));
+      if (!parsed || !Array.isArray(parsed.holdings)) {
+        showToast('올바른 포트폴리오 백업 파일이 아닙니다');
+        return;
+      }
+      state = parsed;
+      ensureBucketsAndIndicators(state);
+      saveState();
+      populateBucketSelect();
+      populateTradeSelect();
+      renderAll();
+      showToast('백업 파일에서 데이터가 복원되었습니다');
+    } catch (err) {
+      showToast('JSON 파일 형식을 확인해 주세요');
+    }
+  };
+  reader.readAsText(file, 'UTF-8');
+}
+
 document.addEventListener('DOMContentLoaded', function() {
   document.getElementById('btnSyncMarket').addEventListener('click', function() { syncMarketData(true); });
   document.getElementById('divTaxRate').addEventListener('change', function() { saveState(); renderAll(); });
@@ -1743,6 +1803,15 @@ document.addEventListener('DOMContentLoaded', function() {
     var v = parseFloat(this.value);
     if (!isNaN(v)) { state.projReturnPct = v; state.projRateManual = true; saveState(); if (typeof renderProjectionChart === 'function') renderProjectionChart(latestPortfolioSnapshot); }
   });
+  var btnResetProjAuto = document.getElementById('btnResetProjRateAuto');
+  if (btnResetProjAuto) {
+    btnResetProjAuto.addEventListener('click', function() {
+      state.projRateManual = false;
+      saveState();
+      if (typeof renderProjectionChart === 'function') renderProjectionChart(latestPortfolioSnapshot);
+      showToast('기대수익률이 버킷 자동 계산으로 복귀되었습니다');
+    });
+  }
   document.getElementById('projMonthlyAdd').addEventListener('input', function() {
     var v = parseFloat(this.value);
     if (!isNaN(v) && v >= 0) { state.projMonthlyAddMan = v; saveState(); if (typeof renderProjectionChart === 'function') renderProjectionChart(latestPortfolioSnapshot); }
@@ -1890,6 +1959,17 @@ document.addEventListener('DOMContentLoaded', function() {
   if (btnCopyAi) btnCopyAi.addEventListener('click', copyAiReviewPrompt);
   document.getElementById('btnExportJson').addEventListener('click', exportBackupJson);
   document.getElementById('btnImportJson').addEventListener('click', importBackupJson);
+  var btnDlJson = document.getElementById('btnDownloadJsonFile');
+  if (btnDlJson) btnDlJson.addEventListener('click', downloadBackupJsonFile);
+  var btnUpJson = document.getElementById('btnUploadJsonFile');
+  var fileInpJson = document.getElementById('backupJsonFileInput');
+  if (btnUpJson && fileInpJson) {
+    btnUpJson.addEventListener('click', function() { fileInpJson.value = ''; fileInpJson.click(); });
+    fileInpJson.addEventListener('change', function(e) {
+      var f = e.target && e.target.files && e.target.files[0];
+      if (f) handleBackupJsonFileSelected(f);
+    });
+  }
 
   document.getElementById('btnAddCustomChart').addEventListener('click', function() { if (typeof addCustomChartTicker === 'function') addCustomChartTicker(document.getElementById('customChartInput').value); });
   document.getElementById('customChartInput').addEventListener('keydown', function(e) { if (e.key === 'Enter') { e.preventDefault(); if (typeof addCustomChartTicker === 'function') addCustomChartTicker(e.target.value); } });
