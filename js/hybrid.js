@@ -499,7 +499,7 @@ function formatFlowQtyShort(n) {
   var v = Number(n) || 0;
   var sgn = v > 0 ? '+' : (v < 0 ? '-' : '');
   var abs = Math.abs(v);
-  if (abs >= 10000) return sgn + (abs / 10000).toFixed(1) + '만주';
+  if (abs >= 10000) return sgn + (abs / 10000).toFixed(1) + '만';
   return sgn + Math.round(abs).toLocaleString('ko-KR') + '주';
 }
 
@@ -534,14 +534,17 @@ function evaluateKoreanStockOverlay(asset, rsiVal, bucketName) {
     var i5 = Number(fl.inst5d) || 0;
     if (f5 > 0 && i5 > 0) {
       res.flowAdj = 10;
-      notes.push('5일 수급 쌍끌이(외인 ' + formatFlowQtyShort(f5) + ' · 기관 ' + formatFlowQtyShort(i5) + ', +10)');
+      notes.push('5일간 외인·기관 동반 매수 → +10점');
     } else if (f5 < 0 && i5 < 0) {
       var isExtremeDip = Number(rsiVal) <= 30;
       res.flowAdj = isExtremeDip ? -3 : -8;
-      notes.push('5일 수급 동반이탈(외인 ' + formatFlowQtyShort(f5) + ' · 기관 ' + formatFlowQtyShort(i5) + ', ' + res.flowAdj + ')');
-    } else if (f5 > 0 || i5 > 0) {
+      notes.push('5일간 외인·기관 동반 매도 → ' + res.flowAdj + '점');
+    } else if (f5 > 0) {
       res.flowAdj = 4;
-      notes.push('5일 수급 단독순매수(외인 ' + formatFlowQtyShort(f5) + ' · 기관 ' + formatFlowQtyShort(i5) + ', +4)');
+      notes.push('5일간 외인 매수(' + formatFlowQtyShort(f5) + ') · 기관 매도(' + formatFlowQtyShort(i5) + ') → +4점');
+    } else if (i5 > 0) {
+      res.flowAdj = 4;
+      notes.push('5일간 기관 매수(' + formatFlowQtyShort(i5) + ') · 외인 매도(' + formatFlowQtyShort(f5) + ') → +4점');
     }
   }
 
@@ -551,19 +554,19 @@ function evaluateKoreanStockOverlay(asset, rsiVal, bucketName) {
   var mktScore = (mktSent && typeof mktSent.score === 'number') ? mktSent.score : (Number(state && state.krFearGreed) || 50);
   if (mktScore <= 30) {
     res.sentAdj = 6;
-    notes.push((mkt === 'KOSDAQ' ? '코스닥' : '코스피') + ' 공포(' + mktScore + '점, +6)');
+    notes.push((mkt === 'KOSDAQ' ? '코스닥' : '코스피') + ' 공포 구간 (+6점)');
   } else if (mktScore <= 42) {
     res.sentAdj = 3;
   } else if (mktScore >= 75) {
     res.sentAdj = -5;
-    notes.push((mkt === 'KOSDAQ' ? '코스닥' : '코스피') + ' 과열(' + mktScore + '점, -5)');
+    notes.push((mkt === 'KOSDAQ' ? '코스닥' : '코스피') + ' 과열 구간 (-5점)');
   }
 
   // 3) USD/KRW 20-day disparity surge filter (foreign outflow warning)
   var fxDisp = Number(state && state.fxDisparity20Pct) || 0;
   if (res.isKrIndiv && fxDisp >= 1.5) {
     res.fxAdj = -4;
-    notes.push('환율 급등(+' + fxDisp.toFixed(1) + '% · 외인 이탈 경계, -4)');
+    notes.push('환율 급등 주의 (-4점)');
   }
 
   res.totalAdj = res.flowAdj + res.sentAdj + res.fxAdj;
@@ -783,7 +786,9 @@ function computePortfolioPriority(buckets, totalPortfolioValue, isaStatus, conce
     var assets = Array.isArray(bucket.assets) ? bucket.assets : [];
     var bucketValue = assets.reduce(function(acc, item) { return acc + (Number(item.value) || 0); }, 0);
     var currentWeight = (bucketValue / safeTotal) * 100;
-    var targetWeight = Number(bucket.targetWeight) > 0 ? Number(bucket.targetWeight) : defaultTarget;
+    var hasExplicitTarget = typeof bucket.targetWeight === 'number' && !isNaN(bucket.targetWeight);
+    var isZeroTarget = hasExplicitTarget && bucket.targetWeight <= 0;
+    var targetWeight = isZeroTarget ? 0 : (hasExplicitTarget ? Number(bucket.targetWeight) : defaultTarget);
     var bucketVolType = inferHybridVolType({ name: '' }, bucket);
     var bucketProfile = HYBRID_VOL_PROFILES[bucketVolType] || HYBRID_VOL_PROFILES.MID_VOL;
 
@@ -853,7 +858,7 @@ function computePortfolioPriority(buckets, totalPortfolioValue, isaStatus, conce
       weightedRsiScore = fallbackScored.rsiScore;
     }
 
-    var bucketWeightScore = ((targetWeight - currentWeight) / targetWeight) * 50 * bucketProfile.wWeight;
+    var bucketWeightScore = isZeroTarget ? 0 : (((targetWeight - currentWeight) / Math.max(1, targetWeight)) * 50 * bucketProfile.wWeight);
     var isaAllBlocked = assets.length > 0 && rankedAssets.every(function(ra) { return !!ra.isaBlockedByLimit; });
     var bucketIsaAdj = (isaStatus && isaStatus.exceedsLimit && isaAllBlocked) ? -12 : 0;
     var switchAdj = 0;
@@ -870,7 +875,7 @@ function computePortfolioPriority(buckets, totalPortfolioValue, isaStatus, conce
         var wShare = bucketValue > 0 ? ((Number(ra.value) || 0) / bucketValue) : equalShare;
         if (ra.krOverlayAdj) weightedKrAdj += ra.krOverlayAdj * wShare;
         if (ra.krOverlayNote && krNoteList.length < 2) {
-          krNoteList.push((ra.name || ra.ticker) + ': ' + ra.krOverlayNote);
+          krNoteList.push('[' + (ra.name || ra.ticker) + '] ' + ra.krOverlayNote);
         }
       });
     } else if (bucketKrHint) {
@@ -884,18 +889,18 @@ function computePortfolioPriority(buckets, totalPortfolioValue, isaStatus, conce
       var mktLabelB = bucketKrHint === 'KOSDAQ' ? '코스닥' : (bucketKrHint === 'KOSPI' ? '코스피' : '국장');
       if (mktScoreB <= 30) {
         weightedKrAdj = 6;
-        krNoteList.push(mktLabelB + ' 공포(' + mktScoreB + '점, +6)');
+        krNoteList.push(mktLabelB + ' 공포 구간 (+6점)');
       } else if (mktScoreB <= 42) {
         weightedKrAdj = 3;
-        krNoteList.push(mktLabelB + ' 약세(' + mktScoreB + '점, +3)');
+        krNoteList.push(mktLabelB + ' 약세 구간 (+3점)');
       } else if (mktScoreB >= 75) {
         weightedKrAdj = -5;
-        krNoteList.push(mktLabelB + ' 과열(' + mktScoreB + '점, -5)');
+        krNoteList.push(mktLabelB + ' 과열 구간 (-5점)');
       } else {
-        krNoteList.push(mktLabelB + ' 심리(' + mktScoreB + '점)');
+        krNoteList.push(mktLabelB + ' 중립 구간 (' + mktScoreB + '점)');
       }
     }
-    var finalBucketScore = Number((bucketWeightScore + weightedRsiScore + bucketIsaAdj + switchAdj + weightedKrAdj).toFixed(2));
+    var finalBucketScore = isZeroTarget ? 0 : Number((bucketWeightScore + weightedRsiScore + bucketIsaAdj + switchAdj + weightedKrAdj).toFixed(2));
     var rebalanceThreshold = Number(bucket.rebalanceThreshold) || (targetWeight + 5);
 
     return {
