@@ -18,7 +18,7 @@
 }
 * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
 body {
-  font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  font-family: "Pretendard Variable", "Pretendard", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
   background: var(--bg);
   color: var(--text);
   line-height: 1.48;
@@ -409,8 +409,8 @@ body {
 .chart-item.is-open .chart-detail { display: block; }
 .crosshair-hud { display: flex; justify-content: space-between; align-items: center; font-size: 0.68rem; color: var(--subtext); padding: 7px 2px 5px; gap: 6px; flex-wrap: wrap; min-height: 24px; }
 .chart-stage { position: relative; touch-action: pan-y; user-select: none; }
-.plot-svg { width: 100%; height: 154px; display: block; background: transparent; }
-.rsi-svg { width: 100%; height: 70px; display: block; margin-top: 4px; border-top: 1px dashed var(--border); }
+.plot-svg { width: 100%; height: auto; display: block; background: transparent; }
+.rsi-svg { width: 100%; height: auto; display: block; margin-top: 4px; border-top: 1px dashed var(--border); }
 .chart-legend { display: flex; justify-content: space-between; align-items: center; font-size: 0.67rem; color: var(--muted); margin-top: 5px; gap: 6px; }
 
 .trade-row { display: flex; justify-content: space-between; align-items: center; border: 1px solid var(--border); border-radius: 9px; padding: 8px 10px; margin-bottom: 6px; font-size: 0.74rem; gap: 8px; }
@@ -790,11 +790,83 @@ body.pc-mode #chartsContainer .chart-item {
 body.pc-mode #chartsContainer .chart-item.is-open {
   grid-column: 1 / -1;
 }
-body.pc-mode #chartsContainer .chart-item.is-open .plot-svg {
-  height: 220px;
-}
+body.pc-mode #chartsContainer .chart-item.is-open .plot-svg,
 body.pc-mode #chartsContainer .chart-item.is-open .rsi-svg {
-  height: 88px;
+  height: auto;
+}
+
+/* === v29 PC Sharpness & Readability Polish === */
+body.pc-mode {
+  font-size: 15px;
+  text-rendering: optimizeLegibility;
+}
+body.pc-mode .panel-card {
+  padding: 16px 18px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+}
+body.pc-mode .panel-title {
+  font-size: 0.98rem;
+}
+body.pc-mode .sync-bar {
+  font-size: 0.79rem;
+  padding: 9px 13px;
+}
+body.pc-mode .btn-ghost,
+body.pc-mode .btn-sync {
+  font-size: 0.77rem;
+  padding: 6px 11px;
+}
+body.pc-mode .market-chip .chip-key {
+  font-size: 0.72rem;
+}
+body.pc-mode .market-chip .chip-val {
+  font-size: 0.86rem;
+}
+body.pc-mode .metric-label,
+body.pc-mode .dividend-strip .d-label {
+  font-size: 0.76rem;
+}
+body.pc-mode .metric-note,
+body.pc-mode .dividend-strip .d-annual {
+  font-size: 0.75rem;
+}
+body.pc-mode .dividend-strip .d-amount {
+  font-size: 1.02rem;
+}
+body.pc-mode .p-name,
+body.pc-mode .h-title,
+body.pc-mode .cs-name {
+  font-size: 0.92rem;
+}
+body.pc-mode .p-compact-row,
+body.pc-mode .p-rec,
+body.pc-mode .h-sub,
+body.pc-mode .h-footer-mini,
+body.pc-mode .b-meta,
+body.pc-mode .div-row,
+body.pc-mode .trade-row,
+body.pc-mode .alert-banner,
+body.pc-mode .sell-preview-box {
+  font-size: 0.8rem;
+}
+body.pc-mode .p-qty-hint,
+body.pc-mode .p-pick-line,
+body.pc-mode .cs-sub,
+body.pc-mode .crosshair-hud,
+body.pc-mode .asset-hud,
+body.pc-mode .chart-legend {
+  font-size: 0.75rem;
+}
+body.pc-mode .subtab-chip,
+body.pc-mode .filter-chip {
+  font-size: 0.78rem;
+  padding: 6px 13px;
+}
+body.pc-mode .field-group label {
+  font-size: 0.78rem;
+}
+body.pc-mode .field-input {
+  font-size: 0.88rem;
 }
 
 body.pc-mode .manual-card {

@@ -2458,6 +2458,9 @@ document.addEventListener('DOMContentLoaded', function() {
       try { localStorage.setItem(LAYOUT_MODE_KEY, isPc ? 'pc' : 'mobile'); } catch (e) {}
     }
     applyPortfolioSubTabFilter(isPc ? 'ALL' : 'HOLDINGS');
+    if (shouldSave && typeof renderAll === 'function') {
+      renderAll();
+    }
     if (shouldNotify) {
       showToast(isPc ? 'PC 와이드 화면으로 전환되었습니다' : '모바일 화면으로 전환되었습니다');
     }
