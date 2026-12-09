@@ -1072,7 +1072,7 @@ function addDcaRule() {
   var currency = curSel ? curSel.value : 'KRW';
   var amount = amtInp ? parseFloat(amtInp.value) : 0;
 
-  if (!tickerId) { showToast('먼저 비중·배당 탭에서 종목을 등록해 주세요'); return; }
+  if (!tickerId) { showToast('먼저 내 자산 탭에서 종목을 등록해 주세요'); return; }
   if (!amount || isNaN(amount) || amount <= 0) { showToast('적립 금액을 입력해 주세요'); return; }
   var h = state.holdings.find(function(x) { return x.id === tickerId; });
   if (!h) return;

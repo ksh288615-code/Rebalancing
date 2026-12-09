@@ -797,6 +797,11 @@ function renderAll() {
       : '종목 추가 필요';
   }
 
+  var totalAllocKRWAll = priorities.reduce(function(sum, item) {
+    return sum + (item && !item.isPureCashBucket && item.allocKRW > 0 ? item.allocKRW : 0);
+  }, 0);
+  var projectedGrandTotalAll = Math.max(0, Number(grandTotal) || 0) + totalAllocKRWAll;
+
   document.getElementById('priorityList').innerHTML = priorities.map(function(p, idx) {
     var rankNum = idx + 1;
     var isPureCash = !!p.isPureCashBucket || !!p.isCashBucket || /현금|예수금|대기|cash/i.test(String(p.key || ''));
@@ -881,9 +886,43 @@ function renderAll() {
         '<div class="p-qty-hint">합산 1,000만 원 미만 초기 구간이거나 손실·공포 구간이므로 매도 대신 신규 적립금 투입으로 비중 희석을 우선합니다.</div>';
     }
 
+    var pctDisplayHtml = '<b>' + p.pct.toFixed(1) + '%</b>';
+    if (!isPureCash && hasBuyAlloc && projectedGrandTotalAll > 0) {
+      var afterPct = ((p.val + p.allocKRW) / projectedGrandTotalAll) * 100;
+      pctDisplayHtml = '<b>' + p.pct.toFixed(1) + '%</b> <span style="color:#047857; font-weight:800;">→ ' + afterPct.toFixed(1) + '%</span>';
+    }
+
     var statLineHtml = isPureCash
       ? ('<span><b>' + p.pct.toFixed(1) + '%</b> / ' + p.targetPct.toFixed(0) + '% · 보유 <b>' + formatKRW(p.val) + '</b></span>')
-      : ('<span><b>' + p.pct.toFixed(1) + '%</b> / ' + p.targetPct.toFixed(0) + '% · RSI ' + p.rsi + ' · <b>' + bSign + p.retPct.toFixed(1) + '%</b></span>');
+      : ('<span>' + pctDisplayHtml + ' / ' + p.targetPct.toFixed(0) + '% · RSI ' + p.rsi + ' · <b>' + bSign + p.retPct.toFixed(1) + '%</b></span>');
+
+    var quickBuyBtnHtml = '';
+    if (hasBuyAlloc) {
+      var qbHolding = null;
+      if (topBuy) {
+        qbHolding = (state.holdings || []).find(function(x) {
+          if (!x || isCashHoldingItem(x)) return false;
+          var xSym = String(x.symbol || x.id || '').toUpperCase().trim();
+          return x.bucket === p.key && xSym === String(topBuy.ticker || '').toUpperCase().trim() &&
+            String(x.account || '일반계좌') === String(topBuy.account || '일반계좌');
+        }) || (state.holdings || []).find(function(x) {
+          if (!x || isCashHoldingItem(x)) return false;
+          var xSym = String(x.symbol || x.id || '').toUpperCase().trim();
+          return x.bucket === p.key && xSym === String(topBuy.ticker || '').toUpperCase().trim();
+        });
+      }
+      if (!qbHolding) {
+        qbHolding = (state.holdings || []).find(function(x) {
+          return x && !isCashHoldingItem(x) && x.bucket === p.key;
+        });
+      }
+      if (qbHolding) {
+        quickBuyBtnHtml =
+          '<button type="button" class="btn-main" data-quickbuyid="' + qbHolding.id + '" data-quickbuyamt="' + p.allocKRW + '" style="margin-top:8px; padding:7px 10px; font-size:0.75rem;">' +
+            qbHolding.name + ' · ' + formatKRW(p.allocKRW) + ' 매수 기록 →' +
+          '</button>';
+      }
+    }
 
     return (
       '<div class="priority-item ' + itemClass + '" data-priokey="' + encodeURIComponent(p.key) + '">' +
@@ -918,6 +957,7 @@ function renderAll() {
                 }).join(' · ') + '</div>'
               : '') +
             sellDetailHtml +
+            quickBuyBtnHtml +
           '</div>' +
         '</div>' +
       '</div>'
@@ -1079,6 +1119,24 @@ function renderAll() {
       }
       actionBtns.push('<button type="button" class="btn-del-sm" data-removeid="' + h.id + '">삭제</button>');
 
+      var fxBreakdownHtml = '';
+      var avgCostNum = Number(h.avgBuyPrice) || 0;
+      if (h.currency === 'USD' && h.qty > 0 && pKRW > 0 && avgCostNum > 0 && effPrice > 0) {
+        var avgFxVal = pKRW / (h.qty * avgCostNum);
+        var stockRet = ((effPrice - avgCostNum) / avgCostNum) * 100;
+        var fxRet = avgFxVal > 0 ? ((fx - avgFxVal) / avgFxVal) * 100 : 0;
+        var sSign = stockRet > 0 ? '+' : '';
+        var fSign = fxRet > 0 ? '+' : '';
+        var sCol = stockRet > 0.05 ? '#b91c1c' : (stockRet < -0.05 ? '#1d4ed8' : '#64748b');
+        var fCol = fxRet > 0.05 ? '#b91c1c' : (fxRet < -0.05 ? '#1d4ed8' : '#64748b');
+        fxBreakdownHtml =
+          '<div style="font-size:0.67rem; color:#64748b; margin-top:2px;">' +
+            '주가 <b style="color:' + sCol + ';">' + sSign + stockRet.toFixed(1) + '%</b> · ' +
+            '환율 <b style="color:' + fCol + ';">' + fSign + fxRet.toFixed(1) + '%</b> ' +
+            '<span>(평환 ' + Math.round(avgFxVal).toLocaleString('ko-KR') + '원)</span>' +
+          '</div>';
+      }
+
       var holdingChangeHtml = '';
       if (h.lastTradeChangeText) {
         var isPosTr = String(h.lastTradeChangeText).indexOf('+') === 0;
@@ -1103,6 +1161,7 @@ function renderAll() {
                   : '') +
               '</div>' +
               '<div class="h-sub">' + subMetaStr + '</div>' +
+              fxBreakdownHtml +
               holdingChangeHtml +
             '</div>' +
             '<div class="h-amount">' +
@@ -1765,6 +1824,38 @@ document.addEventListener('DOMContentLoaded', function() {
   var prioListEl = document.getElementById('priorityList');
   if (prioListEl) {
     prioListEl.addEventListener('click', function(e) {
+      var qbBtn = e.target.closest('[data-quickbuyid]');
+      if (qbBtn) {
+        e.stopPropagation();
+        var qbId = qbBtn.getAttribute('data-quickbuyid');
+        var qbAmtKRW = Number(qbBtn.getAttribute('data-quickbuyamt')) || 0;
+        var qbH = (state.holdings || []).find(function(x) { return x && x.id === qbId; });
+        if (qbH) {
+          var rTradeEl = document.getElementById('radio-trade');
+          if (rTradeEl) rTradeEl.checked = true;
+          setTradeSide('BUY');
+          var tSel = document.getElementById('tradeTicker');
+          if (tSel) {
+            tSel.value = qbH.id;
+            prefillTradePrice();
+          }
+          var fxNow = Number(state.fxRate) || 1327.73;
+          var amtInp = document.getElementById('tradeAmountInput');
+          if (amtInp && qbAmtKRW > 0) {
+            amtInp.value = qbH.currency === 'USD'
+              ? Number((qbAmtKRW / fxNow).toFixed(2))
+              : Math.round(qbAmtKRW);
+            updateQtyFromAmountHelper();
+            refreshTradePreview();
+          }
+          var formTitleEl = document.getElementById('tradeFormTitle');
+          if (formTitleEl && typeof formTitleEl.scrollIntoView === 'function') {
+            setTimeout(function() { formTitleEl.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 60);
+          }
+          showToast(qbH.name + ' ' + formatKRW(qbAmtKRW) + ' 매수 입력이 채워졌습니다');
+        }
+        return;
+      }
       if (e.target.closest('a, button, input, select')) return;
       var card = e.target.closest('[data-priokey]');
       if (!card) return;
