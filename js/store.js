@@ -2666,7 +2666,12 @@ function computeRecommendedCashAllocation(bucketStats, grandTotal, fx) {
 
   var goldBucket = (state.buckets || []).find(function(b) { return b && /금|gold|헤지/i.test(String(b.key || '')); });
   var goldTargetPct = goldBucket ? (Number(goldBucket.targetPct) || 0) : 0;
-  var hasHeavyGoldHedge = goldTargetPct >= 20;
+  var nonCashTargetSum = (state.buckets || []).reduce(function(sum, b) {
+    if (!b || /현금|예수금|대기|cash/i.test(String(b.key || ''))) return sum;
+    return sum + Math.max(0, Number(b.targetPct) || 0);
+  }, 0);
+  var goldShareInInvestPct = nonCashTargetSum > 0 ? ((goldTargetPct / nonCashTargetSum) * 100) : goldTargetPct;
+  var hasHeavyGoldHedge = goldShareInInvestPct >= 19.5;
 
   var basePct = hasHeavyGoldHedge ? 8.0 : 10.0;
   var minPct = hasHeavyGoldHedge ? 3.0 : 5.0;
@@ -2751,6 +2756,20 @@ function computeRecommendedCashAllocation(bucketStats, grandTotal, fx) {
   };
 }
 
+function moveCashHoldingsToBucket(cashBucketKey) {
+  if (!cashBucketKey || !Array.isArray(state.holdings)) return 0;
+  var moved = 0;
+  state.holdings.forEach(function(h) {
+    if (!h) return;
+    var symU = String(h.symbol || h.id || '').toUpperCase().trim();
+    if (isCashSymbol(symU) && h.bucket !== cashBucketKey) {
+      h.bucket = cashBucketKey;
+      moved++;
+    }
+  });
+  return moved;
+}
+
 function applyCashTargetPctToBuckets(targetCashPct) {
   ensureBucketsAndIndicators(state);
   var cashTenths = Math.round(Math.min(25.0, Math.max(3.0, Number(targetCashPct) || 8.0)) * 10);
@@ -2761,20 +2780,30 @@ function applyCashTargetPctToBuckets(targetCashPct) {
 
   var cashBucket = buckets.find(function(b) { return b && /현금|예수금|대기|cash/i.test(String(b.key || '')); });
   if (cashBucket) {
-    cashBucket.targetPct = cleanCashPct;
     var others = buckets.filter(function(b) { return b.key !== cashBucket.key; });
+    if (!others.length) {
+      cashBucket.targetPct = 100.0;
+      moveCashHoldingsToBucket(cashBucket.key);
+      saveState();
+      if (typeof renderAll === 'function') renderAll();
+      showToast('투자 자산군 버킷을 먼저 추가해 주세요 (단일 현금 버킷 100% 유지)');
+      return;
+    }
+    cashBucket.targetPct = cleanCashPct;
     distributeExactTenths(others, remainTenths, function(b) { return Number(b.targetPct) || 0; });
+    var movedExist = moveCashHoldingsToBucket(cashBucket.key);
     saveState();
     if (typeof renderAll === 'function') renderAll();
-    showToast('현금 목표 비중이 ' + cleanCashPct.toFixed(1) + '%로 적용되었습니다');
+    showToast('현금 목표 비중이 ' + cleanCashPct.toFixed(1) + '%로 적용되었습니다' + (movedExist > 0 ? ' (보유 현금 ' + movedExist + '건 자동 이동)' : ''));
     return;
   }
 
   distributeExactTenths(buckets, remainTenths, function(b) { return Number(b.targetPct) || 0; });
   buckets.push({ key: '현금', color: '#0f766e', mainTicker: '원화/달러 현금', targetPct: cleanCashPct });
   if (!state.indicators['현금']) state.indicators['현금'] = { rsi: 50, bb: 'mid' };
+  var movedNew = moveCashHoldingsToBucket('현금');
   saveState();
   if (typeof populateBucketSelect === 'function') populateBucketSelect();
   if (typeof renderAll === 'function') renderAll();
-  showToast('추천 현금 비중 ' + cleanCashPct.toFixed(1) + '%가 버킷에 반영되었습니다');
+  showToast('추천 현금 비중 ' + cleanCashPct.toFixed(1) + '%가 버킷에 반영되었습니다' + (movedNew > 0 ? ' (보유 현금 ' + movedNew + '건 자동 이동)' : ''));
 }

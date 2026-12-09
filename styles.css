@@ -658,7 +658,7 @@ textarea.code-area { width: 100%; height: 110px; background: var(--surface); bor
 }
 
 
-/* === v28 Manual Toggle PC Wide Dashboard (body.pc-mode) === */
+/* === v31 Unified PC Dashboard (Matches Mobile Rhythm & Density) === */
 .kpi-dashboard-strip,
 .pc-split-priority,
 .pc-split-trade,
@@ -673,17 +673,18 @@ textarea.code-area { width: 100%; height: 110px; background: var(--surface); bor
 }
 
 body.pc-mode {
-  max-width: 1180px;
-  padding: 20px 24px 72px;
+  max-width: 980px;
+  padding: 18px 20px 64px;
+  text-rendering: optimizeLegibility;
 }
 
 body.pc-mode .top-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 16px;
-  margin-bottom: 14px;
-  padding-bottom: 14px;
+  gap: 14px;
+  margin-bottom: 12px;
+  padding-bottom: 12px;
 }
 body.pc-mode .brand-row {
   margin-bottom: 0;
@@ -691,66 +692,49 @@ body.pc-mode .brand-row {
   align-items: flex-start;
   gap: 2px;
 }
-body.pc-mode .brand-title {
-  font-size: 1.42rem;
-}
 body.pc-mode .market-strip {
-  min-width: 420px;
+  min-width: 360px;
   gap: 8px;
-}
-body.pc-mode .market-chip {
-  padding: 8px 12px;
 }
 
 body.pc-mode .kpi-dashboard-strip {
   display: grid;
-  grid-template-columns: 1.55fr 1fr;
-  gap: 12px;
+  grid-template-columns: 1.45fr 1fr;
+  gap: 10px;
   align-items: stretch;
-  margin-bottom: 14px;
+  margin-bottom: 12px;
 }
 body.pc-mode .kpi-dashboard-strip .metrics-grid {
   margin-bottom: 0;
-  gap: 12px;
+  gap: 10px;
 }
 body.pc-mode .kpi-dashboard-strip .dividend-strip {
   margin-bottom: 0;
   height: 100%;
-  padding: 12px 15px;
-}
-body.pc-mode .metric-card {
-  padding: 13px 15px;
-}
-body.pc-mode .metric-val {
-  font-size: 1.18rem;
 }
 
 body.pc-mode .nav-tabs {
-  padding: 4px;
-  margin-bottom: 14px;
-}
-body.pc-mode .nav-tab {
-  padding: 10px 8px;
-  font-size: 0.84rem;
+  max-width: 560px;
+  margin: 0 auto 12px;
 }
 
 /* Tab 1: Priority 2-column split */
 body.pc-mode .pc-split-priority {
   display: grid;
-  grid-template-columns: minmax(320px, 0.92fr) minmax(0, 1.08fr);
-  gap: 18px;
+  grid-template-columns: minmax(300px, 0.92fr) minmax(0, 1.08fr);
+  gap: 14px;
   align-items: start;
 }
 body.pc-mode .pc-split-priority .pc-col-left {
   position: sticky;
-  top: 62px;
+  top: 58px;
 }
 
 /* Tab 2: Trade 2-column split (Trade form left, DCA & CGT right) */
 body.pc-mode .pc-split-trade {
   display: grid;
-  grid-template-columns: 1.05fr 0.95fr;
-  gap: 16px;
+  grid-template-columns: 1.04fr 0.96fr;
+  gap: 14px;
   align-items: start;
 }
 body.pc-mode .pc-trade-col-primary {
@@ -761,14 +745,17 @@ body.pc-mode .pc-trade-col-secondary {
 }
 
 /* Tab 3: Portfolio ("내 자산") 2-column dashboard when ALL is selected */
+body.pc-mode .subtab-bar {
+  justify-content: center;
+}
 body.pc-mode .portfolio-pc-grid.is-all-view {
   display: grid;
-  grid-template-columns: 1.06fr 0.94fr;
-  gap: 16px;
+  grid-template-columns: 1.04fr 0.96fr;
+  gap: 14px;
   align-items: start;
 }
 body.pc-mode .portfolio-pc-grid:not(.is-all-view) {
-  max-width: 780px;
+  max-width: 580px;
   margin: 0 auto;
 }
 
@@ -795,83 +782,9 @@ body.pc-mode #chartsContainer .chart-item.is-open .rsi-svg {
   height: auto;
 }
 
-/* === v29 PC Sharpness & Readability Polish === */
-body.pc-mode {
-  font-size: 15px;
-  text-rendering: optimizeLegibility;
-}
-body.pc-mode .panel-card {
-  padding: 16px 18px;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
-}
-body.pc-mode .panel-title {
-  font-size: 0.98rem;
-}
-body.pc-mode .sync-bar {
-  font-size: 0.79rem;
-  padding: 9px 13px;
-}
-body.pc-mode .btn-ghost,
-body.pc-mode .btn-sync {
-  font-size: 0.77rem;
-  padding: 6px 11px;
-}
-body.pc-mode .market-chip .chip-key {
-  font-size: 0.72rem;
-}
-body.pc-mode .market-chip .chip-val {
-  font-size: 0.86rem;
-}
-body.pc-mode .metric-label,
-body.pc-mode .dividend-strip .d-label {
-  font-size: 0.76rem;
-}
-body.pc-mode .metric-note,
-body.pc-mode .dividend-strip .d-annual {
-  font-size: 0.75rem;
-}
-body.pc-mode .dividend-strip .d-amount {
-  font-size: 1.02rem;
-}
-body.pc-mode .p-name,
-body.pc-mode .h-title,
-body.pc-mode .cs-name {
-  font-size: 0.92rem;
-}
-body.pc-mode .p-compact-row,
-body.pc-mode .p-rec,
-body.pc-mode .h-sub,
-body.pc-mode .h-footer-mini,
-body.pc-mode .b-meta,
-body.pc-mode .div-row,
-body.pc-mode .trade-row,
-body.pc-mode .alert-banner,
-body.pc-mode .sell-preview-box {
-  font-size: 0.8rem;
-}
-body.pc-mode .p-qty-hint,
-body.pc-mode .p-pick-line,
-body.pc-mode .cs-sub,
-body.pc-mode .crosshair-hud,
-body.pc-mode .asset-hud,
-body.pc-mode .chart-legend {
-  font-size: 0.75rem;
-}
-body.pc-mode .subtab-chip,
-body.pc-mode .filter-chip {
-  font-size: 0.78rem;
-  padding: 6px 13px;
-}
-body.pc-mode .field-group label {
-  font-size: 0.78rem;
-}
-body.pc-mode .field-input {
-  font-size: 0.88rem;
-}
-
 body.pc-mode .manual-card {
-  max-width: 660px;
-  padding: 20px;
+  max-width: 580px;
+  padding: 18px;
 }
 
 /* === v30 Hide PC Toggle Button on Mobile Phones === */
