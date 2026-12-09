@@ -1299,43 +1299,143 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
   });
 
   var buyScoreCut = isFearMarket ? 35 : (isGreedMarket ? 48 : 40);
-  var actionableItems = items.filter(function(i) {
+  var allActionable = items.filter(function(i) {
     if (!i.eligible || i.isPureCashBucket) return false;
     var gap = (Number(i.targetPct) || 0) - (Number(i.pct) || 0);
     return i.extremeOversold || (Number(i.score) >= buyScoreCut && Number(i.rsi) <= 58 && gap > 0);
   });
 
-  if (!actionableItems.length) {
+  var usedFallbackPick = false;
+  if (!allActionable.length) {
     var fallbackTop = items.find(function(i) { return i.eligible && !i.isPureCashBucket; });
-    if (fallbackTop) actionableItems = [fallbackTop];
+    if (fallbackTop) {
+      allActionable = [fallbackTop];
+      usedFallbackPick = true;
+    }
   }
-
-  var maxPickCount = budgetKRW >= 1000000 ? 3 : 2;
-  if (actionableItems.length > maxPickCount) {
-    actionableItems = actionableItems.slice(0, maxPickCount);
-  }
-
-  var actionableKeySet = {};
-  actionableItems.forEach(function(it) { actionableKeySet[it.key] = true; });
-
-  var totalWeight = actionableItems.reduce(function(s, item) {
-    var baseW = Math.max(5, item.score);
-    var bioFactor = item.volType === 'BIOTECH' ? (item.bioPositive ? 0.8 : 0.6) : 1;
-    return s + baseW * bioFactor;
-  }, 0);
 
   items.forEach(function(item) {
-    if (!actionableKeySet[item.key] || budgetKRW <= 0 || totalWeight <= 0) {
-      item.allocKRW = 0;
-      item.qtyHint = '';
-    } else {
-      var rawW = Math.max(5, item.score);
-      var bioFactor = item.volType === 'BIOTECH' ? (item.bioPositive ? 0.8 : 0.6) : 1;
-      var w = rawW * bioFactor;
-      item.allocKRW = Math.round((budgetKRW * (w / totalWeight)) / 1000) * 1000;
-      item.qtyHint = getBucketQtyHint(item.key, item.allocKRW, fx || 1327.73);
-    }
+    item.allocKRW = 0;
+    item.qtyHint = '';
+    item.unallocatedBudgetKRW = 0;
   });
+
+  var cleanBudgetKRW = Math.floor(Math.max(0, Number(budgetKRW) || 0) / 1000) * 1000;
+
+  if (cleanBudgetKRW > 0 && allActionable.length) {
+    var projectedTotal = Math.max(0, Number(grandTotal) || 0) + cleanBudgetKRW;
+    var maxPickCount = cleanBudgetKRW >= 1000000 ? 3 : 2;
+
+    function getBucketAllocWeight(item) {
+      var baseS = Math.max(5, Number(item.score) || 0);
+      var bioFactor = item.volType === 'BIOTECH' ? (item.bioPositive ? 0.8 : 0.6) : 1;
+      return baseS * baseS * bioFactor;
+    }
+
+    function getBucketAllocCapKRW(item) {
+      var tPct = Math.max(0, Number(item.targetPct) || 0);
+      if (tPct <= 0) return 0;
+      var capPct = item.extremeOversold
+        ? Math.min(OVERWEIGHT_TRIM_PCT - 1, Math.max(tPct, tPct * 1.2))
+        : tPct;
+      var targetValAfter = projectedTotal * (capPct / 100);
+      var gapKRW = Math.max(0, targetValAfter - (Number(item.val) || 0));
+      return Math.floor(gapKRW / 1000) * 1000;
+    }
+
+    var capMap = {};
+    var allocMap = {};
+    allActionable.forEach(function(it) {
+      capMap[it.key] = getBucketAllocCapKRW(it);
+      allocMap[it.key] = 0;
+    });
+
+    function distributePool(pool, availKRW) {
+      var rem = Math.floor(Math.max(0, availKRW) / 1000) * 1000;
+      if (rem <= 0 || !pool.length) return rem;
+
+      var active = pool.filter(function(it) { return (capMap[it.key] - allocMap[it.key]) >= 1000; });
+      var guard = 0;
+      while (rem >= 1000 && active.length && guard < 12) {
+        guard++;
+        var wSum = active.reduce(function(s, it) { return s + getBucketAllocWeight(it); }, 0);
+        if (wSum <= 0) break;
+
+        var cappedAny = false;
+        var nextActive = [];
+        var roundSum = 0;
+        var roundAlloc = {};
+
+        active.forEach(function(it) {
+          var room = capMap[it.key] - allocMap[it.key];
+          var rawShare = rem * (getBucketAllocWeight(it) / wSum);
+          var rounded = Math.round(rawShare / 1000) * 1000;
+          if (rounded >= room) {
+            allocMap[it.key] += room;
+            rem -= room;
+            cappedAny = true;
+          } else {
+            roundAlloc[it.key] = rounded;
+            roundSum += rounded;
+            nextActive.push(it);
+          }
+        });
+
+        if (cappedAny) {
+          active = nextActive.filter(function(it) { return (capMap[it.key] - allocMap[it.key]) >= 1000; });
+          continue;
+        }
+
+        // Exact 1,000 KRW reconciliation within active uncapped buckets
+        var diff = rem - roundSum;
+        if (diff !== 0 && nextActive.length) {
+          var step = diff > 0 ? 1000 : -1000;
+          var steps = Math.abs(Math.round(diff / 1000));
+          for (var sIdx = 0; sIdx < steps; sIdx++) {
+            var adjusted = false;
+            var ordered = step > 0 ? nextActive : nextActive.slice().reverse();
+            for (var k = 0; k < ordered.length; k++) {
+              var cand = ordered[k];
+              var curTry = (roundAlloc[cand.key] || 0) + step;
+              var roomCand = capMap[cand.key] - allocMap[cand.key];
+              if (curTry >= 0 && curTry <= roomCand) {
+                roundAlloc[cand.key] = curTry;
+                adjusted = true;
+                break;
+              }
+            }
+            if (!adjusted) break;
+          }
+        }
+
+        nextActive.forEach(function(it) {
+          var addV = roundAlloc[it.key] || 0;
+          allocMap[it.key] += addV;
+          rem -= addV;
+        });
+        break;
+      }
+      return Math.max(0, rem);
+    }
+
+    var primaryPool = allActionable.slice(0, maxPickCount);
+    var overflowPool = usedFallbackPick ? [] : allActionable.slice(maxPickCount);
+
+    var remBudget = distributePool(primaryPool, cleanBudgetKRW);
+    if (remBudget >= 1000 && overflowPool.length) {
+      remBudget = distributePool(overflowPool, remBudget);
+    }
+
+    allActionable.forEach(function(item) {
+      var finalAlloc = Math.max(0, Math.round((allocMap[item.key] || 0) / 1000) * 1000);
+      item.allocKRW = finalAlloc;
+      item.qtyHint = finalAlloc > 0 ? getBucketQtyHint(item.key, finalAlloc, fx || 1327.73) : '';
+    });
+
+    if (items.length && remBudget >= 1000) {
+      items[0].unallocatedBudgetKRW = remBudget;
+    }
+  }
 
   return items;
 }
@@ -1386,6 +1486,13 @@ function renderRebalanceAlert(priorities, grandTotal) {
   }
 
   var firstItem = list[0];
+  if (firstItem && Number(firstItem.unallocatedBudgetKRW) >= 1000) {
+    lines.push(
+      '<div class="alert-line" style="padding:7px 10px; margin-bottom:7px; border-radius:8px; background:rgba(255,255,255,0.84); border-left:3px solid #0f766e; word-break:keep-all;">' +
+        '<b style="color:#0f766e;">미배분 현금 보류:</b> ' + formatKRW(firstItem.unallocatedBudgetKRW) + ' — 매수 신호 버킷의 목표 부족분을 모두 채워 잔여 투자금은 억지 매수 대신 대기 실탄으로 유지합니다.' +
+      '</div>'
+    );
+  }
   if (firstItem && firstItem.switchInfo && (firstItem.switchInfo.activeSwitch || firstItem.switchInfo.deferredSwitch)) {
     lines.push(
       '<div class="alert-line" style="padding:7px 10px; margin-bottom:7px; border-radius:8px; background:rgba(255,255,255,0.82); border-left:3px solid #dc2626; word-break:keep-all;">' +
