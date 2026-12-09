@@ -656,3 +656,148 @@ textarea.code-area { width: 100%; height: 110px; background: var(--surface); bor
   padding: 5px 8px;
   font-size: 0.68rem;
 }
+
+
+/* === v28 Manual Toggle PC Wide Dashboard (body.pc-mode) === */
+.kpi-dashboard-strip,
+.pc-split-priority,
+.pc-split-trade,
+.portfolio-pc-grid {
+  display: block;
+}
+
+#btnToggleLayoutMode.is-pc-active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: #93c5fd;
+}
+
+body.pc-mode {
+  max-width: 1180px;
+  padding: 20px 24px 72px;
+}
+
+body.pc-mode .top-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 14px;
+  padding-bottom: 14px;
+}
+body.pc-mode .brand-row {
+  margin-bottom: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+body.pc-mode .brand-title {
+  font-size: 1.42rem;
+}
+body.pc-mode .market-strip {
+  min-width: 420px;
+  gap: 8px;
+}
+body.pc-mode .market-chip {
+  padding: 8px 12px;
+}
+
+body.pc-mode .kpi-dashboard-strip {
+  display: grid;
+  grid-template-columns: 1.55fr 1fr;
+  gap: 12px;
+  align-items: stretch;
+  margin-bottom: 14px;
+}
+body.pc-mode .kpi-dashboard-strip .metrics-grid {
+  margin-bottom: 0;
+  gap: 12px;
+}
+body.pc-mode .kpi-dashboard-strip .dividend-strip {
+  margin-bottom: 0;
+  height: 100%;
+  padding: 12px 15px;
+}
+body.pc-mode .metric-card {
+  padding: 13px 15px;
+}
+body.pc-mode .metric-val {
+  font-size: 1.18rem;
+}
+
+body.pc-mode .nav-tabs {
+  padding: 4px;
+  margin-bottom: 14px;
+}
+body.pc-mode .nav-tab {
+  padding: 10px 8px;
+  font-size: 0.84rem;
+}
+
+/* Tab 1: Priority 2-column split */
+body.pc-mode .pc-split-priority {
+  display: grid;
+  grid-template-columns: minmax(320px, 0.92fr) minmax(0, 1.08fr);
+  gap: 18px;
+  align-items: start;
+}
+body.pc-mode .pc-split-priority .pc-col-left {
+  position: sticky;
+  top: 62px;
+}
+
+/* Tab 2: Trade 2-column split (Trade form left, DCA & CGT right) */
+body.pc-mode .pc-split-trade {
+  display: grid;
+  grid-template-columns: 1.05fr 0.95fr;
+  gap: 16px;
+  align-items: start;
+}
+body.pc-mode .pc-trade-col-primary {
+  order: 1;
+}
+body.pc-mode .pc-trade-col-secondary {
+  order: 2;
+}
+
+/* Tab 3: Portfolio ("내 자산") 2-column dashboard when ALL is selected */
+body.pc-mode .portfolio-pc-grid.is-all-view {
+  display: grid;
+  grid-template-columns: 1.06fr 0.94fr;
+  gap: 16px;
+  align-items: start;
+}
+body.pc-mode .portfolio-pc-grid:not(.is-all-view) {
+  max-width: 780px;
+  margin: 0 auto;
+}
+
+/* Tab 4: Charts 2-column grid (expanded chart spans full width) */
+body.pc-mode #chartsContainer {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  align-items: start;
+}
+body.pc-mode #chartsContainer .chart-section-label,
+body.pc-mode #chartsContainer > .empty-state {
+  grid-column: 1 / -1;
+  margin-top: 6px;
+}
+body.pc-mode #chartsContainer .chart-item {
+  margin-bottom: 0;
+}
+body.pc-mode #chartsContainer .chart-item.is-open {
+  grid-column: 1 / -1;
+}
+body.pc-mode #chartsContainer .chart-item.is-open .plot-svg {
+  height: 220px;
+}
+body.pc-mode #chartsContainer .chart-item.is-open .rsi-svg {
+  height: 88px;
+}
+
+body.pc-mode .manual-card {
+  max-width: 660px;
+  padding: 20px;
+}

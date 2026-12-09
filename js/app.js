@@ -2424,7 +2424,8 @@ document.addEventListener('DOMContentLoaded', function() {
   });
 
   function applyPortfolioSubTabFilter(targetSec) {
-    var secKey = targetSec || (window.innerWidth >= 900 ? 'ALL' : 'HOLDINGS');
+    var isPcNow = document.body.classList.contains('pc-mode');
+    var secKey = targetSec || (isPcNow ? 'ALL' : 'HOLDINGS');
     var subBar = document.getElementById('portfolioSubTabBar');
     if (subBar) {
       subBar.querySelectorAll('.subtab-chip').forEach(function(c) {
@@ -2444,6 +2445,32 @@ document.addEventListener('DOMContentLoaded', function() {
     }
   }
 
+  var LAYOUT_MODE_KEY = 'portfolio_layout_mode_v1';
+  function applyLayoutMode(mode, shouldSave, shouldNotify) {
+    var isPc = mode === 'pc';
+    document.body.classList.toggle('pc-mode', isPc);
+    var toggleBtn = document.getElementById('btnToggleLayoutMode');
+    if (toggleBtn) {
+      toggleBtn.textContent = isPc ? '모바일 보기' : 'PC 보기';
+      toggleBtn.classList.toggle('is-pc-active', isPc);
+    }
+    if (shouldSave) {
+      try { localStorage.setItem(LAYOUT_MODE_KEY, isPc ? 'pc' : 'mobile'); } catch (e) {}
+    }
+    applyPortfolioSubTabFilter(isPc ? 'ALL' : 'HOLDINGS');
+    if (shouldNotify) {
+      showToast(isPc ? 'PC 와이드 화면으로 전환되었습니다' : '모바일 화면으로 전환되었습니다');
+    }
+  }
+
+  var btnToggleLayout = document.getElementById('btnToggleLayoutMode');
+  if (btnToggleLayout) {
+    btnToggleLayout.addEventListener('click', function() {
+      var nextMode = document.body.classList.contains('pc-mode') ? 'mobile' : 'pc';
+      applyLayoutMode(nextMode, true, true);
+    });
+  }
+
   var pSubTabBar = document.getElementById('portfolioSubTabBar');
   if (pSubTabBar) {
     pSubTabBar.addEventListener('click', function(e) {
@@ -2452,7 +2479,13 @@ document.addEventListener('DOMContentLoaded', function() {
       applyPortfolioSubTabFilter(btn.getAttribute('data-psec-filter') || 'HOLDINGS');
     });
   }
-  applyPortfolioSubTabFilter(window.innerWidth >= 900 ? 'ALL' : 'HOLDINGS');
+
+  var savedLayoutMode = null;
+  try { savedLayoutMode = localStorage.getItem(LAYOUT_MODE_KEY); } catch (e) {}
+  var initialLayoutMode = (savedLayoutMode === 'pc' || savedLayoutMode === 'mobile')
+    ? savedLayoutMode
+    : (window.innerWidth >= 820 ? 'pc' : 'mobile');
+  applyLayoutMode(initialLayoutMode, false, false);
 
   populateBucketSelect();
   populateTradeSelect();
