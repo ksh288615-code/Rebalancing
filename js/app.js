@@ -2332,22 +2332,32 @@ document.addEventListener('DOMContentLoaded', function() {
     if (btn && btn.getAttribute('data-logid')) deleteLog(Number(btn.getAttribute('data-logid')));
   });
 
+  function applyPortfolioSubTabFilter(targetSec) {
+    var secKey = targetSec || 'HOLDINGS';
+    var subBar = document.getElementById('portfolioSubTabBar');
+    if (subBar) {
+      subBar.querySelectorAll('.subtab-chip').forEach(function(c) {
+        c.classList.toggle('active', c.getAttribute('data-psec-filter') === secKey);
+      });
+    }
+    var panelPort = document.getElementById('panel-portfolio');
+    if (panelPort) {
+      panelPort.querySelectorAll('.panel-card[data-psec]').forEach(function(card) {
+        var cSec = card.getAttribute('data-psec');
+        card.style.display = cSec === secKey ? 'block' : 'none';
+      });
+    }
+  }
+
   var pSubTabBar = document.getElementById('portfolioSubTabBar');
   if (pSubTabBar) {
     pSubTabBar.addEventListener('click', function(e) {
       var btn = e.target.closest('[data-psec-filter]');
       if (!btn) return;
-      var targetSec = btn.getAttribute('data-psec-filter') || 'ALL';
-      pSubTabBar.querySelectorAll('.subtab-chip').forEach(function(c) { c.classList.toggle('active', c === btn); });
-      var panelPort = document.getElementById('panel-portfolio');
-      if (panelPort) {
-        panelPort.querySelectorAll('.panel-card[data-psec]').forEach(function(card) {
-          var sec = card.getAttribute('data-psec');
-          card.style.display = (targetSec === 'ALL' || sec === targetSec) ? 'block' : 'none';
-        });
-      }
+      applyPortfolioSubTabFilter(btn.getAttribute('data-psec-filter') || 'HOLDINGS');
     });
   }
+  applyPortfolioSubTabFilter('HOLDINGS');
 
   populateBucketSelect();
   populateTradeSelect();
