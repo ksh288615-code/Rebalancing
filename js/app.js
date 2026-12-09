@@ -2424,18 +2424,22 @@ document.addEventListener('DOMContentLoaded', function() {
   });
 
   function applyPortfolioSubTabFilter(targetSec) {
-    var secKey = targetSec || 'HOLDINGS';
+    var secKey = targetSec || (window.innerWidth >= 900 ? 'ALL' : 'HOLDINGS');
     var subBar = document.getElementById('portfolioSubTabBar');
     if (subBar) {
       subBar.querySelectorAll('.subtab-chip').forEach(function(c) {
         c.classList.toggle('active', c.getAttribute('data-psec-filter') === secKey);
       });
     }
+    var pcGrid = document.getElementById('portfolioPcGrid');
+    if (pcGrid) {
+      pcGrid.classList.toggle('is-all-view', secKey === 'ALL');
+    }
     var panelPort = document.getElementById('panel-portfolio');
     if (panelPort) {
       panelPort.querySelectorAll('.panel-card[data-psec]').forEach(function(card) {
         var cSec = card.getAttribute('data-psec');
-        card.style.display = cSec === secKey ? 'block' : 'none';
+        card.style.display = (secKey === 'ALL' || cSec === secKey) ? 'block' : 'none';
       });
     }
   }
@@ -2448,7 +2452,7 @@ document.addEventListener('DOMContentLoaded', function() {
       applyPortfolioSubTabFilter(btn.getAttribute('data-psec-filter') || 'HOLDINGS');
     });
   }
-  applyPortfolioSubTabFilter('HOLDINGS');
+  applyPortfolioSubTabFilter(window.innerWidth >= 900 ? 'ALL' : 'HOLDINGS');
 
   populateBucketSelect();
   populateTradeSelect();
