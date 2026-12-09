@@ -873,3 +873,10 @@ body.pc-mode .manual-card {
   max-width: 660px;
   padding: 20px;
 }
+
+/* === v30 Hide PC Toggle Button on Mobile Phones === */
+@media (max-width: 767px) {
+  #btnToggleLayoutMode {
+    display: none !important;
+  }
+}

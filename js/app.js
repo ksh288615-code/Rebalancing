@@ -2485,9 +2485,12 @@ document.addEventListener('DOMContentLoaded', function() {
 
   var savedLayoutMode = null;
   try { savedLayoutMode = localStorage.getItem(LAYOUT_MODE_KEY); } catch (e) {}
-  var initialLayoutMode = (savedLayoutMode === 'pc' || savedLayoutMode === 'mobile')
-    ? savedLayoutMode
-    : (window.innerWidth >= 820 ? 'pc' : 'mobile');
+  var isMobileViewport = window.innerWidth < 768;
+  var initialLayoutMode = isMobileViewport
+    ? 'mobile'
+    : ((savedLayoutMode === 'pc' || savedLayoutMode === 'mobile')
+        ? savedLayoutMode
+        : (window.innerWidth >= 820 ? 'pc' : 'mobile'));
   applyLayoutMode(initialLayoutMode, false, false);
 
   populateBucketSelect();
