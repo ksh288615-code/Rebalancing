@@ -2824,7 +2824,7 @@ document.addEventListener('DOMContentLoaded', function() {
     }
     var pcGrid = document.getElementById('portfolioPcGrid');
     if (pcGrid) {
-      pcGrid.classList.toggle('is-all-view', secKey === 'ALL');
+      pcGrid.classList.toggle('is-all-view', secKey === 'ALL' || secKey === 'MANAGE');
     }
     var panelPort = document.getElementById('panel-portfolio');
     if (panelPort) {
