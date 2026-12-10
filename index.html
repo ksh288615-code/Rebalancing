@@ -13,7 +13,7 @@
   <link rel="icon" type="image/png" href="./icon-512.png" />
   <link rel="apple-touch-icon" href="./icon-512.png" />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
-  <link rel="stylesheet" href="./styles.css?v=20261210_v40" />
+  <link rel="stylesheet" href="./styles.css?v=20261210_v41" />
 </head>
 <body>
 
@@ -39,11 +39,11 @@
   </header>
 
   <div class="sync-bar">
-    <div style="display:flex; align-items:center; gap:6px; min-width:0; flex-wrap:wrap;">
+    <div class="sync-bar-left">
       <span class="sync-text" id="syncStatus">시세·환율·차트 동기화 대기</span>
       <button type="button" class="sync-cloud-pill" id="topCloudSyncPill" title="동기화·백업 탭으로 이동">☁ 미연결</button>
     </div>
-    <div style="display:flex; gap:6px; align-items:center; justify-content:flex-end; flex:1; min-width:0;">
+    <div class="sync-bar-actions">
       <button type="button" class="btn-ghost" id="btnToggleLayoutMode">PC 보기</button>
       <button type="button" class="btn-ghost" id="btnOpenManual">설명서</button>
       <button type="button" class="btn-ghost" id="btnResetAll">전체 초기화</button>
@@ -798,10 +798,10 @@
   })();
   </script>
 
-  <script src="./js/store.js?v=20261210_v40"></script>
-  <script src="./js/hybrid.js?v=20261210_v40"></script>
-  <script src="./js/charts.js?v=20261210_v40"></script>
-  <script src="./js/app.js?v=20261210_v40"></script>
+  <script src="./js/store.js?v=20261210_v41"></script>
+  <script src="./js/hybrid.js?v=20261210_v41"></script>
+  <script src="./js/charts.js?v=20261210_v41"></script>
+  <script src="./js/app.js?v=20261210_v41"></script>
   <script>
   (function() {
     function keepBuyPreviewVisible() {
