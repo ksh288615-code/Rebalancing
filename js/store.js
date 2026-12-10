@@ -1189,6 +1189,59 @@ function removeBucket(bucketKey) {
   showToast('"' + removed.key + '" 자산군이 삭제되었습니다');
 }
 
+
+function renameBucket(oldKey) {
+  ensureBucketsAndIndicators(state);
+  var target = state.buckets.find(function(b) { return b && b.key === oldKey; });
+  if (!target) return;
+  var rawNext = prompt('새 버킷 이름을 입력하세요.', oldKey);
+  if (rawNext === null) return;
+  var nextKey = String(rawNext).trim();
+  if (!nextKey || nextKey === oldKey) return;
+  if (state.buckets.some(function(b) { return b && b.key === nextKey; })) {
+    showToast('이미 같은 이름의 버킷이 존재합니다');
+    return;
+  }
+
+  target.key = nextKey;
+  if (target.mainTicker === oldKey) target.mainTicker = nextKey;
+
+  (state.holdings || []).forEach(function(h) {
+    if (h && h.bucket === oldKey) h.bucket = nextKey;
+  });
+
+  if (state.indicators && state.indicators.hasOwnProperty(oldKey)) {
+    state.indicators[nextKey] = state.indicators[oldKey];
+    delete state.indicators[oldKey];
+  }
+
+  (state.dailyHistory || []).forEach(function(snap) {
+    if (!snap || typeof snap !== 'object') return;
+    ['bucketPnl', 'bucketTotals', 'bucketPcts'].forEach(function(mapField) {
+      if (snap[mapField] && snap[mapField].hasOwnProperty(oldKey)) {
+        snap[mapField][nextKey] = snap[mapField][oldKey];
+        delete snap[mapField][oldKey];
+      }
+    });
+  });
+
+  if (typeof activeHoldingBucketFilter !== 'undefined' && activeHoldingBucketFilter === oldKey) {
+    activeHoldingBucketFilter = nextKey;
+  }
+  if (typeof activeDonutBucketKey !== 'undefined' && activeDonutBucketKey === oldKey) {
+    activeDonutBucketKey = nextKey;
+  }
+  if (typeof expandedPriorityKeys !== 'undefined' && expandedPriorityKeys && expandedPriorityKeys.hasOwnProperty(oldKey)) {
+    expandedPriorityKeys[nextKey] = expandedPriorityKeys[oldKey];
+    delete expandedPriorityKeys[oldKey];
+  }
+
+  saveState();
+  populateBucketSelect();
+  renderAll();
+  showToast('버킷 이름이 "' + nextKey + '"(으)로 변경되었습니다');
+}
+
 function getTargetSum() {
   ensureBucketsAndIndicators(state);
   return state.buckets.reduce(function(sum, b) { return sum + (Number(b.targetPct) || 0); }, 0);
