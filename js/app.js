@@ -1068,8 +1068,9 @@ function renderAll() {
       deltaRowHtml = '<div class="b-meta" style="margin-top:2px;"><span style="color:#94a3b8;">전일 대비 변화율 · 내일부터 표시</span><span></span></div>';
     }
 
+    var renameBtnHtml = '<button type="button" class="btn-edit-sm" data-renamebucket="' + encodeURIComponent(b.key) + '">이름</button>';
     var delBtnHtml = canDeleteBucket ? '<button type="button" class="btn-del-sm" data-delbucket="' + encodeURIComponent(b.key) + '">삭제</button>' : '';
-    return '<div class="bucket-row-card"><div class="b-top"><span>' + b.key + overBadge + '</span><div class="b-right"><span class="target-box">목표 <input type="number" class="target-pct-input" data-bucket="' + b.key + '" value="' + tPct + '" min="0" max="100" step="0.5" />%</span>' + delBtnHtml + '</div></div><div class="progress-track"><div class="progress-fill" style="width:' + Math.min(100, pct) + '%; background:' + b.color + ';"></div><div class="progress-pin" style="left:' + Math.min(98, Math.max(2, tPct)).toFixed(1) + '%;"></div></div><div class="b-meta"><span><b>' + pct.toFixed(1) + '%</b> · ' + formatKRW(val) + '</span>' + rightMetricHtml + '</div>' + deltaRowHtml + '<div class="b-meta" style="margin-top:2px;"><span>원금 ' + formatKRW(principal) + '</span><span>부족 ' + formatKRW(gapVal) + '</span></div></div>';
+    return '<div class="bucket-row-card"><div class="b-top"><span>' + b.key + overBadge + '</span><div class="b-right"><span class="target-box">목표 <input type="number" class="target-pct-input" data-bucket="' + b.key + '" value="' + tPct + '" min="0" max="100" step="0.5" />%</span>' + renameBtnHtml + delBtnHtml + '</div></div><div class="progress-track"><div class="progress-fill" style="width:' + Math.min(100, pct) + '%; background:' + b.color + ';"></div><div class="progress-pin" style="left:' + Math.min(98, Math.max(2, tPct)).toFixed(1) + '%;"></div></div><div class="b-meta"><span><b>' + pct.toFixed(1) + '%</b> · ' + formatKRW(val) + '</span>' + rightMetricHtml + '</div>' + deltaRowHtml + '<div class="b-meta" style="margin-top:2px;"><span>원금 ' + formatKRW(principal) + '</span><span>부족 ' + formatKRW(gapVal) + '</span></div></div>';
   }).join('');
 
   renderCashHoldingsSection(fx, grandTotal);
@@ -2869,6 +2870,8 @@ document.addEventListener('DOMContentLoaded', function() {
     });
   }
   document.getElementById('bucketBars').addEventListener('click', function(e) {
+    var renBtn = e.target.closest('[data-renamebucket]');
+    if (renBtn) { renameBucket(decodeURIComponent(renBtn.getAttribute('data-renamebucket'))); return; }
     var delBtn = e.target.closest('[data-delbucket]');
     if (delBtn) removeBucket(decodeURIComponent(delBtn.getAttribute('data-delbucket')));
   });
