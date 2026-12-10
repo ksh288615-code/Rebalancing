@@ -907,3 +907,59 @@ body.pc-mode .manual-card {
     margin-left: 0;
   }
 }
+
+/* === v42 Screenshot OCR Auto-Input UI === */
+.ocr-drop-bar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.ocr-preview-thumb {
+  width: 100%;
+  max-height: 150px;
+  object-fit: cover;
+  object-position: top;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  display: block;
+}
+.ocr-review-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.ocr-review-row {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 9px;
+}
+.ocr-review-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 6px;
+}
+.ocr-review-grid {
+  display: grid;
+  grid-template-columns: 1.1fr 0.85fr 1fr 0.65fr;
+  gap: 5px;
+}
+@media (max-width: 480px) {
+  .ocr-review-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+.ocr-review-grid label {
+  display: block;
+  font-size: 0.63rem;
+  font-weight: 700;
+  color: var(--muted);
+  margin-bottom: 2px;
+}
+.ocr-review-grid .inline-inp {
+  width: 100%;
+  background: var(--card);
+  padding: 5px 6px;
+  font-size: 0.72rem;
+}
