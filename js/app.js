@@ -1677,7 +1677,396 @@ function handleBackupJsonFileSelected(file) {
   reader.readAsText(file, 'UTF-8');
 }
 
+
+var REMOTE_SYNC_KEY_STORAGE = 'quant_rebalancer_remote_sync_key_v1';
+var REMOTE_SYNC_LAST_STORAGE = 'quant_rebalancer_remote_sync_last_v1';
+var REMOTE_AUTO_SYNC_STORAGE = 'quant_rebalancer_remote_auto_sync_v1';
+var REMOTE_LAST_PUSHED_SIG_STORAGE = 'quant_rebalancer_remote_last_pushed_sig_v1';
+var REMOTE_LAST_APPLIED_AT_STORAGE = 'quant_rebalancer_remote_last_applied_at_v1';
+
+var _remoteAutoPushTimer = null;
+var _remoteSyncInFlight = false;
+var _remoteLastAutoPullMs = 0;
+
+function isRemoteAutoSyncEnabled() {
+  var chk = document.getElementById('remoteAutoSyncToggle');
+  if (chk) return !!chk.checked;
+  try {
+    var raw = localStorage.getItem(REMOTE_AUTO_SYNC_STORAGE);
+    if (raw === null) return true;
+    return raw === '1' || raw === 'true';
+  } catch (e) {
+    return true;
+  }
+}
+
+function setRemoteAutoSyncEnabled(enabled) {
+  var flag = !!enabled;
+  try { localStorage.setItem(REMOTE_AUTO_SYNC_STORAGE, flag ? '1' : '0'); } catch (e) {}
+  var chk = document.getElementById('remoteAutoSyncToggle');
+  if (chk && chk.checked !== flag) chk.checked = flag;
+}
+
+function getSavedRemoteSyncKey() {
+  var inp = document.getElementById('remoteSyncKeyInput');
+  if (inp && String(inp.value || '').trim()) return String(inp.value).trim();
+  try {
+    return String(localStorage.getItem(REMOTE_SYNC_KEY_STORAGE) || '').trim();
+  } catch (e) {
+    return '';
+  }
+}
+
+function saveRemoteSyncKeyToLocal(keyStr) {
+  var clean = String(keyStr || '').trim();
+  try {
+    if (clean) localStorage.setItem(REMOTE_SYNC_KEY_STORAGE, clean);
+    else localStorage.removeItem(REMOTE_SYNC_KEY_STORAGE);
+  } catch (e) {}
+}
+
+function hasMeaningfulPortfolioData(obj) {
+  if (!obj || typeof obj !== 'object') return false;
+  var hasH = Array.isArray(obj.holdings) && obj.holdings.some(function(h) { return h && (Number(h.qty) > 0 || h.symbol); });
+  var hasL = Array.isArray(obj.logs) && obj.logs.length > 0;
+  var hasD = Array.isArray(obj.dcaRules) && obj.dcaRules.length > 0;
+  var hasDiv = Array.isArray(obj.dividendLogs) && obj.dividendLogs.length > 0;
+  return hasH || hasL || hasD || hasDiv;
+}
+
+function buildCompactSyncPayload() {
+  ensureBucketsAndIndicators(state);
+  return {
+    fxRate: state.fxRate,
+    divTaxRate: state.divTaxRate,
+    fearGreed: state.fearGreed,
+    cryptoFearGreed: state.cryptoFearGreed,
+    krFearGreed: state.krFearGreed,
+    sellReturnThreshold: state.sellReturnThreshold,
+    stopLossThreshold: state.stopLossThreshold,
+    isaInitialBalanceKRW: state.isaInitialBalanceKRW,
+    isaAnnualUsedKRW: state.isaAnnualUsedKRW,
+    isaAnnualYear: state.isaAnnualYear,
+    nasdaqDrawdownPct: state.nasdaqDrawdownPct,
+    projYears: state.projYears,
+    projReturnPct: state.projReturnPct,
+    projRateManual: !!state.projRateManual,
+    projMonthlyAddMan: state.projMonthlyAddMan,
+    projStep2AfterYear: state.projStep2AfterYear,
+    projStep2MonthlyMan: state.projStep2MonthlyMan,
+    goldKrw1g: state.goldKrw1g,
+    goldSource: state.goldSource,
+    customChartSymbols: Array.isArray(state.customChartSymbols) ? state.customChartSymbols : [],
+    customChartNames: state.customChartNames || {},
+    dailyHistory: Array.isArray(state.dailyHistory) ? state.dailyHistory.slice(-180) : [],
+    dcaRules: Array.isArray(state.dcaRules) ? state.dcaRules : [],
+    buckets: Array.isArray(state.buckets) ? state.buckets : [],
+    holdings: Array.isArray(state.holdings) ? state.holdings : [],
+    indicators: state.indicators || {},
+    logs: Array.isArray(state.logs) ? state.logs : [],
+    dividendLogs: Array.isArray(state.dividendLogs) ? state.dividendLogs : [],
+    dividendMeta: state.dividendMeta || {},
+    updatedAt: new Date().toISOString()
+  };
+}
+
+function getSyncContentSignature(payloadObj) {
+  if (!payloadObj || typeof payloadObj !== 'object') return '';
+  var clone = Object.assign({}, payloadObj);
+  delete clone.updatedAt;
+  delete clone.syncedAt;
+  try {
+    return JSON.stringify(clone);
+  } catch (e) {
+    return '';
+  }
+}
+
+function renderRemoteSyncStatusUi(statusLabel, detailText, isConnected) {
+  var badge = document.getElementById('remoteSyncStatusBadge');
+  var meta = document.getElementById('remoteSyncMetaText');
+  if (badge) {
+    badge.textContent = statusLabel || '대기';
+    badge.style.color = isConnected ? '#047857' : '#64748b';
+  }
+  if (meta && detailText) {
+    meta.textContent = detailText;
+  }
+}
+
+function initRemoteSyncUi() {
+  setRemoteAutoSyncEnabled(isRemoteAutoSyncEnabled());
+  var inp = document.getElementById('remoteSyncKeyInput');
+  var savedKey = '';
+  try { savedKey = String(localStorage.getItem(REMOTE_SYNC_KEY_STORAGE) || '').trim(); } catch (e) {}
+  if (inp && savedKey && !inp.value) inp.value = savedKey;
+
+  var lastMeta = '';
+  try { lastMeta = String(localStorage.getItem(REMOTE_SYNC_LAST_STORAGE) || '').trim(); } catch (e) {}
+  if (savedKey) {
+    renderRemoteSyncStatusUi(
+      isRemoteAutoSyncEnabled() ? '자동 동기화 활성' : '키 설정됨',
+      lastMeta || '전용 키가 저장되었습니다. 데이터 변경 시 자동 올리기 및 기기 복귀 시 불러오기가 동작합니다.',
+      true
+    );
+  } else {
+    renderRemoteSyncStatusUi('미연결', '차트·뉴스 캐시를 제외한 핵심 자산/버킷/체결/적립/ISA/추이 데이터를 전용 키로 주고받습니다.', false);
+  }
+}
+
+function generateRandomSyncKey() {
+  var chars = 'abcdefghijklmnopqrstuvwxyz0123456789';
+  var out = 'sync_';
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+    var arr = new Uint8Array(24);
+    crypto.getRandomValues(arr);
+    for (var i = 0; i < arr.length; i++) out += chars[arr[i] % chars.length];
+  } else {
+    for (var j = 0; j < 24; j++) out += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return out;
+}
+
+async function pushPortfolioToRemoteSync(options) {
+  var opts = options || {};
+  var isSilent = !!opts.silent;
+  var key = getSavedRemoteSyncKey();
+  if (!key || key.length < 8) {
+    if (!isSilent) showToast('8자 이상의 전용 키를 입력해 주세요');
+    return false;
+  }
+  saveRemoteSyncKeyToLocal(key);
+
+  var payload = buildCompactSyncPayload();
+  var sig = getSyncContentSignature(payload);
+  var lastSig = '';
+  try { lastSig = String(localStorage.getItem(REMOTE_LAST_PUSHED_SIG_STORAGE) || ''); } catch (e) {}
+
+  if (isSilent && sig && sig === lastSig) {
+    return true;
+  }
+  if (isSilent && !hasMeaningfulPortfolioData(payload)) {
+    return false;
+  }
+  if (_remoteSyncInFlight) return false;
+  _remoteSyncInFlight = true;
+
+  var btnPush = document.getElementById('btnPushRemoteSync');
+  if (btnPush && !isSilent) btnPush.disabled = true;
+  if (!isSilent) {
+    renderRemoteSyncStatusUi('업로드 중...', '클라우드에 포트폴리오 데이터를 저장하는 중입니다.', true);
+  }
+
+  try {
+    var res = await fetch('/api/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      cache: 'no-store',
+      body: JSON.stringify({ key: key, updatedAt: payload.updatedAt, payload: payload })
+    });
+    var data = await res.json();
+    if (!res.ok || !data || !data.ok) {
+      throw new Error((data && data.error) || ('HTTP ' + res.status));
+    }
+    var now = new Date();
+    var stamp = (now.getMonth() + 1) + '/' + now.getDate() + ' ' + String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+    var storeTag = data.storage === 'supabase' ? 'Supabase DB' : '서버 임시메모리';
+    var infoLine = (isSilent ? '자동 업로드: ' : '마지막 업로드: ') + stamp + ' (' + storeTag + ')';
+    try {
+      localStorage.setItem(REMOTE_SYNC_LAST_STORAGE, infoLine);
+      if (sig) localStorage.setItem(REMOTE_LAST_PUSHED_SIG_STORAGE, sig);
+      if (data.updatedAt) localStorage.setItem(REMOTE_LAST_APPLIED_AT_STORAGE, String(data.updatedAt));
+    } catch (e) {}
+    renderRemoteSyncStatusUi(isRemoteAutoSyncEnabled() ? '자동 동기화 활성' : '연결됨', infoLine, true);
+    if (!isSilent) showToast('클라우드에 포트폴리오가 저장되었습니다');
+    return true;
+  } catch (err) {
+    if (!isSilent) {
+      renderRemoteSyncStatusUi('오류', '업로드 실패: ' + (err && err.message ? err.message : '네트워크 오류'), false);
+      showToast('동기화 업로드 실패: ' + (err && err.message ? err.message : '오류'));
+    }
+    return false;
+  } finally {
+    _remoteSyncInFlight = false;
+    if (btnPush && !isSilent) btnPush.disabled = false;
+  }
+}
+
+async function pullPortfolioFromRemoteSync(options) {
+  var opts = options || {};
+  var isSilent = !!opts.silent;
+  var key = getSavedRemoteSyncKey();
+  if (!key || key.length < 8) {
+    if (!isSilent) showToast('8자 이상의 전용 키를 입력해 주세요');
+    return false;
+  }
+  saveRemoteSyncKeyToLocal(key);
+  if (_remoteSyncInFlight) return false;
+  _remoteSyncInFlight = true;
+
+  var btnPull = document.getElementById('btnPullRemoteSync');
+  if (btnPull && !isSilent) btnPull.disabled = true;
+  if (!isSilent) {
+    renderRemoteSyncStatusUi('불러오는 중...', '클라우드에서 최신 데이터를 내려받는 중입니다.', true);
+  }
+
+  try {
+    var res = await fetch('/api/sync?key=' + encodeURIComponent(key) + '&t=' + Date.now(), { cache: 'no-store' });
+    var data = await res.json();
+    if (!res.ok || !data || !data.ok || !data.payload) {
+      throw new Error((data && data.error) || ('HTTP ' + res.status));
+    }
+
+    var remote = data.payload;
+    var remoteSig = getSyncContentSignature(remote);
+    var localSig = getSyncContentSignature(buildCompactSyncPayload());
+    var remoteUpdatedMs = Date.parse(String(data.updatedAt || remote.updatedAt || '')) || 0;
+    var lastAppliedMs = 0;
+    try {
+      lastAppliedMs = Date.parse(String(localStorage.getItem(REMOTE_LAST_APPLIED_AT_STORAGE) || '')) || 0;
+    } catch (e) {}
+
+    if (isSilent && remoteSig && remoteSig === localSig) {
+      try {
+        if (data.updatedAt) localStorage.setItem(REMOTE_LAST_APPLIED_AT_STORAGE, String(data.updatedAt));
+      } catch (e) {}
+      return false;
+    }
+
+    if (isSilent && remoteUpdatedMs > 0 && lastAppliedMs > 0 && remoteUpdatedMs <= lastAppliedMs) {
+      return false;
+    }
+
+    var merged = Object.assign({}, state, remote, {
+      charts: state.charts || {},
+      biotechNews: Array.isArray(state.biotechNews) ? state.biotechNews : []
+    });
+    var normalized = typeof normalizeLoadedSnapshot === 'function' ? normalizeLoadedSnapshot(merged) : merged;
+    if (!normalized || !Array.isArray(normalized.holdings)) {
+      throw new Error('원격 데이터 형식이 올바르지 않습니다.');
+    }
+
+    state = normalized;
+    ensureBucketsAndIndicators(state);
+    saveState();
+    populateBucketSelect();
+    populateTradeSelect();
+    renderAll();
+
+    var now = new Date();
+    var stamp = (now.getMonth() + 1) + '/' + now.getDate() + ' ' + String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+    var infoLine = (isSilent ? '자동 불러오기: ' : '마지막 불러오기: ') + stamp + (data.updatedAt ? (' (원격 갱신 ' + String(data.updatedAt).slice(0, 16).replace('T', ' ') + ')') : '');
+    try {
+      localStorage.setItem(REMOTE_SYNC_LAST_STORAGE, infoLine);
+      if (remoteSig) localStorage.setItem(REMOTE_LAST_PUSHED_SIG_STORAGE, remoteSig);
+      if (data.updatedAt) localStorage.setItem(REMOTE_LAST_APPLIED_AT_STORAGE, String(data.updatedAt));
+    } catch (e) {}
+    renderRemoteSyncStatusUi(isRemoteAutoSyncEnabled() ? '자동 동기화 활성' : '동기화 완료', infoLine, true);
+    if (!isSilent) showToast('클라우드에서 포트폴리오를 불러왔습니다');
+    return true;
+  } catch (err) {
+    if (!isSilent) {
+      renderRemoteSyncStatusUi('오류', '불러오기 실패: ' + (err && err.message ? err.message : '데이터 없음'), false);
+      showToast('불러오기 실패: ' + (err && err.message ? err.message : '오류'));
+    }
+    return false;
+  } finally {
+    _remoteSyncInFlight = false;
+    if (btnPull && !isSilent) btnPull.disabled = false;
+  }
+}
+
+function scheduleAutoRemotePush(delayMs) {
+  if (!isRemoteAutoSyncEnabled()) return;
+  var key = getSavedRemoteSyncKey();
+  if (!key || key.length < 8) return;
+  if (_remoteAutoPushTimer) clearTimeout(_remoteAutoPushTimer);
+  _remoteAutoPushTimer = setTimeout(function() {
+    _remoteAutoPushTimer = null;
+    pushPortfolioToRemoteSync({ silent: true });
+  }, typeof delayMs === 'number' ? delayMs : 2200);
+}
+
+function triggerAutoRemotePullIfDue() {
+  if (!isRemoteAutoSyncEnabled()) return;
+  var key = getSavedRemoteSyncKey();
+  if (!key || key.length < 8) return;
+  var nowMs = Date.now();
+  if (nowMs - _remoteLastAutoPullMs < 15000) return;
+  _remoteLastAutoPullMs = nowMs;
+  pullPortfolioFromRemoteSync({ silent: true });
+}
+
 document.addEventListener('DOMContentLoaded', function() {
+  initRemoteSyncUi();
+  var syncKeyInp = document.getElementById('remoteSyncKeyInput');
+  if (syncKeyInp) {
+    syncKeyInp.addEventListener('change', function() {
+      saveRemoteSyncKeyToLocal(this.value);
+      initRemoteSyncUi();
+      if (isRemoteAutoSyncEnabled() && String(this.value || '').trim().length >= 8) {
+        pullPortfolioFromRemoteSync({ silent: true });
+      }
+    });
+  }
+  var autoSyncChk = document.getElementById('remoteAutoSyncToggle');
+  if (autoSyncChk) {
+    autoSyncChk.addEventListener('change', function() {
+      setRemoteAutoSyncEnabled(this.checked);
+      initRemoteSyncUi();
+      if (this.checked) {
+        triggerAutoRemotePullIfDue();
+        showToast('자동 동기화가 켜졌습니다');
+      } else {
+        showToast('자동 동기화가 꺼졌습니다 (수동 버튼 사용)');
+      }
+    });
+  }
+  var btnToggleKeyVis = document.getElementById('btnToggleSyncKeyVis');
+  if (btnToggleKeyVis && syncKeyInp) {
+    btnToggleKeyVis.addEventListener('click', function() {
+      var isPwd = syncKeyInp.type === 'password';
+      syncKeyInp.type = isPwd ? 'text' : 'password';
+      btnToggleKeyVis.textContent = isPwd ? '숨김' : '표시';
+    });
+  }
+  var btnGenKey = document.getElementById('btnGenSyncKey');
+  if (btnGenKey && syncKeyInp) {
+    btnGenKey.addEventListener('click', function() {
+      var newKey = generateRandomSyncKey();
+      syncKeyInp.type = 'text';
+      syncKeyInp.value = newKey;
+      saveRemoteSyncKeyToLocal(newKey);
+      if (btnToggleKeyVis) btnToggleKeyVis.textContent = '숨김';
+      renderRemoteSyncStatusUi('새 키 생성됨', '생성된 전용 키를 다른 기기에도 동일하게 입력하면 자동 동기화가 연결됩니다.', true);
+      showToast('새 전용 키가 생성되어 이 기기에 저장되었습니다');
+      scheduleAutoRemotePush(400);
+    });
+  }
+  var btnPushSync = document.getElementById('btnPushRemoteSync');
+  if (btnPushSync) btnPushSync.addEventListener('click', function() { pushPortfolioToRemoteSync({ silent: false }); });
+  var btnPullSync = document.getElementById('btnPullRemoteSync');
+  if (btnPullSync) btnPullSync.addEventListener('click', function() { pullPortfolioFromRemoteSync({ silent: false }); });
+
+  document.addEventListener('visibilitychange', function() {
+    if (document.visibilityState === 'visible') {
+      triggerAutoRemotePullIfDue();
+    }
+  });
+  window.addEventListener('focus', function() {
+    triggerAutoRemotePullIfDue();
+  });
+
+  if (typeof window !== 'undefined' && typeof saveState === 'function' && !window._quantAutoSyncWrappedSaveState) {
+    var origSaveState = saveState;
+    window._quantAutoSyncWrappedSaveState = true;
+    saveState = function() {
+      var ret = origSaveState.apply(this, arguments);
+      scheduleAutoRemotePush(2200);
+      return ret;
+    };
+  }
+
   document.getElementById('btnSyncMarket').addEventListener('click', function() { syncMarketData(true); });
   document.getElementById('divTaxRate').addEventListener('change', function() { saveState(); renderAll(); });
 
