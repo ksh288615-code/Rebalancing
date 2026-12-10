@@ -3116,3 +3116,315 @@ document.addEventListener('DOMContentLoaded', function() {
   if (typeof setTradeSide === 'function') setTradeSide('BUY');
   syncMarketData(false);
 });
+/* === v42 Screenshot OCR Auto-Input === */
+function compressImageToBase64(file, maxDim, quality) {
+  return new Promise(function(resolve, reject) {
+    var reader = new FileReader();
+    reader.onerror = function() { reject(new Error('이미지를 읽을 수 없습니다')); };
+    reader.onload = function(evt) {
+      var img = new Image();
+      img.onerror = function() { reject(new Error('올바른 이미지 파일이 아닙니다')); };
+      img.onload = function() {
+        var w = img.width || 1000;
+        var h = img.height || 1000;
+        var limit = maxDim || 1400;
+        if (w > limit || h > limit) {
+          if (w >= h) {
+            h = Math.round((h * limit) / w);
+            w = limit;
+          } else {
+            w = Math.round((w * limit) / h);
+            h = limit;
+          }
+        }
+        var canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        var ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, w, h);
+        var dataUrl = canvas.toDataURL('image/jpeg', quality || 0.82);
+        resolve({ dataUrl: dataUrl, mimeType: 'image/jpeg' });
+      };
+      img.src = evt.target.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function guessBucketForOcrItem(nameStr, symStr) {
+  var buckets = Array.isArray(state.buckets) ? state.buckets : [];
+  if (!buckets.length) return '';
+  var comb = (String(nameStr || '') + ' ' + String(symStr || '')).toUpperCase();
+  var rules = [
+    { re: /(CASH_KRW|CASH_USD|현금|예수금)/i, bRe: /(현금|예수금|대기|CASH)/i },
+    { re: /(GOLD|KRX_GOLD|411060|금현물|GLD|IAU)/i, bRe: /(금|GOLD|헤지|안전)/i },
+    { re: /(GPIQ|GPIX|JEPI|JEPQ|QYLD|441680|커버드콜|인컴)/i, bRe: /(커버드콜|인컴|월배당)/i },
+    { re: /(SCHD|452360|배당다우|배당성장|VIG)/i, bRe: /(배당성장|배당)/i },
+    { re: /(QLD|QQQ|QQQM|TQQQ|NVDA|MSFT|AAPL|나스닥|반도체)/i, bRe: /(나스닥|성장|기술|반도체)/i }
+  ];
+  for (var i = 0; i < rules.length; i++) {
+    if (rules[i].re.test(comb)) {
+      var found = buckets.find(function(b) { return b && rules[i].bRe.test(String(b.key || '')); });
+      if (found) return found.key;
+    }
+  }
+  return buckets[0].key;
+}
+
+function renderOcrReviewRows(items) {
+  var box = document.getElementById('ocrReviewBox');
+  var listEl = document.getElementById('ocrReviewList');
+  var titleEl = document.getElementById('ocrReviewTitle');
+  if (!box || !listEl) return;
+
+  if (!Array.isArray(items) || !items.length) {
+    box.style.display = 'none';
+    return;
+  }
+
+  if (titleEl) titleEl.textContent = 'AI 인식 완료 (' + items.length + '개 종목) · 틀린 숫자만 터치해 수정하세요';
+  var buckets = Array.isArray(state.buckets) ? state.buckets : [];
+
+  listEl.innerHTML = items.map(function(it, idx) {
+    var guessedBucket = guessBucketForOcrItem(it.name, it.symbol);
+    var bOpts = buckets.map(function(b) {
+      return '<option value="' + b.key + '"' + (b.key === guessedBucket ? ' selected' : '') + '>' + b.key + '</option>';
+    }).join('');
+    var safeName = String(it.name || '').replace(/"/g, '&quot;');
+    var safeSym = String(it.symbol || '').replace(/"/g, '&quot;');
+    var isUsd = it.currency === 'USD';
+
+    return (
+      '<div class="ocr-review-row" data-ocrrow="' + idx + '">' +
+        '<div class="ocr-review-head">' +
+          '<input type="checkbox" class="ocr-row-chk" checked />' +
+          '<input type="text" class="inline-inp ocr-row-name" value="' + safeName + '" placeholder="종목명" style="flex:1.2; font-weight:800; background:#ffffff;" />' +
+          '<input type="text" class="inline-inp ocr-row-sym" value="' + safeSym + '" placeholder="티커(선택)" style="width:82px; background:#ffffff;" />' +
+        '</div>' +
+        '<div class="ocr-review-grid">' +
+          '<div><label>버킷</label><select class="inline-inp ocr-row-bucket">' + bOpts + '</select></div>' +
+          '<div><label>수량</label><input type="number" class="inline-inp ocr-row-qty" value="' + (Number(it.qty) || 0) + '" step="any" min="0" /></div>' +
+          '<div><label>평단가</label><input type="number" class="inline-inp ocr-row-avg" value="' + (Number(it.avgBuyPrice) || 0) + '" step="any" min="0" /></div>' +
+          '<div><label>통화</label><select class="inline-inp ocr-row-cur">' +
+            '<option value="KRW"' + (!isUsd ? ' selected' : '') + '>KRW</option>' +
+            '<option value="USD"' + (isUsd ? ' selected' : '') + '>USD</option>' +
+          '</select></div>' +
+        '</div>' +
+      '</div>'
+    );
+  }).join('');
+
+  box.style.display = 'block';
+}
+
+async function handleOcrImageUpload(file) {
+  if (!file) return;
+  var statusEl = document.getElementById('ocrStatusText');
+  var previewWrap = document.getElementById('ocrPreviewWrap');
+  var previewImg = document.getElementById('ocrPreviewImg');
+  var reviewBox = document.getElementById('ocrReviewBox');
+  var pickBtn = document.getElementById('btnPickOcrImage');
+
+  if (reviewBox) reviewBox.style.display = 'none';
+  if (statusEl) {
+    statusEl.style.display = 'block';
+    statusEl.style.color = '#1d4ed8';
+    statusEl.textContent = '이미지 압축 및 AI 분석 중... (약 3~5초 소요)';
+  }
+  if (pickBtn) { pickBtn.disabled = true; pickBtn.textContent = 'AI 분석 중...'; }
+
+  try {
+    var compressed = await compressImageToBase64(file, 1400, 0.82);
+    if (previewImg && previewWrap) {
+      previewImg.src = compressed.dataUrl;
+      previewWrap.style.display = 'block';
+    }
+
+    var res = await fetch('/api/ocr', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      cache: 'no-store',
+      body: JSON.stringify({
+        imageBase64: compressed.dataUrl,
+        mimeType: compressed.mimeType
+      })
+    });
+    var data = await res.json();
+    if (!res.ok || !data || !data.ok) {
+      throw new Error((data && data.error) || ('HTTP ' + res.status));
+    }
+
+    if (!data.items || !data.items.length) {
+      if (statusEl) {
+        statusEl.style.color = '#b45309';
+        statusEl.textContent = '인식된 보유 종목이 없습니다. 잔고 화면이 잘 보이게 다시 캡처해 주세요.';
+      }
+      return;
+    }
+
+    if (statusEl) {
+      statusEl.style.color = '#047857';
+      statusEl.textContent = '✓ ' + data.items.length + '개 종목을 인식했습니다. 아래 내용을 확인하고 일괄 등록을 눌러주세요.';
+    }
+    renderOcrReviewRows(data.items);
+  } catch (err) {
+    if (statusEl) {
+      statusEl.style.color = '#b91c1c';
+      statusEl.textContent = '인식 실패: ' + (err && err.message ? err.message : '오류가 발생했습니다');
+    }
+    showToast('스크린샷 인식 실패: ' + (err && err.message ? err.message : '오류'));
+  } finally {
+    if (pickBtn) { pickBtn.disabled = false; pickBtn.textContent = '📷 계좌 캡처 이미지 선택'; }
+  }
+}
+
+async function applyOcrReviewedItems() {
+  var listEl = document.getElementById('ocrReviewList');
+  var applyBtn = document.getElementById('btnApplyOcrItems');
+  if (!listEl) return;
+
+  var rows = Array.prototype.slice.call(listEl.querySelectorAll('.ocr-review-row'));
+  var selected = rows.filter(function(r) {
+    var chk = r.querySelector('.ocr-row-chk');
+    return chk && chk.checked;
+  });
+  if (!selected.length) {
+    showToast('등록할 종목을 1개 이상 선택해 주세요');
+    return;
+  }
+
+  var acctTypeEl = document.getElementById('ocrDefaultAccount');
+  var customAcctEl = document.getElementById('ocrCustomAccount');
+  var accountType = resolveAccountCategory((acctTypeEl && acctTypeEl.value) || '일반계좌');
+  var customAccount = String((customAcctEl && customAcctEl.value) || '').trim();
+  var finalAccount = customAccount ? (customAccount + ' · ' + accountType) : accountType;
+  var fx = Number(state.fxRate) || 1327.73;
+
+  if (applyBtn) { applyBtn.disabled = true; applyBtn.textContent = '종목 코드 확인 및 등록 중...'; }
+
+  var addedCount = 0;
+  try {
+    for (var i = 0; i < selected.length; i++) {
+      var row = selected[i];
+      var nameVal = String((row.querySelector('.ocr-row-name') && row.querySelector('.ocr-row-name').value) || '').trim();
+      var symVal = String((row.querySelector('.ocr-row-sym') && row.querySelector('.ocr-row-sym').value) || '').trim().toUpperCase();
+      var bucketVal = (row.querySelector('.ocr-row-bucket') && row.querySelector('.ocr-row-bucket').value) || (state.buckets[0] && state.buckets[0].key) || '나스닥 성장';
+      var qtyVal = parseFloat((row.querySelector('.ocr-row-qty') && row.querySelector('.ocr-row-qty').value) || '0');
+      var avgVal = parseFloat((row.querySelector('.ocr-row-avg') && row.querySelector('.ocr-row-avg').value) || '0');
+      var curVal = (row.querySelector('.ocr-row-cur') && row.querySelector('.ocr-row-cur').value) === 'USD' ? 'USD' : 'KRW';
+
+      if ((!nameVal && !symVal) || isNaN(qtyVal) || qtyVal <= 0) continue;
+
+      var queryKey = symVal || nameVal;
+      var resolved = resolveTickerInput(queryKey);
+      if (!resolved.matchedKnown && queryKey) {
+        var searched = await lookupTickerFromSearch(queryKey);
+        if (searched) resolved = searched;
+      }
+      var finalSym = resolved.symbol || symVal || nameVal.toUpperCase();
+      var isCashItem = isCashSymbol(finalSym);
+      var isGold1g = isPhysicalGoldSymbol(finalSym);
+      var isUsd = isCashItem ? (finalSym === 'CASH_USD' || curVal === 'USD') : (!isGold1g && curVal === 'USD');
+      var finalCurrency = isUsd ? 'USD' : 'KRW';
+      var unitPrice = isCashItem ? getCashUnitPrice(finalSym) : (avgVal > 0 ? avgVal : 1);
+      var addPrincipalKRW = Math.round(qtyVal * unitPrice * (isUsd ? fx : 1));
+      var guessedDiv = guessDividendInfo(finalSym, nameVal || resolved.name, bucketVal);
+      var displayName = nameVal || resolved.name || finalSym;
+
+      var existing = state.holdings.find(function(h) {
+        if (!h) return false;
+        var hSym = String(h.symbol || h.id || '').toUpperCase().trim();
+        return hSym === finalSym && getHoldingAccountCategory(h) === accountType;
+      });
+
+      if (existing) {
+        var prevCost = (Number(existing.qty) || 0) * (Number(existing.avgBuyPrice) || Number(existing.price) || 0);
+        var nextQty = Number(((Number(existing.qty) || 0) + qtyVal).toFixed(6));
+        existing.qty = nextQty;
+        if (!isCashItem && nextQty > 0) {
+          existing.avgBuyPrice = Number(((prevCost + qtyVal * unitPrice) / nextQty).toFixed(4));
+        }
+        existing.principalKRW = getHoldingPrincipalKRW(existing, fx) + addPrincipalKRW;
+        existing.bucket = bucketVal;
+        existing.account = finalAccount;
+        existing.accountCategory = accountType;
+        if (isCashItem) markCashHoldingChanged(existing, qtyVal, isUsd, '캡처 자동 추가', '');
+        else markHoldingTradeChanged(existing, qtyVal, '캡처 자동 추가');
+      } else {
+        var newObj = {
+          id: (isCashItem ? 'CASH_' : 'OCR_') + finalSym + '_' + Date.now() + '_' + i,
+          symbol: finalSym,
+          name: displayName,
+          bucket: bucketVal,
+          account: finalAccount,
+          accountCategory: accountType,
+          currency: finalCurrency,
+          qty: qtyVal,
+          price: unitPrice,
+          avgBuyPrice: unitPrice,
+          principalKRW: addPrincipalKRW,
+          divYield: isCashItem ? 0 : guessedDiv.divYield,
+          divFreq: isCashItem ? 'none' : guessedDiv.divFreq,
+          builtIn: false
+        };
+        if (isCashItem) markCashHoldingChanged(newObj, qtyVal, isUsd, '캡처 자동 등록', '');
+        else markHoldingTradeChanged(newObj, qtyVal, '캡처 자동 등록');
+        state.holdings.push(newObj);
+      }
+
+      if (!isCashItem && isIsaAccountName(accountType) && addPrincipalKRW > 0) {
+        adjustAnnualIsaDeposit(addPrincipalKRW);
+      }
+      addedCount++;
+    }
+
+    if (addedCount > 0) {
+      saveState();
+      populateTradeSelect();
+      renderAll();
+      var reviewBox = document.getElementById('ocrReviewBox');
+      var previewWrap = document.getElementById('ocrPreviewWrap');
+      var statusEl = document.getElementById('ocrStatusText');
+      if (reviewBox) reviewBox.style.display = 'none';
+      if (previewWrap) previewWrap.style.display = 'none';
+      if (statusEl) statusEl.style.display = 'none';
+      syncMarketData(false);
+      showToast(addedCount + '개 종목이 내 자산에 일괄 등록되었습니다');
+    } else {
+      showToast('등록할 유효한 종목이 없습니다');
+    }
+  } finally {
+    if (applyBtn) { applyBtn.disabled = false; applyBtn.textContent = '선택 종목 내 자산에 일괄 등록'; }
+  }
+}
+
+document.addEventListener('DOMContentLoaded', function() {
+  var pickBtn = document.getElementById('btnPickOcrImage');
+  var fileInp = document.getElementById('ocrScreenshotInput');
+  var clearBtn = document.getElementById('btnClearOcrReview');
+  var applyBtn = document.getElementById('btnApplyOcrItems');
+
+  if (pickBtn && fileInp) {
+    pickBtn.addEventListener('click', function() {
+      fileInp.value = '';
+      fileInp.click();
+    });
+    fileInp.addEventListener('change', function(e) {
+      var f = e.target && e.target.files && e.target.files[0];
+      if (f) handleOcrImageUpload(f);
+    });
+  }
+  if (clearBtn) {
+    clearBtn.addEventListener('click', function() {
+      var reviewBox = document.getElementById('ocrReviewBox');
+      var previewWrap = document.getElementById('ocrPreviewWrap');
+      var statusEl = document.getElementById('ocrStatusText');
+      if (reviewBox) reviewBox.style.display = 'none';
+      if (previewWrap) previewWrap.style.display = 'none';
+      if (statusEl) statusEl.style.display = 'none';
+    });
+  }
+  if (applyBtn) {
+    applyBtn.addEventListener('click', applyOcrReviewedItems);
+  }
+});
