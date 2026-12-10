@@ -808,9 +808,10 @@ function renderAll() {
     var hasMixedCash = !!p.hasCashInBucket;
     var cashMeta = isPureCash && p.cashMeta ? p.cashMeta : null;
     var sig = evaluateBuyActionSignal(p);
-    var isOpen = !!expandedPriorityKeys[p.key];
     var isTrimActive = !isPureCash && !hasMixedCash && p.sellRecommend && sig.level === 'SELL';
     var hasBuyAlloc = !isPureCash && !isTrimActive && p.eligible && p.allocKRW > 0;
+    var defaultOpen = hasBuyAlloc || isTrimActive;
+    var isOpen = expandedPriorityKeys.hasOwnProperty(p.key) ? !!expandedPriorityKeys[p.key] : defaultOpen;
     var itemClass = (isTrimActive ? 'trim-alert ' : (hasBuyAlloc ? 'top-pick has-alloc ' : (!p.eligible ? 'hold-pick ' : 'wait-pick '))) +
       (isOpen ? 'is-expanded' : 'is-compact');
     var tagClass = isTrimActive ? 'tag-trim' : (rankNum === 1 && p.eligible ? 'tag-top' : '');
@@ -925,11 +926,44 @@ function renderAll() {
       }
     }
 
+    var quickSellBtnHtml = '';
+    if (isTrimActive) {
+      var topSellCand = p.sellCandidates && p.sellCandidates[0];
+      var qsHolding = null;
+      if (topSellCand) {
+        qsHolding = (state.holdings || []).find(function(x) {
+          if (!x || isCashHoldingItem(x)) return false;
+          var xSym = String(x.symbol || x.id || '').toUpperCase().trim();
+          return x.bucket === p.key && xSym === String(topSellCand.symbol || '').toUpperCase().trim() &&
+            String(x.account || '일반계좌') === String(topSellCand.account || '일반계좌');
+        }) || (state.holdings || []).find(function(x) {
+          if (!x || isCashHoldingItem(x)) return false;
+          var xSym = String(x.symbol || x.id || '').toUpperCase().trim();
+          return x.bucket === p.key && xSym === String(topSellCand.symbol || '').toUpperCase().trim();
+        });
+      }
+      if (!qsHolding) {
+        qsHolding = (state.holdings || []).find(function(x) {
+          return x && !isCashHoldingItem(x) && x.bucket === p.key && (Number(x.qty) || 0) > 0;
+        });
+      }
+      if (qsHolding) {
+        var qsAmt = Number(p.trimAmountKRW) || 0;
+        quickSellBtnHtml =
+          '<button type="button" class="btn-main btn-sell-mode" data-quicksellid="' + qsHolding.id + '" data-quicksellamt="' + qsAmt + '" style="margin-top:8px; padding:7px 10px; font-size:0.75rem;">' +
+            qsHolding.name + (qsAmt > 0 ? (' · ' + formatKRW(qsAmt)) : '') + ' 매도 기록 →' +
+          '</button>';
+      }
+    }
+
     return (
       '<div class="priority-item ' + itemClass + '" data-priokey="' + encodeURIComponent(p.key) + '">' +
         '<div class="p-head">' +
           '<div><span class="p-tag ' + tagClass + '">' + tagText + '</span><span class="p-name">' + p.key + '</span></div>' +
-          '<span class="p-score">' + (isPureCash ? '대기 실탄' : (p.score + '점 · ' + p.volLabel)) + '</span>' +
+          '<span class="p-score">' +
+            '<span>' + (isPureCash ? '대기 실탄' : (p.score + '점 · ' + p.volLabel)) + '</span>' +
+            '<span class="p-chev-pill">' + (isOpen ? '접기' : '상세') + '<span class="p-chev-icon">▼</span></span>' +
+          '</span>' +
         '</div>' +
         '<div class="p-compact-row">' +
           statLineHtml +
@@ -959,11 +993,13 @@ function renderAll() {
               : '') +
             sellDetailHtml +
             quickBuyBtnHtml +
+            quickSellBtnHtml +
           '</div>' +
         '</div>' +
       '</div>'
     );
   }).join('');
+  if (typeof syncToggleAllPrioBtnLabel === 'function') syncToggleAllPrioBtnLabel();
 
   renderBucketDonut(totals, grandTotal);
 
@@ -1180,6 +1216,7 @@ function renderAll() {
               '<div class="h-edit-field"><label>계좌 유형</label><select class="hold-input" data-id="' + h.id + '" data-field="account">' + acctOpts + '</select></div>' +
               '<div class="h-edit-field"><label>계좌명 (선택)</label><input type="text" class="hold-input" data-id="' + h.id + '" data-field="customAccount" value="' + getCustomAccountNameOnly(h).replace(/"/g, '&quot;') + '" placeholder="예: 토스, KB" /></div>' +
               '<div class="h-edit-field"><label>보유 수량 (' + unitLabel + ')</label><input type="number" class="hold-input" data-id="' + h.id + '" data-field="qty" value="' + h.qty + '" step="any" /></div>' +
+              '<div class="h-edit-field"><label>매수 평단가 (' + (h.currency === 'USD' ? '$' : '원') + ')</label><input type="number" class="hold-input" data-id="' + h.id + '" data-field="avgBuyPrice" value="' + (Number(h.avgBuyPrice) || effPrice || 0) + '" step="any" min="0" /></div>' +
               '<div class="h-edit-field"><label>연 배당률 (%)</label><input type="number" class="hold-input" data-id="' + h.id + '" data-field="divYield" value="' + (h.divYield || 0) + '" step="0.1" min="0" max="100" /></div>' +
               '<div class="h-edit-field"><label>배당 주기</label><select class="hold-input" data-id="' + h.id + '" data-field="divFreq">' +
                 '<option value="monthly"' + (freq === 'monthly' ? ' selected' : '') + '>월배당</option>' +
@@ -1252,12 +1289,15 @@ function setTradeSide(side) {
   if (btnSell) btnSell.className = 'side-btn' + (activeTradeSide === 'SELL' ? ' active-sell' : '');
   if (ratioRow) ratioRow.style.display = activeTradeSide === 'SELL' ? 'flex' : 'none';
   if (amtHelper) amtHelper.style.display = activeTradeSide === 'BUY' ? 'flex' : 'none';
+  var cashLbl = document.getElementById('tradeUseCashLabel');
   if (activeTradeSide === 'SELL') {
     if (qtyLbl) qtyLbl.textContent = '매도 수량';
-    if (submitBtn) { submitBtn.textContent = '매도 반영 및 현금 합산'; submitBtn.classList.add('btn-sell-mode'); }
+    if (cashLbl) cashLbl.textContent = '매도 대금을 보유 현금에 합산';
+    if (submitBtn) { submitBtn.textContent = '매도 반영 및 비중 재계산'; submitBtn.classList.add('btn-sell-mode'); }
     updateSellPreview();
   } else {
     if (qtyLbl) qtyLbl.textContent = '매수 수량';
+    if (cashLbl) cashLbl.textContent = '보유 현금에서 자동 차감';
     if (submitBtn) { submitBtn.textContent = '매수 반영 및 비중 재계산'; submitBtn.classList.remove('btn-sell-mode'); }
     updateBuyPreview();
   }
@@ -1291,10 +1331,17 @@ function updateSellPreview() {
 
   box.style.display = 'block';
   var unitTxt = h.currency === 'USD' ? '평단 $' + avgCost.toFixed(2) + ' → 매도 $' + sellPrice.toFixed(2) : '평단 ' + Math.round(avgCost).toLocaleString('ko-KR') + '원 → 매도 ' + Math.round(sellPrice).toLocaleString('ko-KR') + '원';
+  var useCashElSell = document.getElementById('tradeUseCashToggle');
+  var useCashSell = !useCashElSell || !!useCashElSell.checked;
+  var sellCashLine = !isCashSymbol(symU)
+    ? (useCashSell
+        ? ('<div>매도 현금 합산 예정: <b style="color:#047857;">' + proceedsTxt + '</b></div>')
+        : '<div style="color:#64748b;">매도 현금 합산: <b>미적용</b> (체크 해제 · 외부 출금/수동 관리)</div>')
+    : '';
   box.innerHTML =
     '<div>계좌: <b>' + getCleanAccountBadgeText(h) + '</b> · 보유 <b>' + maxQty + '</b> · ' + unitTxt + '</div>' +
     overWarnHtml +
-    (!isCashSymbol(symU) ? ('<div>매도 현금 합산 예정: <b style="color:#047857;">' + proceedsTxt + '</b></div>') : '') +
+    sellCashLine +
     '<div>예상 실현손익: <b style="color:' + (gainKRW >= 0 ? '#b91c1c' : '#1d4ed8') + ';">' + (gainKRW > 0 ? '+' : '') + formatKRW(gainKRW) + '</b></div>';
 }
 
@@ -1785,12 +1832,74 @@ function getSyncContentSignature(payloadObj) {
 function renderRemoteSyncStatusUi(statusLabel, detailText, isConnected) {
   var badge = document.getElementById('remoteSyncStatusBadge');
   var meta = document.getElementById('remoteSyncMetaText');
+  var topPill = document.getElementById('topCloudSyncPill');
   if (badge) {
     badge.textContent = statusLabel || '대기';
     badge.style.color = isConnected ? '#047857' : '#64748b';
   }
+  if (topPill) {
+    var isErr = String(statusLabel || '').indexOf('오류') !== -1;
+    var shortTxt = isErr ? '☁ 오류' : (isConnected ? (isRemoteAutoSyncEnabled() ? '☁ 자동동기화' : '☁ 연결됨') : '☁ 미연결');
+    topPill.textContent = shortTxt;
+    topPill.classList.toggle('is-connected', !!isConnected && !isErr);
+    topPill.classList.toggle('is-error', isErr);
+  }
   if (meta && detailText) {
     meta.textContent = detailText;
+  }
+}
+
+function consumeSyncKeyFromUrlIfPresent() {
+  try {
+    var extractedKey = '';
+    var hashStr = String(window.location.hash || '');
+    var mHash = hashStr.match(/synckey=([^&]+)/i);
+    if (mHash && mHash[1]) extractedKey = decodeURIComponent(mHash[1]).trim();
+
+    if (!extractedKey && window.location.search) {
+      var params = new URLSearchParams(window.location.search);
+      var qKey = params.get('synckey');
+      if (qKey) extractedKey = String(qKey).trim();
+    }
+
+    if (extractedKey && extractedKey.length >= 8) {
+      saveRemoteSyncKeyToLocal(extractedKey);
+      setRemoteAutoSyncEnabled(true);
+      var inp = document.getElementById('remoteSyncKeyInput');
+      if (inp) inp.value = extractedKey;
+      if (window.history && typeof window.history.replaceState === 'function') {
+        var cleanUrl = window.location.origin + window.location.pathname;
+        window.history.replaceState(null, '', cleanUrl);
+      }
+      return extractedKey;
+    }
+  } catch (e) {}
+  return '';
+}
+
+function copyTextToClipboardSafe(text) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    return navigator.clipboard.writeText(text).then(function() { return true; }).catch(function() {
+      return fallbackCopyText(text);
+    });
+  }
+  return Promise.resolve(fallbackCopyText(text));
+}
+
+function fallbackCopyText(text) {
+  try {
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    var ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return !!ok;
+  } catch (e) {
+    return false;
   }
 }
 
@@ -1998,7 +2107,20 @@ function triggerAutoRemotePullIfDue() {
 }
 
 document.addEventListener('DOMContentLoaded', function() {
+  var importedUrlSyncKey = consumeSyncKeyFromUrlIfPresent();
   initRemoteSyncUi();
+  if (importedUrlSyncKey) {
+    showToast('링크의 전용 키가 자동 연결되었습니다 · 클라우드 불러오는 중...');
+    setTimeout(function() { pullPortfolioFromRemoteSync({ silent: false }); }, 250);
+  }
+  var topCloudPill = document.getElementById('topCloudSyncPill');
+  if (topCloudPill) {
+    topCloudPill.addEventListener('click', function() {
+      var rSync = document.getElementById('radio-sync');
+      if (rSync) rSync.checked = true;
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+  }
   var syncKeyInp = document.getElementById('remoteSyncKeyInput');
   if (syncKeyInp) {
     syncKeyInp.addEventListener('change', function() {
@@ -2041,6 +2163,26 @@ document.addEventListener('DOMContentLoaded', function() {
       renderRemoteSyncStatusUi('새 키 생성됨', '생성된 전용 키를 다른 기기에도 동일하게 입력하면 자동 동기화가 연결됩니다.', true);
       showToast('새 전용 키가 생성되어 이 기기에 저장되었습니다');
       scheduleAutoRemotePush(400);
+    });
+  }
+  var btnCopyKey = document.getElementById('btnCopySyncKey');
+  if (btnCopyKey) {
+    btnCopyKey.addEventListener('click', function() {
+      var k = getSavedRemoteSyncKey();
+      if (!k || k.length < 8) { showToast('먼저 8자 이상의 전용 키를 입력하거나 생성해 주세요'); return; }
+      copyTextToClipboardSafe(k).then(function() { showToast('전용 키가 클립보드에 복사되었습니다'); });
+    });
+  }
+  var btnCopyLink = document.getElementById('btnCopySyncLink');
+  if (btnCopyLink) {
+    btnCopyLink.addEventListener('click', function() {
+      var k = getSavedRemoteSyncKey();
+      if (!k || k.length < 8) { showToast('먼저 8자 이상의 전용 키를 입력하거나 생성해 주세요'); return; }
+      saveRemoteSyncKeyToLocal(k);
+      var linkUrl = window.location.origin + window.location.pathname + '#synckey=' + encodeURIComponent(k);
+      copyTextToClipboardSafe(linkUrl).then(function() {
+        showToast('연결 링크 복사 완료 · 모바일에서 열면 전용 키가 자동 적용됩니다');
+      });
     });
   }
   var btnPushSync = document.getElementById('btnPushRemoteSync');
@@ -2246,14 +2388,81 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         return;
       }
+      var qsBtn = e.target.closest('[data-quicksellid]');
+      if (qsBtn) {
+        e.stopPropagation();
+        var qsId = qsBtn.getAttribute('data-quicksellid');
+        var qsAmtKRW = Number(qsBtn.getAttribute('data-quicksellamt')) || 0;
+        var qsH = (state.holdings || []).find(function(x) { return x && x.id === qsId; });
+        if (qsH) {
+          var rTradeSellEl = document.getElementById('radio-trade');
+          if (rTradeSellEl) rTradeSellEl.checked = true;
+          setTradeSide('SELL');
+          var tSelSell = document.getElementById('tradeTicker');
+          if (tSelSell) {
+            tSelSell.value = qsH.id;
+            prefillTradePrice();
+          }
+          var fxNowSell = Number(state.fxRate) || 1327.73;
+          var sellPriceNow = Number(qsH.price) || 0;
+          var unitKrwSell = qsH.currency === 'USD' ? (sellPriceNow * fxNowSell) : sellPriceNow;
+          var qtySellInp = document.getElementById('tradeQty');
+          if (qtySellInp && qsAmtKRW > 0 && unitKrwSell > 0) {
+            var estSellQty = Math.min(Number(qsH.qty) || 0, Number((qsAmtKRW / unitKrwSell).toFixed(4)));
+            if (estSellQty > 0) qtySellInp.value = estSellQty;
+          }
+          refreshTradePreview();
+          var formTitleSellEl = document.getElementById('tradeFormTitle');
+          if (formTitleSellEl && typeof formTitleSellEl.scrollIntoView === 'function') {
+            setTimeout(function() { formTitleSellEl.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 60);
+          }
+          showToast(qsH.name + (qsAmtKRW > 0 ? (' ' + formatKRW(qsAmtKRW)) : '') + ' 매도 입력이 채워졌습니다');
+        }
+        return;
+      }
       if (e.target.closest('a, button, input, select')) return;
       var card = e.target.closest('[data-priokey]');
       if (!card) return;
       var pKey = decodeURIComponent(card.getAttribute('data-priokey') || '');
       if (!pKey) return;
-      expandedPriorityKeys[pKey] = !expandedPriorityKeys[pKey];
-      card.classList.toggle('is-expanded', !!expandedPriorityKeys[pKey]);
-      card.classList.toggle('is-compact', !expandedPriorityKeys[pKey]);
+      var nextOpen = !card.classList.contains('is-expanded');
+      expandedPriorityKeys[pKey] = nextOpen;
+      card.classList.toggle('is-expanded', nextOpen);
+      card.classList.toggle('is-compact', !nextOpen);
+      var pill = card.querySelector('.p-chev-pill');
+      if (pill) pill.innerHTML = (nextOpen ? '접기' : '상세') + '<span class="p-chev-icon">▼</span>';
+      syncToggleAllPrioBtnLabel();
+    });
+  }
+
+  function syncToggleAllPrioBtnLabel() {
+    var btn = document.getElementById('btnToggleAllPrioDetails');
+    var list = document.getElementById('priorityList');
+    if (!btn || !list) return;
+    var cards = list.querySelectorAll('.priority-item');
+    if (!cards.length) return;
+    var allExpanded = Array.prototype.every.call(cards, function(c) { return c.classList.contains('is-expanded'); });
+    btn.textContent = allExpanded ? '상세 전체 접기' : '상세 전체 펼치기';
+  }
+
+  var btnToggleAllPrio = document.getElementById('btnToggleAllPrioDetails');
+  if (btnToggleAllPrio) {
+    btnToggleAllPrio.addEventListener('click', function() {
+      var list = document.getElementById('priorityList');
+      if (!list) return;
+      var cards = list.querySelectorAll('.priority-item[data-priokey]');
+      if (!cards.length) return;
+      var allExpanded = Array.prototype.every.call(cards, function(c) { return c.classList.contains('is-expanded'); });
+      var nextState = !allExpanded;
+      cards.forEach(function(c) {
+        var k = decodeURIComponent(c.getAttribute('data-priokey') || '');
+        if (k) expandedPriorityKeys[k] = nextState;
+        c.classList.toggle('is-expanded', nextState);
+        c.classList.toggle('is-compact', !nextState);
+        var pill = c.querySelector('.p-chev-pill');
+        if (pill) pill.innerHTML = (nextState ? '접기' : '상세') + '<span class="p-chev-icon">▼</span>';
+      });
+      syncToggleAllPrioBtnLabel();
     });
   }
 
@@ -2470,6 +2679,14 @@ document.addEventListener('DOMContentLoaded', function() {
     if (chip) applySellRatio(parseFloat(chip.getAttribute('data-sellratio')));
   });
 
+  var tradeDateDefaultEl = document.getElementById('tradeDate');
+  if (tradeDateDefaultEl && !tradeDateDefaultEl.value && typeof getTodayDateStr === 'function') {
+    tradeDateDefaultEl.value = getTodayDateStr();
+  }
+  var tradeUseCashChkEl = document.getElementById('tradeUseCashToggle');
+  if (tradeUseCashChkEl) {
+    tradeUseCashChkEl.addEventListener('change', refreshTradePreview);
+  }
   document.getElementById('btnModeBuy').addEventListener('click', function() { setTradeSide('BUY'); });
   document.getElementById('btnModeSell').addEventListener('click', function() { setTradeSide('SELL'); });
   document.getElementById('tradeTicker').addEventListener('change', prefillTradePrice);
@@ -2703,6 +2920,7 @@ document.addEventListener('DOMContentLoaded', function() {
           var aSel = boxEl.querySelector('.hold-input[data-field="account"]');
           var caInp = boxEl.querySelector('.hold-input[data-field="customAccount"]');
           var qInp = boxEl.querySelector('.hold-input[data-field="qty"]');
+          var avgInp = boxEl.querySelector('.hold-input[data-field="avgBuyPrice"]');
           var dyInp = boxEl.querySelector('.hold-input[data-field="divYield"]');
           var slInp = boxEl.querySelector('.hold-input[data-field="stopLossPct"]');
           var dfSel = boxEl.querySelector('.hold-input[data-field="divFreq"]');
@@ -2724,6 +2942,13 @@ document.addEventListener('DOMContentLoaded', function() {
           var fxApply = Number(state.fxRate) || 1327.73;
           var multApply = targetH.currency === 'USD' ? fxApply : 1;
 
+          if (avgInp && !isCashSymbol(symApply)) {
+            var avgNumApply = parseFloat(avgInp.value);
+            if (!isNaN(avgNumApply) && avgNumApply >= 0) {
+              targetH.avgBuyPrice = Number(avgNumApply.toFixed(4));
+            }
+          }
+
           if (qInp) {
             var qNumApply = parseFloat(qInp.value);
             if (!isNaN(qNumApply) && qNumApply >= 0) {
@@ -2744,6 +2969,8 @@ document.addEventListener('DOMContentLoaded', function() {
                 else if (Math.abs(dQApply) > 1e-9) markHoldingTradeChanged(targetH, dQApply, '수량 직접 수정');
               }
             }
+          } else if (avgInp && !isCashSymbol(symApply)) {
+            targetH.principalKRW = Math.round((Number(targetH.qty) || 0) * (Number(targetH.avgBuyPrice) || 0) * multApply);
           }
 
           if (dyInp && !isCashSymbol(symApply)) {

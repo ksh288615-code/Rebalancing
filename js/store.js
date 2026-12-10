@@ -1474,9 +1474,13 @@ function updateBuyPreview() {
         ? ('1단위 기준: <b>' + usdText + ' <span style="color:#64748b;">(약 ' + krwText + ')</span></b> · 수량 입력 시 합산')
         : ('1단위 기준: <b>' + krwText + ' <span style="color:#64748b;">(약 ' + usdText + ')</span></b> · 수량 입력 시 합산'));
 
+  var useCashEl = document.getElementById('tradeUseCashToggle');
+  var useCash = !useCashEl || !!useCashEl.checked;
   var st = getMatchingCashHoldingStatus(h.account || '일반계좌', h.currency || 'KRW', hasQtyInput ? totalUnitAmt : 0, getHoldingAccountCategory(h));
   var cashLine = '';
-  if (!st.hasHolding) {
+  if (!useCash) {
+    cashLine = '<div style="color:#64748b;">현금 차감: <b>미적용</b> (체크 해제 · 신규 입금/외부 자금 매수로 기록)</div>';
+  } else if (!st.hasHolding) {
     cashLine = '<div style="color:#64748b;">현금 차감: <b>미적용</b> (' + getHoldingAccountCategory(h) + ' 현금 미등록 · 매수만 반영)</div>';
   } else if (!hasQtyInput) {
     cashLine = '<div style="color:#475569;">보유 현금: <b>' + formatCashShortAmt(st.availableQty, st.isUsd) + '</b> · 수량 입력 시 차감 예정 확인</div>';
@@ -2386,7 +2390,22 @@ function submitTrade() {
   var price = isCashItem ? getCashUnitPrice(symU) : rawPrice;
   if (!qty || qty <= 0 || (!isCashItem && (!price || price <= 0))) { showToast('수량과 체결 단가를 입력해 주세요'); return; }
 
-  var now = new Date(), dateStr = (now.getMonth() + 1) + '/' + now.getDate() + ' ' + String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+  var now = new Date();
+  var todayYmd = getTodayDateStr();
+  var tradeDateInp = document.getElementById('tradeDate');
+  var rawTradeDate = tradeDateInp && tradeDateInp.value ? String(tradeDateInp.value).trim() : '';
+  var logYear = now.getFullYear();
+  var dateStr = (now.getMonth() + 1) + '/' + now.getDate() + ' ' + String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+  if (/^\d{4}-\d{2}-\d{2}$/.test(rawTradeDate)) {
+    var dParts = rawTradeDate.split('-');
+    var parsedYr = parseInt(dParts[0], 10);
+    if (!isNaN(parsedYr) && parsedYr >= 2000 && parsedYr <= 2100) logYear = parsedYr;
+    if (rawTradeDate !== todayYmd) {
+      dateStr = rawTradeDate + ' (소급)';
+    }
+  }
+  var useCashEl = document.getElementById('tradeUseCashToggle');
+  var useCash = !useCashEl || !!useCashEl.checked;
   var fx = Number(state.fxRate) || 1327.73, mult = h.currency === 'USD' ? fx : 1;
   var acctCat = getHoldingAccountCategory(h);
   var acctBadge = formatAccountBadgeText(h);
@@ -2399,7 +2418,7 @@ function submitTrade() {
     var reducedPrincipalKRW = Math.round(prevPrincipal * sellRatio);
     var realizedGainKRW = isCashItem ? 0 : Math.round((price - avgCost) * qty * mult);
     var proceedsUnit = qty * price;
-    var cashCredit = !isCashItem
+    var cashCredit = (!isCashItem && useCash)
       ? creditProceedsToCashHolding(h.account || acctCat, h.currency || 'KRW', proceedsUnit, h.bucket, fx, h.name, acctCat)
       : null;
 
@@ -2412,7 +2431,7 @@ function submitTrade() {
     }
 
     state.logs.unshift({
-      logId: Date.now(), side: 'SELL', year: now.getFullYear(), date: dateStr, tickerId: h.id, name: h.name,
+      logId: Date.now(), side: 'SELL', year: logYear, date: dateStr, tickerId: h.id, name: h.name,
       account: h.account || acctCat, accountCategory: acctCat, currency: h.currency, qty: qty, price: price,
       avgBuyPrice: avgCost, realizedGainKRW: realizedGainKRW, deltaPrincipalKRW: -reducedPrincipalKRW,
       cgtSubject: isOverseasCgtSubject(h),
@@ -2425,7 +2444,7 @@ function submitTrade() {
       var cashToastAmt = formatCashShortAmt(cashCredit.addedQty, h.currency === 'USD');
       showToast(h.name + ' 매도 완료 · ' + cashToastAmt + ' 현금 합산');
     } else {
-      showToast(h.name + ' (' + acctBadge + ') -' + qty + ' 매도 완료');
+      showToast(h.name + ' (' + acctBadge + ') -' + qty + ' 매도 완료' + (!useCash ? ' (현금 미합산)' : ''));
     }
   } else {
     var prevAvg = Number(h.avgBuyPrice) || Number(h.price) || price, prevQty = Number(h.qty) || 0;
@@ -2433,7 +2452,7 @@ function submitTrade() {
     var addedPrincipalKRW = Math.round(qty * price * mult);
     var nextQty = Number((prevQty + qty).toFixed(6));
     var buyUnitAmt = qty * price;
-    var cashDeduct = !isCashItem
+    var cashDeduct = (!isCashItem && useCash)
       ? deductCashForBuyHolding(h.account || acctCat, h.currency || 'KRW', buyUnitAmt, fx, h.name, acctCat)
       : null;
 
@@ -2446,14 +2465,14 @@ function submitTrade() {
       markHoldingTradeChanged(h, qty, '매수 반영 · ' + buyPriceDisp);
     }
 
-    var isIsaTrade = !isCashItem && isIsaAccountName(acctCat);
+    var isIsaTrade = !isCashItem && isIsaAccountName(acctCat) && logYear === now.getFullYear();
     var prevIsaBal = Math.max(0, Math.round(Number(state.isaInitialBalanceKRW) || 0));
     if (isIsaTrade) adjustAnnualIsaDeposit(addedPrincipalKRW);
     var nextIsaBal = Math.max(0, Math.round(Number(state.isaInitialBalanceKRW) || 0));
     var isaBalDelta = isIsaTrade ? Math.max(0, nextIsaBal - prevIsaBal) : 0;
 
     state.logs.unshift({
-      logId: Date.now(), side: 'BUY', year: now.getFullYear(), date: dateStr, tickerId: h.id, name: h.name,
+      logId: Date.now(), side: 'BUY', year: logYear, date: dateStr, tickerId: h.id, name: h.name,
       account: h.account || acctCat, accountCategory: acctCat, currency: h.currency, qty: qty, price: price,
       prevAvgBuyPrice: prevAvg, deltaPrincipalKRW: addedPrincipalKRW,
       isaAnnualAddedKRW: isIsaTrade ? addedPrincipalKRW : 0,
@@ -2613,6 +2632,18 @@ function updateHoldingDirect(id, field, val) {
     }
     saveState(); renderAll();
     showToast(h.name + (h.stopLossPct ? (' 개별 손절 기준 -' + h.stopLossPct + '% 적용') : ' 기본 손절 기준 사용'));
+    return;
+  }
+  else if (field === 'avgBuyPrice') {
+    if (isCashSymbol(symU)) return;
+    var avgNum = parseFloat(val);
+    if (isNaN(avgNum) || avgNum < 0) return;
+    var fxAvg = Number(state.fxRate) || 1327.73;
+    var multAvg = h.currency === 'USD' ? fxAvg : 1;
+    h.avgBuyPrice = Number(avgNum.toFixed(4));
+    h.principalKRW = Math.round((Number(h.qty) || 0) * h.avgBuyPrice * multAvg);
+    saveState(); populateTradeSelect(); renderAll();
+    showToast(h.name + ' 평단가 및 투입 원금이 반영되었습니다');
     return;
   }
   else if (field === 'qty' || field === 'divYield') {

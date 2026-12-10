@@ -178,7 +178,12 @@ body.pc-mode .sync-page-grid { display: grid; grid-template-columns: 1fr 1fr; ga
 .p-tag.tag-top { background: var(--positive-soft); color: var(--positive); }
 .p-tag.tag-trim { background: var(--negative-soft); color: var(--negative); }
 .p-name { font-size: 0.88rem; font-weight: 800; margin-left: 5px; color: var(--text); }
-.p-score { font-size: 0.72rem; font-weight: 700; color: var(--subtext); white-space: nowrap; }
+.p-score { font-size: 0.72rem; font-weight: 700; color: var(--subtext); white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; }
+.p-chev-pill { display: inline-flex; align-items: center; gap: 2px; font-size: 0.65rem; font-weight: 800; color: var(--subtext); background: var(--surface); border: 1px solid var(--border); border-radius: 99px; padding: 1px 6px; transition: all 0.15s ease; }
+.priority-item:hover .p-chev-pill { border-color: var(--accent); color: var(--accent); }
+.priority-item.is-expanded .p-chev-pill { background: var(--accent-soft); border-color: #bfdbfe; color: var(--accent); }
+.p-chev-icon { display: inline-block; font-size: 0.6rem; transition: transform 0.15s ease; }
+.priority-item.is-expanded .p-chev-icon { transform: rotate(180deg); }
 
 .p-compact-row {
   display: flex;
@@ -799,4 +804,71 @@ body.pc-mode .manual-card {
   #btnToggleLayoutMode {
     display: none !important;
   }
+}
+
+/* === v40 Usability Upgrades === */
+.sync-cloud-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 0.66rem;
+  font-weight: 800;
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 99px;
+  padding: 2px 7px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+.sync-cloud-pill:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.sync-cloud-pill.is-connected {
+  background: var(--positive-soft);
+  color: var(--positive);
+  border-color: #a7f3d0;
+}
+.sync-cloud-pill.is-error {
+  background: var(--negative-soft);
+  color: var(--negative);
+  border-color: #fecaca;
+}
+.trade-opt-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 9px;
+  padding: 7px 10px;
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+.trade-cash-chk {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--text);
+  cursor: pointer;
+  margin: 0;
+}
+.trade-date-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--subtext);
+  margin: 0;
+}
+.trade-date-wrap input[type="date"] {
+  font-size: 0.72rem;
+  padding: 3px 6px;
+  background: var(--card);
 }
