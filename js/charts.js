@@ -14,8 +14,8 @@ function isPcLayoutMode() {
 
 function getCrispChartWidth(containerEl, pcFallback, mobileFallback) {
   var w = containerEl && containerEl.clientWidth ? Math.round(containerEl.clientWidth) : 0;
-  if (w >= 260) return w;
-  return isPcLayoutMode() ? (pcFallback || 560) : (mobileFallback || 460);
+  if (w >= 260) return Math.min(w, isPcLayoutMode() ? 680 : 480);
+  return isPcLayoutMode() ? (pcFallback || 440) : (mobileFallback || 440);
 }
 var latestPortfolioSnapshot = { grandTotal: 0, totalPrincipalKRW: 0, annualNetDivKRW: 0, currentWeightGapScore: 0 };
 
@@ -321,7 +321,7 @@ function renderDividendCalendarChart(divInfo) {
   if (!box) return;
   var series = divInfo.monthlyNetSeries || [], maxVal = Math.max.apply(null, series);
   if (!maxVal || maxVal <= 0) { box.innerHTML = ''; return; }
-  var isPc = isPcLayoutMode(); var W = getCrispChartWidth(box, 540, 460), H = isPc ? 116 : 98, padL = 10, padR = 10, padT = 18, padB = 22, plotW = W - padL - padR, plotH = H - padT - padB;
+  var isPc = isPcLayoutMode(); var W = getCrispChartWidth(box, 440, 440), H = isPc ? 104 : 98, padL = 10, padR = 10, padT = 18, padB = 22, plotW = W - padL - padR, plotH = H - padT - padB;
   var colW = plotW / 12, barW = colW * 0.58;
   var curIdx = (divInfo.curMonth || 1) - 1;
   var selIdx = (divInfo.selectedMonth || divInfo.curMonth || 1) - 1;
@@ -595,7 +595,7 @@ function renderProjectionChart(snap) {
     return;
   }
 
-  var isPc = isPcLayoutMode(); var W = getCrispChartWidth(container, 540, 460); projectionSvgWidth = W; var H = isPc ? 176 : 148, padL = 10, padR = 64, padT = 18, padB = 22, plotW = W - padL - padR, plotH = H - padT - padB;
+  var isPc = isPcLayoutMode(); var W = getCrispChartWidth(container, 440, 440); projectionSvgWidth = W; var H = isPc ? 156 : 148, padL = 10, padR = 60, padT = 18, padB = 22, plotW = W - padL - padR, plotH = H - padT - padB;
   var allVals = [];
   ptsData.forEach(function(d) { allVals.push(d.curAsset, d.targetAsset, d.hybridAsset, d.principal); });
   var minV = Math.min.apply(null, allVals), maxV = Math.max.apply(null, allVals);
@@ -724,7 +724,7 @@ function renderAssetHistoryChart(currentPrincipalKRW) {
   }
 
   var first = hist[0], last = hist[hist.length - 1], prev = hist.length >= 2 ? hist[hist.length - 2] : first;
-  var isPc = isPcLayoutMode(); var W = getCrispChartWidth(container, 540, 460); assetHistorySvgWidth = W; var H = isPc ? 176 : 148, padL = 10, padR = 64, padT = 18, padB = 22, plotW = W - padL - padR, plotH = H - padT - padB;
+  var isPc = isPcLayoutMode(); var W = getCrispChartWidth(container, 440, 440); assetHistorySvgWidth = W; var H = isPc ? 156 : 148, padL = 10, padR = 60, padT = 18, padB = 22, plotW = W - padL - padR, plotH = H - padT - padB;
 
   if (activeHistoryMode === 'BUCKETS_PNL') {
     if (legendEl) {
@@ -865,13 +865,13 @@ function buildSparklineSVG(bars) {
 function buildCandlestickSVG(bars, chartKey, customW) {
   if (!bars || bars.length < 2) return '<div class="empty-state" style="height:155px; display:flex; align-items:center; justify-content:center;">차트 데이터를 불러오는 중입니다.</div>';
   var isPc = isPcLayoutMode();
-  var W = customW || (isPc ? 960 : 460), H = isPc ? 240 : 164, padL = 8, padR = isPc ? 60 : 52, padT = 12, padB = 20, plotW = W - padL - padR, plotH = H - padT - padB;
+  var W = customW || (isPc ? 680 : 460), H = isPc ? 210 : 164, padL = 8, padR = isPc ? 58 : 52, padT = 12, padB = 20, plotW = W - padL - padR, plotH = H - padT - padB;
   var minP = Infinity, maxP = -Infinity;
   bars.forEach(function(b) { if (b.l < minP) minP = b.l; if (b.h > maxP) maxP = b.h; });
   if (minP === maxP) { minP *= 0.99; maxP *= 1.01; }
   var span = maxP - minP; minP -= span * 0.05; maxP += span * 0.05;
   function yOf(val) { return padT + ((maxP - val) / (maxP - minP)) * plotH; }
-  var step = plotW / bars.length, candleW = Math.max(2.6, Math.min(7.5, step * 0.6)), maPts = [];
+  var step = plotW / bars.length, candleW = Math.max(2.8, Math.min(isPc ? 10.5 : 7.5, step * 0.62)), maPts = [];
   for (var i = 19; i < bars.length; i++) {
     var sum = 0; for (var j = i - 19; j <= i; j++) sum += bars[j].c;
     maPts.push((padL + i * step + step / 2).toFixed(1) + ',' + yOf(sum / 20).toFixed(1));
@@ -896,7 +896,7 @@ function buildRsiSVG(bars, chartKey, customW) {
   if (bars && bars.length) bars.forEach(function(b, idx) { if (typeof b.rsi === 'number' && !isNaN(b.rsi)) pts.push({ idx: idx, val: b.rsi }); });
   if (pts.length < 2) return '<div class="empty-state" style="height:76px; display:flex; align-items:center; justify-content:center; margin-top:4px;">RSI(14) 차트 데이터를 불러오는 중입니다.</div>';
   var isPc = isPcLayoutMode();
-  var W = customW || (isPc ? 960 : 460), H = isPc ? 94 : 76, padL = 8, padR = isPc ? 60 : 52, padT = 8, padB = 8, plotW = W - padL - padR, plotH = H - padT - padB, step = plotW / bars.length;
+  var W = customW || (isPc ? 680 : 460), H = isPc ? 84 : 76, padL = 8, padR = isPc ? 58 : 52, padT = 8, padB = 8, plotW = W - padL - padR, plotH = H - padT - padB, step = plotW / bars.length;
   function yRsi(v) { return padT + ((100 - Math.max(0, Math.min(100, v))) / 100) * plotH; }
   var y70 = yRsi(70).toFixed(1), y30 = yRsi(30).toFixed(1);
   var guideSvg = '<line x1="' + padL + '" y1="' + y70 + '" x2="' + (W - padR) + '" y2="' + y70 + '" stroke="#dc2626" stroke-width="0.8" stroke-dasharray="2,3" opacity="0.65" /><text x="' + (W - padR + 4) + '" y="' + (Number(y70) + 3) + '" fill="#dc2626" font-size="8.5">70</text><line x1="' + padL + '" y1="' + y30 + '" x2="' + (W - padR) + '" y2="' + y30 + '" stroke="#047857" stroke-width="0.8" stroke-dasharray="2,3" opacity="0.7" /><text x="' + (W - padR + 4) + '" y="' + (Number(y30) + 3) + '" fill="#047857" font-size="8.5">30</text>';
@@ -919,10 +919,10 @@ function updateChartCrosshair(chartKey, clientX) {
   if (!stage || !hud) return;
   var rect = stage.getBoundingClientRect();
   if (!rect.width) return;
-  var W = meta.w || (isPcLayoutMode() ? 960 : 460);
-  var H = meta.h || (isPcLayoutMode() ? 240 : 164);
+  var W = meta.w || (isPcLayoutMode() ? 680 : 460);
+  var H = meta.h || (isPcLayoutMode() ? 210 : 164);
   var svgX = (Math.max(0, Math.min(rect.width, clientX - rect.left)) / rect.width) * W;
-  var padL = 8, padR = isPcLayoutMode() ? 60 : 52, padT = 12, padB = 20, plotW = W - padL - padR, plotH = H - padT - padB;
+  var padL = 8, padR = isPcLayoutMode() ? 58 : 52, padT = 12, padB = 20, plotW = W - padL - padR, plotH = H - padT - padB;
   var idx = Math.min(meta.bars.length - 1, Math.max(0, Math.floor(Math.max(0, Math.min(1, (svgX - padL) / plotW)) * meta.bars.length)));
   var b = meta.bars[idx];
   if (!b) return;
@@ -969,8 +969,8 @@ function getLatestQuoteForChartSpec(sp, lastBar) {
 
 function renderChartCardHTML(sp, cData) {
   var bars = cData[sp.key] || (sp.fallbackKey ? cData[sp.fallbackKey] : null) || [];
-  var chartW = isPcLayoutMode() ? 960 : 460;
-  var chartH = isPcLayoutMode() ? 240 : 164;
+  var chartW = isPcLayoutMode() ? 680 : 460;
+  var chartH = isPcLayoutMode() ? 210 : 164;
   chartMetaByKey[sp.key] = { bars: bars, unit: sp.unit, w: chartW, h: chartH };
   var lastBar = bars.length ? bars[bars.length - 1] : null, prevBar = bars.length >= 2 ? bars[bars.length - 2] : lastBar;
   var curVal = getLatestQuoteForChartSpec(sp, lastBar), prevVal = prevBar ? prevBar.c : curVal;

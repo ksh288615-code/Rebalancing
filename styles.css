@@ -777,6 +777,10 @@ body.pc-mode #chartsContainer .chart-item {
 body.pc-mode #chartsContainer .chart-item.is-open {
   grid-column: 1 / -1;
 }
+body.pc-mode #chartsContainer .chart-item.is-open .chart-detail {
+  max-width: 720px;
+  margin: 0 auto;
+}
 body.pc-mode #chartsContainer .chart-item.is-open .plot-svg,
 body.pc-mode #chartsContainer .chart-item.is-open .rsi-svg {
   height: auto;

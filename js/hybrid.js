@@ -780,7 +780,8 @@ function scoreHybridAsset(asset, targetWeight, currentBucketWeight, volType) {
 
   var safeTarget = Number(targetWeight) > 0 ? Number(targetWeight) : 25;
   var weightGapRatio = (safeTarget - currentBucketWeight) / safeTarget;
-  var weightScore = weightGapRatio * 50 * profile.wWeight;
+  var targetSizeFactor = Math.min(1, Math.max(0.25, safeTarget / 10));
+  var weightScore = weightGapRatio * 50 * profile.wWeight * targetSizeFactor;
 
   var denom = Math.max(5, 50 - profile.rsiLow);
   var rawRsiRatio = rsi < 50 ? (50 - rsi) / denom : 0;
@@ -896,7 +897,8 @@ function computePortfolioPriority(buckets, totalPortfolioValue, isaStatus, conce
       weightedRsiScore = fallbackScored.rsiScore;
     }
 
-    var bucketWeightScore = isZeroTarget ? 0 : (((targetWeight - currentWeight) / Math.max(1, targetWeight)) * 50 * bucketProfile.wWeight);
+    var bucketSizeFactor = Math.min(1, Math.max(0.25, targetWeight / 10));
+    var bucketWeightScore = isZeroTarget ? 0 : (((targetWeight - currentWeight) / Math.max(1, targetWeight)) * 50 * bucketProfile.wWeight * bucketSizeFactor);
     var isaAllBlocked = assets.length > 0 && rankedAssets.every(function(ra) { return !!ra.isaBlockedByLimit; });
     var bucketIsaAdj = (isaStatus && isaStatus.exceedsLimit && isaAllBlocked) ? -12 : 0;
     var switchAdj = 0;
@@ -1286,7 +1288,7 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
       targetPct: targetPct, val: val, principal: principal, retPct: retPct, pct: pct, gapPct: gapPct,
       rsi: rsi, bb: ind.bb, isOver30: isOver30, isOverReturn: isOverReturn, sellReasons: sellReasons,
       sellRecommend: sellRecommend, suppressSellForDilution: suppressSellForDilution, trimAmountKRW: trimAmountKRW,
-      extremeOversold: !isPureCashBucket && !bioAdverse && (rsi <= volProfile.rsiLow || fng <= 30),
+      extremeOversold: !isPureCashBucket && !bioAdverse && (rsi <= volProfile.rsiLow || (fng <= 30 && rsi <= 45)),
       eligible: eligible, score: unifiedScore,
       buyCandidates: buyCandidates,
       sellCandidates: sellCandidates

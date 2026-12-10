@@ -817,7 +817,8 @@ function renderAll() {
     var tagText = isPureCash
       ? (cashMeta ? cashMeta.badge : sig.badge)
       : (isTrimActive ? '매도·현금확보' : (!p.eligible ? sig.badge : rankNum + '위 · ' + sig.badge));
-    var bSign = p.retPct > 0 ? '+' : '';
+    var cleanRetPct = Math.abs(Number(p.retPct) || 0) < 0.05 ? 0 : Number(p.retPct);
+    var bSign = cleanRetPct > 0 ? '+' : '';
 
     var rightBadgeHtml = isPureCash
       ? '<span class="p-hold-pill">' + ((cashMeta && cashMeta.shortTag) || sig.shortTag || '실탄 유지') + '</span>'
@@ -825,7 +826,7 @@ function renderAll() {
           ? '<span class="p-hold-pill">현금확보 ' + formatKRW(p.trimAmountKRW) + '</span>'
           : (p.eligible && p.allocKRW > 0
               ? '<span class="p-alloc-pill">' + formatKRW(p.allocKRW) + '</span>'
-              : '<span class="p-hold-pill">' + (p.bioAdverse ? '주의 보류' : (hasMixedCash ? (sig.shortTag || '현금 포함') : ((p.sellRecommend || p.suppressSellForDilution) ? '적립 희석' : '관망/보류'))) + '</span>'));
+              : '<span class="p-hold-pill">' + (p.bioAdverse ? '주의 보류' : (hasMixedCash ? (sig.shortTag || '현금 포함') : ((p.sellRecommend || p.suppressSellForDilution) ? '적립 희석' : ((p.eligible && (sig.level === 'STRONG_BUY' || sig.level === 'BUY')) ? '다음 순위' : '관망/보류')))) + '</span>'));
 
     var topBuy = p.buyCandidates && p.buyCandidates[0];
     var buyPickHtml = (!isPureCash && !isTrimActive && p.eligible && topBuy)
@@ -894,7 +895,7 @@ function renderAll() {
 
     var statLineHtml = isPureCash
       ? ('<span><b>' + p.pct.toFixed(1) + '%</b> / ' + p.targetPct.toFixed(0) + '% · 보유 <b>' + formatKRW(p.val) + '</b></span>')
-      : ('<span>' + pctDisplayHtml + ' / ' + p.targetPct.toFixed(0) + '% · RSI ' + p.rsi + ' · <b>' + bSign + p.retPct.toFixed(1) + '%</b></span>');
+      : ('<span>' + pctDisplayHtml + ' / ' + p.targetPct.toFixed(0) + '% · RSI ' + p.rsi + ' · <b>' + bSign + cleanRetPct.toFixed(1) + '%</b></span>');
 
     var quickBuyBtnHtml = '';
     if (hasBuyAlloc) {
