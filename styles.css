@@ -872,3 +872,38 @@ body.pc-mode .manual-card {
   padding: 3px 6px;
   background: var(--card);
 }
+
+/* === v41 Sync Bar Mobile Overlap Fix === */
+.sync-bar {
+  flex-wrap: wrap;
+  row-gap: 7px;
+}
+.sync-bar-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.sync-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+@media (max-width: 600px) {
+  .sync-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .sync-bar-left {
+    justify-content: space-between;
+    width: 100%;
+  }
+  .sync-bar-actions {
+    width: 100%;
+    justify-content: flex-end;
+    margin-left: 0;
+  }
+}
