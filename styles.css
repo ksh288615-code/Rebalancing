@@ -76,17 +76,20 @@ body {
 .tax-pill input:focus { outline: none; color: var(--accent); }
 
 .tab-radio { display: none; }
-.nav-tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; background: var(--surface); border: 1px solid var(--border); border-radius: 11px; padding: 3px; margin-bottom: 12px; position: sticky; top: 6px; z-index: 40; backdrop-filter: blur(8px); }
-.nav-tab { display: block; text-align: center; padding: 8px 4px; font-size: 0.76rem; font-weight: 700; color: var(--muted); border-radius: 8px; cursor: pointer; user-select: none; white-space: nowrap; transition: background-color 0.15s, color 0.15s; }
+.nav-tabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 3px; background: var(--surface); border: 1px solid var(--border); border-radius: 11px; padding: 3px; margin-bottom: 12px; position: sticky; top: 6px; z-index: 40; backdrop-filter: blur(8px); }
+.nav-tab { display: block; text-align: center; padding: 8px 2px; font-size: 0.71rem; font-weight: 700; color: var(--muted); border-radius: 8px; cursor: pointer; user-select: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: background-color 0.15s, color 0.15s; }
 #radio-priority:checked ~ .nav-tabs label[for="radio-priority"],
 #radio-trade:checked ~ .nav-tabs label[for="radio-trade"],
 #radio-portfolio:checked ~ .nav-tabs label[for="radio-portfolio"],
-#radio-charts:checked ~ .nav-tabs label[for="radio-charts"] { background: var(--card); color: var(--text); box-shadow: 0 1px 3px rgba(15, 23, 42, 0.09); }
+#radio-charts:checked ~ .nav-tabs label[for="radio-charts"],
+#radio-sync:checked ~ .nav-tabs label[for="radio-sync"] { background: var(--card); color: var(--text); box-shadow: 0 1px 3px rgba(15, 23, 42, 0.09); }
 .tab-panel { display: none; }
 #radio-priority:checked ~ #panel-priority { display: block; }
 #radio-trade:checked ~ #panel-trade { display: block; }
 #radio-portfolio:checked ~ #panel-portfolio { display: block; }
 #radio-charts:checked ~ #panel-charts { display: block; }
+#radio-sync:checked ~ #panel-sync { display: block; }
+body.pc-mode .sync-page-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
 
 .filter-strip { display: flex; gap: 5px; margin-bottom: 10px; overflow-x: auto; padding-bottom: 2px; }
 .filter-chip { background: var(--surface); color: var(--subtext); border: 1px solid var(--border); border-radius: 99px; padding: 5px 10px; font-size: 0.72rem; font-weight: 700; cursor: pointer; white-space: nowrap; }

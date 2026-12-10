@@ -13,7 +13,7 @@
   <link rel="icon" type="image/png" href="./icon-512.png" />
   <link rel="apple-touch-icon" href="./icon-512.png" />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
-  <link rel="stylesheet" href="./styles.css?v=20261210_v36" />
+  <link rel="stylesheet" href="./styles.css?v=20261210_v38" />
 </head>
 <body>
 
@@ -80,12 +80,14 @@
   <input type="radio" name="mainTab" id="radio-trade" class="tab-radio" />
   <input type="radio" name="mainTab" id="radio-portfolio" class="tab-radio" />
   <input type="radio" name="mainTab" id="radio-charts" class="tab-radio" />
+  <input type="radio" name="mainTab" id="radio-sync" class="tab-radio" />
 
   <nav class="nav-tabs">
     <label for="radio-priority" class="nav-tab">우선순위</label>
     <label for="radio-trade" class="nav-tab">매수·매도</label>
     <label for="radio-portfolio" class="nav-tab">내 자산</label>
     <label for="radio-charts" class="nav-tab">일봉차트</label>
+    <label for="radio-sync" class="nav-tab">동기화·백업</label>
   </nav>
 
   <!-- TAB 1: PRIORITY -->
@@ -221,6 +223,18 @@
           <button type="button" class="filter-chip" data-biocat="일반">일반</button>
         </div>
         <div id="biotechNewsList"></div>
+      </div>
+
+      <div class="panel-card" style="margin-top:12px; margin-bottom:0; padding:12px;">
+        <div class="panel-header">
+          <h3 class="panel-title">현황 요약 · AI 평가 질문 복사</h3>
+          <span style="font-size:0.69rem; font-weight:700; color:#64748b;">현재 상태 기준</span>
+        </div>
+        <div style="display:flex; gap:8px; align-items:center;">
+          <button type="button" class="btn-ghost" style="flex:1; padding:10px 12px; margin-top:2px;" id="btnCopyReport">요약 텍스트 복사</button>
+          <button type="button" class="btn-main" style="flex:1.4;" id="btnCopyAiPrompt">AI 평가 질문 복사</button>
+        </div>
+        <textarea id="copyBox" class="code-area" readonly></textarea>
       </div>
       </div>
       </div>
@@ -465,61 +479,7 @@
       <button type="button" class="btn-main" id="btnAddCustomStock">종목 등록</button>
     </div>
 
-        <div class="panel-card" data-psec="MANAGE">
-      <div class="panel-header">
-        <h2 class="panel-title">전용 키 기기 동기화 (PC ↔ 모바일)</h2>
-        <span id="remoteSyncStatusBadge" style="font-size:0.68rem; font-weight:700; color:#64748b;">미연결</span>
-      </div>
-      <div class="field-group" style="margin-bottom:6px;">
-        <label for="remoteSyncKeyInput">나만 쓰는 전용 키 (8자 이상 · 기기별 로컬 저장)</label>
-        <div style="display:flex; gap:6px; align-items:center;">
-          <input type="password" id="remoteSyncKeyInput" class="field-input" style="flex:1; min-width:0;" placeholder="예: my_kr_sync_9f8a7c6e5d..." autocomplete="off" />
-          <button type="button" class="btn-ghost" id="btnToggleSyncKeyVis">표시</button>
-          <button type="button" class="btn-ghost" id="btnGenSyncKey">랜덤생성</button>
-        </div>
-      </div>
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; padding:6px 8px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px;">
-        <label style="display:inline-flex; align-items:center; gap:6px; font-size:0.72rem; font-weight:800; color:#0f172a; cursor:pointer; margin:0;">
-          <input type="checkbox" id="remoteAutoSyncToggle" checked />
-          <span>자동 동기화 (변경 시 자동 올리기 · 앱 열기/복귀 시 불러오기)</span>
-        </label>
-      </div>
-      <div style="display:flex; gap:8px; margin-bottom:6px;">
-        <button type="button" class="btn-main" style="flex:1; margin-top:0; padding:8px;" id="btnPushRemoteSync">클라우드 올리기 (↑)</button>
-        <button type="button" class="btn-ghost" style="flex:1; padding:8px; font-size:0.78rem; color:#0f172a; border-color:#94a3b8;" id="btnPullRemoteSync">클라우드 불러오기 (↓)</button>
-      </div>
-      <div id="remoteSyncMetaText" style="font-size:0.68rem; color:#64748b; line-height:1.4;">
-        차트·뉴스 캐시를 제외한 핵심 자산/버킷/체결/적립/ISA/추이 데이터를 전용 키로 주고받습니다.
-      </div>
-    </div>
-
-        <div class="panel-card" data-psec="MANAGE">
-      <div class="panel-header">
-        <h2 class="panel-title">현황 요약 복사</h2>
-      </div>
-      <div style="display:flex; gap:8px; align-items:center;">
-        <button type="button" class="btn-ghost" style="flex:1; padding:10px 12px; margin-top:2px;" id="btnCopyReport">요약 텍스트 복사</button>
-        <button type="button" class="btn-main" style="flex:1.4;" id="btnCopyAiPrompt">AI 평가 질문 복사</button>
-      </div>
-      <textarea id="copyBox" class="code-area" readonly></textarea>
-    </div>
-
-        <div class="panel-card" data-psec="MANAGE">
-      <div class="panel-header">
-        <h2 class="panel-title">백업 및 복원</h2>
-      </div>
-      <div style="display:flex; gap:8px; margin-bottom:6px;">
-        <button type="button" class="btn-ghost" style="flex:1; padding:8px;" id="btnExportJson">백업 코드 복사</button>
-        <button type="button" class="btn-main" style="flex:1; margin-top:0; padding:8px;" id="btnImportJson">코드 복원</button>
-      </div>
-      <div style="display:flex; gap:8px; margin-bottom:8px;">
-        <button type="button" class="btn-ghost" style="flex:1; padding:7px;" id="btnDownloadJsonFile">파일 저장 (.json)</button>
-        <button type="button" class="btn-ghost" style="flex:1; padding:7px;" id="btnUploadJsonFile">파일 불러오기</button>
-        <input type="file" id="backupJsonFileInput" accept=".json,application/json" style="display:none;" />
-      </div>
-      <textarea id="backupJsonBox" class="code-area" style="display:block; height:78px;" placeholder="JSON 백업 코드"></textarea>
-    </div>
-      </div>
+              </div>
       <div class="pc-port-col pc-port-col-right">
         <div class="panel-card" data-psec="BUCKETS">
       <div class="panel-header">
@@ -649,6 +609,61 @@
     <div id="chartsContainer"></div>
   </section>
 
+  <!-- TAB 5: SYNC & BACKUP -->
+  <section id="panel-sync" class="tab-panel">
+    <div class="panel-card" style="padding:11px 12px; margin-bottom:10px; background:#f8fafc;">
+      <div style="font-size:0.74rem; font-weight:800; color:#0f172a; margin-bottom:2px;">기기 동기화 · 백업 및 복원</div>
+      <div style="font-size:0.69rem; color:#64748b; line-height:1.4;">
+        전용 키 자동/수동 동기화, JSON 파일/코드 백업·복원, 현황 요약을 한곳에서 관리합니다.
+      </div>
+    </div>
+    <div class="sync-page-grid">
+<div class="panel-card" data-syncsec="1">
+      <div class="panel-header">
+        <h2 class="panel-title">전용 키 기기 동기화 (PC ↔ 모바일)</h2>
+        <span id="remoteSyncStatusBadge" style="font-size:0.68rem; font-weight:700; color:#64748b;">미연결</span>
+      </div>
+      <div class="field-group" style="margin-bottom:6px;">
+        <label for="remoteSyncKeyInput">나만 쓰는 전용 키 (8자 이상 · 기기별 로컬 저장)</label>
+        <div style="display:flex; gap:6px; align-items:center;">
+          <input type="password" id="remoteSyncKeyInput" class="field-input" style="flex:1; min-width:0;" placeholder="예: my_kr_sync_9f8a7c6e5d..." autocomplete="off" />
+          <button type="button" class="btn-ghost" id="btnToggleSyncKeyVis">표시</button>
+          <button type="button" class="btn-ghost" id="btnGenSyncKey">랜덤생성</button>
+        </div>
+      </div>
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; padding:6px 8px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px;">
+        <label style="display:inline-flex; align-items:center; gap:6px; font-size:0.72rem; font-weight:800; color:#0f172a; cursor:pointer; margin:0;">
+          <input type="checkbox" id="remoteAutoSyncToggle" checked />
+          <span>자동 동기화 (변경 시 자동 올리기 · 앱 열기/복귀 시 불러오기)</span>
+        </label>
+      </div>
+      <div style="display:flex; gap:8px; margin-bottom:6px;">
+        <button type="button" class="btn-main" style="flex:1; margin-top:0; padding:8px;" id="btnPushRemoteSync">클라우드 올리기 (↑)</button>
+        <button type="button" class="btn-ghost" style="flex:1; padding:8px; font-size:0.78rem; color:#0f172a; border-color:#94a3b8;" id="btnPullRemoteSync">클라우드 불러오기 (↓)</button>
+      </div>
+      <div id="remoteSyncMetaText" style="font-size:0.68rem; color:#64748b; line-height:1.4;">
+        차트·뉴스 캐시를 제외한 핵심 자산/버킷/체결/적립/ISA/추이 데이터를 전용 키로 주고받습니다.
+      </div>
+    </div>
+
+        <div class="panel-card" data-syncsec="1">
+      <div class="panel-header">
+        <h2 class="panel-title">백업 및 복원</h2>
+      </div>
+      <div style="display:flex; gap:8px; margin-bottom:6px;">
+        <button type="button" class="btn-ghost" style="flex:1; padding:8px;" id="btnExportJson">백업 코드 복사</button>
+        <button type="button" class="btn-main" style="flex:1; margin-top:0; padding:8px;" id="btnImportJson">코드 복원</button>
+      </div>
+      <div style="display:flex; gap:8px; margin-bottom:8px;">
+        <button type="button" class="btn-ghost" style="flex:1; padding:7px;" id="btnDownloadJsonFile">파일 저장 (.json)</button>
+        <button type="button" class="btn-ghost" style="flex:1; padding:7px;" id="btnUploadJsonFile">파일 불러오기</button>
+        <input type="file" id="backupJsonFileInput" accept=".json,application/json" style="display:none;" />
+      </div>
+      <textarea id="backupJsonBox" class="code-area" style="display:block; height:78px;" placeholder="JSON 백업 코드"></textarea>
+    </div>
+    </div>
+  </section>
+
   <div id="manualModal" class="manual-backdrop" role="dialog" aria-modal="true" aria-labelledby="manualModalTitle">
     <div class="manual-card">
       <div class="panel-header" style="margin-bottom:8px;">
@@ -765,10 +780,10 @@
   })();
   </script>
 
-  <script src="./js/store.js?v=20261210_v36"></script>
-  <script src="./js/hybrid.js?v=20261210_v36"></script>
-  <script src="./js/charts.js?v=20261210_v36"></script>
-  <script src="./js/app.js?v=20261210_v36"></script>
+  <script src="./js/store.js?v=20261210_v38"></script>
+  <script src="./js/hybrid.js?v=20261210_v38"></script>
+  <script src="./js/charts.js?v=20261210_v38"></script>
+  <script src="./js/app.js?v=20261210_v38"></script>
   <script>
   (function() {
     function keepBuyPreviewVisible() {
