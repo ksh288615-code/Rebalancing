@@ -562,16 +562,46 @@ function loadState() {
 var state = loadState();
 
 function saveState() {
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+  try {
+    if (!window._suppressLocalEditStamp && state && typeof state === 'object') {
+      state.localEditedAt = new Date().toISOString();
+    }
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch (e) {}
 }
 
-function showToast(msg) {
+function showErrorPopup(msg, titleText) {
+  var modal = document.getElementById('errorAlertModal');
+  var body = document.getElementById('errorAlertModalBody');
+  var titleEl = document.getElementById('errorAlertModalTitle');
+  if (!modal || !body) {
+    alert(String(msg || '오류가 발생했습니다'));
+    return;
+  }
+  if (titleEl) {
+    titleEl.textContent = titleText || '⚠️ 확인이 필요합니다';
+  }
+  body.textContent = String(msg || '오류가 발생했습니다');
+  modal.classList.add('is-open');
+}
+
+function isErrorLikeMessage(msg) {
+  var s = String(msg || '');
+  return /(오류|실패|없습니다|초과|부족|인식할 수|인식하지|확인해|올바른|남겨두어야|필요합니다|불가|제외|입력해|붙여넣어|선택해)/.test(s);
+}
+
+function showToast(msg, forceToastOnly) {
+  var text = String(msg || '');
+  if (!forceToastOnly && isErrorLikeMessage(text)) {
+    showErrorPopup(text);
+    return;
+  }
   var t = document.getElementById('toast');
   if (!t) return;
-  t.textContent = msg;
+  t.textContent = text;
   t.style.display = 'block';
   clearTimeout(window._toastTimer);
-  window._toastTimer = setTimeout(function() { t.style.display = 'none'; }, 2800);
+  window._toastTimer = setTimeout(function() { t.style.display = 'none'; }, 2600);
 }
 
 function getTodayDateStr() {

@@ -1,3 +1,5 @@
+var activeTradeLogSide = 'ALL';
+var activeTradeLogSearch = '';
 var activeBioCategory = 'ALL';
 var isBioNewsExpanded = false;
 var expandedPriorityKeys = {};
@@ -789,6 +791,7 @@ function renderAll() {
   renderFearGreedVisual();
   renderDcaRules();
   renderBiotechNews();
+  if (typeof renderMarketCalendarStrip === 'function') renderMarketCalendarStrip();
 
   document.getElementById('fxRateDisplay').textContent = Number(state.fxRate || 1327.73).toLocaleString('ko-KR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '원';
   document.getElementById('divTaxRate').value = state.divTaxRate;
@@ -1342,10 +1345,30 @@ function renderAll() {
   }
 
   var logEl = document.getElementById('tradeLogList');
-  if (!state.logs.length) {
+  var logCountBadge = document.getElementById('tradeLogCountBadge');
+  var allLogs = Array.isArray(state.logs) ? state.logs : [];
+  var qTerm = String(activeTradeLogSearch || '').trim().toLowerCase();
+  var filteredLogs = allLogs.filter(function(l) {
+    if (!l) return false;
+    var sideVal = l.side === 'SELL' ? 'SELL' : 'BUY';
+    if (activeTradeLogSide !== 'ALL' && sideVal !== activeTradeLogSide) return false;
+    if (qTerm) {
+      var hay = (String(l.name || '') + ' ' + String(l.account || '') + ' ' + String(l.date || '')).toLowerCase();
+      if (hay.indexOf(qTerm) === -1) return false;
+    }
+    return true;
+  });
+  if (logCountBadge) {
+    logCountBadge.textContent = filteredLogs.length === allLogs.length
+      ? (allLogs.length + '건')
+      : (filteredLogs.length + ' / ' + allLogs.length + '건');
+  }
+  if (!allLogs.length) {
     logEl.innerHTML = '<div class="empty-state">매수·매도 내역이 없습니다.</div>';
+  } else if (!filteredLogs.length) {
+    logEl.innerHTML = '<div class="empty-state">검색·필터 조건에 맞는 체결 내역이 없습니다.</div>';
   } else {
-    logEl.innerHTML = state.logs.map(function(l) {
+    logEl.innerHTML = filteredLogs.map(function(l) {
       var isSell = l.side === 'SELL';
       var logBadge = getCleanAccountBadgeText(l);
       var priceTxt = l.currency === 'USD' ? '$' + l.price : Number(l.price).toLocaleString('ko-KR') + '원';
@@ -1546,7 +1569,8 @@ async function syncMarketData(manualNotify) {
     var label = (now.getMonth() + 1) + '/' + now.getDate() + ' ' + String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
     state.lastSync = label;
     if (statusEl) statusEl.textContent = '최근 동기화: ' + label;
-    saveState();
+    window._suppressLocalEditStamp = true;
+    try { saveState(); } finally { window._suppressLocalEditStamp = false; }
     populateTradeSelect();
     renderAll();
     if (manualNotify) showToast('시세·환율·장외가 정보가 업데이트되었습니다');
@@ -2149,6 +2173,37 @@ async function pullPortfolioFromRemoteSync(options) {
       return false;
     }
 
+    var localEditedMs = Date.parse(String((state && state.localEditedAt) || '')) || 0;
+    var hasLocalUnsyncedEdits =
+      hasMeaningfulPortfolioData(state) &&
+      localEditedMs > 0 &&
+      (lastAppliedMs === 0 || localEditedMs > lastAppliedMs + 2000) &&
+      remoteSig !== localSig;
+
+    if (hasLocalUnsyncedEdits && !opts.forceOverwrite) {
+      var localFmt = new Date(localEditedMs).toLocaleString('ko-KR', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+      var remoteFmt = remoteUpdatedMs > 0
+        ? new Date(remoteUpdatedMs).toLocaleString('ko-KR', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+        : '알 수 없음';
+      window._pendingRemoteSyncData = {
+        remote: remote,
+        updatedAt: data.updatedAt || remote.updatedAt || '',
+        remoteSig: remoteSig
+      };
+      renderRemoteSyncStatusUi('충돌 감지 · 보호됨', '내 기기 수정(' + localFmt + ')과 클라우드(' + remoteFmt + ')가 달라 자동 덮어쓰기를 보류했습니다.', true);
+      var cModal = document.getElementById('syncConflictModal');
+      var cBody = document.getElementById('syncConflictModalBody');
+      if (cModal && cBody) {
+        cBody.innerHTML =
+          '현재 기기에서 아직 클라우드에 올라가지 않은 수정 내역이 있습니다.<br><br>' +
+          '• <b>현재 기기 마지막 수정:</b> ' + localFmt + '<br>' +
+          '• <b>클라우드 저장 시각:</b> ' + remoteFmt + '<br><br>' +
+          '어느 쪽 데이터로 맞출지 선택해 주세요.';
+        cModal.classList.add('is-open');
+      }
+      return false;
+    }
+
     var merged = Object.assign({}, state, remote, {
       charts: state.charts || {},
       biotechNews: Array.isArray(state.biotechNews) ? state.biotechNews : []
@@ -2159,8 +2214,12 @@ async function pullPortfolioFromRemoteSync(options) {
     }
 
     state = normalized;
+    if (data.updatedAt || remote.updatedAt) {
+      state.localEditedAt = String(data.updatedAt || remote.updatedAt);
+    }
     ensureBucketsAndIndicators(state);
-    saveState();
+    window._suppressLocalEditStamp = true;
+    try { saveState(); } finally { window._suppressLocalEditStamp = false; }
     populateBucketSelect();
     populateTradeSelect();
     renderAll();
@@ -3713,5 +3772,212 @@ document.addEventListener('click', function(e) {
   if (e.target.closest('#btnSubmitBatchBuy')) {
     submitBatchBuyOrders();
     return;
+  }
+});
+
+
+/* === v47 Error Popup, Sync Conflict Modal & Trade Log Filter Listeners === */
+document.addEventListener('click', function(e) {
+  if (!e.target) return;
+  if (e.target.closest('#btnCloseErrorAlertModal') || e.target.id === 'errorAlertModal') {
+    var em = document.getElementById('errorAlertModal');
+    if (em) em.classList.remove('is-open');
+    return;
+  }
+  if (e.target.closest('#btnKeepLocalOverCloud')) {
+    var cm1 = document.getElementById('syncConflictModal');
+    if (cm1) cm1.classList.remove('is-open');
+    window._pendingRemoteSyncData = null;
+    pushPortfolioToRemoteSync({ silent: false });
+    return;
+  }
+  if (e.target.closest('#btnApplyCloudOverLocal')) {
+    var cm2 = document.getElementById('syncConflictModal');
+    if (cm2) cm2.classList.remove('is-open');
+    window._pendingRemoteSyncData = null;
+    pullPortfolioFromRemoteSync({ silent: false, forceOverwrite: true });
+    return;
+  }
+  var logSideChip = e.target.closest('#tradeLogSideStrip [data-logside]');
+  if (logSideChip) {
+    activeTradeLogSide = logSideChip.getAttribute('data-logside') || 'ALL';
+    document.querySelectorAll('#tradeLogSideStrip .filter-chip').forEach(function(c) {
+      c.classList.toggle('active', c === logSideChip);
+    });
+    renderAll();
+    return;
+  }
+});
+
+document.addEventListener('DOMContentLoaded', function() {
+  var logSearchInp = document.getElementById('tradeLogSearchInput');
+  if (logSearchInp) {
+    logSearchInp.addEventListener('input', function() {
+      activeTradeLogSearch = this.value || '';
+      renderAll();
+    });
+  }
+});
+
+
+/* === v48 Compact Market & Portfolio Calendar === */
+var isMarketCalendarOpen = false;
+
+function getNthWeekdayOfMonth(year, month1to12, weekday0to6, nth) {
+  var first = new Date(year, month1to12 - 1, 1);
+  var offset = (weekday0to6 - first.getDay() + 7) % 7;
+  var day = 1 + offset + (nth - 1) * 7;
+  return new Date(year, month1to12 - 1, day);
+}
+
+function getLastWeekdayOfMonth(year, month1to12, weekday0to6) {
+  var last = new Date(year, month1to12, 0);
+  var offset = (last.getDay() - weekday0to6 + 7) % 7;
+  return new Date(year, month1to12 - 1, last.getDate() - offset);
+}
+
+function buildUpcomingPortfolioEvents() {
+  var now = new Date();
+  var todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  var y = todayStart.getFullYear();
+  var events = [];
+
+  function pushEvent(dt, tag, title, note, kind) {
+    if (!dt || isNaN(dt.getTime())) return;
+    var target = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate());
+    var diffDays = Math.round((target - todayStart) / 86400000);
+    if (diffDays < 0 || diffDays > 65) return;
+    var dStr = (target.getMonth() + 1) + '/' + target.getDate();
+    var ddayLabel = diffDays === 0 ? 'D-Day' : ('D-' + diffDays);
+    events.push({
+      ts: target.getTime(),
+      diffDays: diffDays,
+      ddayLabel: ddayLabel,
+      dateLabel: dStr,
+      tag: tag,
+      title: title,
+      note: note || '',
+      kind: kind || 'macro'
+    });
+  }
+
+  // 1) FOMC key policy dates (2026-2027 schedule)
+  var fomcDates = [
+    [2026, 1, 28], [2026, 3, 18], [2026, 4, 29], [2026, 6, 17],
+    [2026, 7, 29], [2026, 9, 16], [2026, 10, 28], [2026, 12, 16],
+    [2027, 1, 27], [2027, 3, 17], [2027, 4, 28], [2027, 6, 16]
+  ];
+  fomcDates.forEach(function(arr) {
+    pushEvent(new Date(arr[0], arr[1] - 1, arr[2]), '거시', 'FOMC 금리 결정·점도표', '나스닥·환율·금 변동성 확대 유의', 'macro');
+  });
+
+  // 2) Monthly US Jobs (1st Friday) & US CPI (~12th) & Quadruple Witching
+  [0, 1, 2].forEach(function(mOffset) {
+    var base = new Date(y, todayStart.getMonth() + mOffset, 1);
+    var yr = base.getFullYear();
+    var mo = base.getMonth() + 1;
+
+    var nfp = getNthWeekdayOfMonth(yr, mo, 5, 1);
+    pushEvent(nfp, '거시', '미국 비농업 고용보고서', '금리·달러 방향성 핵심 지표', 'macro');
+
+    var cpiDay = new Date(yr, mo - 1, 12);
+    if (cpiDay.getDay() === 0) cpiDay.setDate(14);
+    else if (cpiDay.getDay() === 6) cpiDay.setDate(13);
+    pushEvent(cpiDay, '거시', '미국 CPI 소비자물가지수', '발표 전후 분할 매수 간격 점검', 'macro');
+
+    if (mo === 3 || mo === 6 || mo === 9 || mo === 12) {
+      var witch = getNthWeekdayOfMonth(yr, mo, 5, 3);
+      pushEvent(witch, '수급', '미국 네 마녀의 날 (선물·옵션 만기)', '장 마감 수급 변동성 주의', 'macro');
+    }
+  });
+
+  // 3) Holding-specific & routine events
+  var holdings = Array.isArray(state.holdings) ? state.holdings : [];
+  var hasSchd = holdings.some(function(h) { return h && /SCHD|452360|배당다우/i.test(String((h.symbol || '') + ' ' + (h.name || ''))); });
+  var hasMonthlyDiv = holdings.some(function(h) { return h && h.divFreq === 'monthly' && Number(h.qty) > 0; });
+  var hasCgtTaxable = holdings.some(function(h) { return h && typeof isOverseasCgtSubject === 'function' && isOverseasCgtSubject(h) && Number(h.qty) > 0; });
+
+  if (hasSchd) {
+    // SCHD March annual reconstitution (3rd Friday of March)
+    [y, y + 1].forEach(function(yr) {
+      var recon = getNthWeekdayOfMonth(yr, 3, 5, 3);
+      pushEvent(recon, '종목', 'SCHD 연례 종목 리밸런싱 주간', '구성종목 교체 및 배당수익률 재산정', 'div');
+    });
+    // SCHD quarterly ex-div (3, 6, 9, 12월 4번째 수요일 전후)
+    [3, 6, 9, 12].forEach(function(mo) {
+      [y, y + 1].forEach(function(yr) {
+        var exD = getNthWeekdayOfMonth(yr, mo, 3, 4);
+        pushEvent(exD, '배당', 'SCHD 분기 배당락 예상 주간', '배당락 전일 매수 시 분기 배당 수령', 'div');
+      });
+    });
+  }
+
+  if (hasMonthlyDiv) {
+    [0, 1].forEach(function(mOffset) {
+      var baseM = new Date(y, todayStart.getMonth() + mOffset, 1);
+      var mEnd = getLastWeekdayOfMonth(baseM.getFullYear(), baseM.getMonth() + 1, 5);
+      pushEvent(mEnd, '배당', '월배당 ETF 분배금 정산·입금 주간', '배당 탭에서 실제 수령액 기록 권장', 'div');
+    });
+  }
+
+  if (hasCgtTaxable) {
+    var cgtDeadline = new Date(y, 11, 28);
+    pushEvent(cgtDeadline, '절세', '해외주식 양도세 250만 공제 마감', '결제일(T+1) 기준 연내 익절·손실상계 마감', 'macro');
+  }
+
+  // Deduplicate by title+date and sort ascending
+  var seen = {};
+  return events.filter(function(ev) {
+    var k = ev.dateLabel + '_' + ev.title;
+    if (seen[k]) return false;
+    seen[k] = true;
+    return true;
+  }).sort(function(a, b) {
+    return a.ts - b.ts;
+  }).slice(0, 6);
+}
+
+function renderMarketCalendarStrip() {
+  var headEl = document.getElementById('marketCalendarHeadline');
+  var bodyEl = document.getElementById('marketCalendarBody');
+  var chevEl = document.getElementById('marketCalendarChev');
+  if (!headEl || !bodyEl) return;
+
+  var events = buildUpcomingPortfolioEvents();
+  if (!events.length) {
+    headEl.textContent = '향후 2개월 내 주요 일정이 없습니다';
+    bodyEl.innerHTML = '<div style="font-size:0.71rem; color:#64748b;">표시할 일정이 없습니다.</div>';
+    return;
+  }
+
+  var topTwo = events.slice(0, 2).map(function(ev) {
+    return ev.dateLabel + ' ' + ev.title.split(' ')[0] + ' (' + ev.ddayLabel + ')';
+  }).join(' · ');
+  headEl.textContent = topTwo;
+
+  bodyEl.style.display = isMarketCalendarOpen ? 'flex' : 'none';
+  if (chevEl) {
+    chevEl.innerHTML = (isMarketCalendarOpen ? '접기' : '펼치기') + '<span class="p-chev-icon" style="' + (isMarketCalendarOpen ? 'transform:rotate(180deg);' : '') + '">▼</span>';
+  }
+
+  bodyEl.innerHTML = events.map(function(ev) {
+    var badgeCls = ev.diffDays <= 5 ? 'is-soon' : (ev.kind === 'div' ? 'is-div' : 'is-normal');
+    return (
+      '<div class="mcal-row">' +
+        '<div style="min-width:0; flex:1;">' +
+          '<div style="font-weight:800; color:#0f172a;">' + ev.dateLabel + ' · ' + ev.title + '</div>' +
+          (ev.note ? '<div style="font-size:0.66rem; color:#64748b; margin-top:1px;">' + ev.note + '</div>' : '') +
+        '</div>' +
+        '<span class="mcal-dday ' + badgeCls + '">' + ev.ddayLabel + '</span>' +
+      '</div>'
+    );
+  }).join('');
+}
+
+document.addEventListener('click', function(e) {
+  if (!e.target) return;
+  if (e.target.closest('#marketCalendarToggle')) {
+    isMarketCalendarOpen = !isMarketCalendarOpen;
+    renderMarketCalendarStrip();
   }
 });
