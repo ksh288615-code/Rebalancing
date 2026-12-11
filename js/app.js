@@ -126,6 +126,23 @@ function renderCashHoldingsSection(fx, grandTotal) {
     var amtDisplay = isUsd
       ? ('$' + q.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
       : formatKRW(q);
+    var usdCashFxHtml = '';
+    if (isUsd && q > 0) {
+      var cashPrinKRW = getHoldingPrincipalKRW(h, fx);
+      if (cashPrinKRW > 0) {
+        var avgCashFx = cashPrinKRW / q;
+        var cashFxPnlKRW = Math.round(valKRW - cashPrinKRW);
+        var cashFxRetPct = avgCashFx > 0 ? ((fx - avgCashFx) / avgCashFx) * 100 : 0;
+        var cfSign = cashFxPnlKRW > 0 ? '+' : '';
+        var cfCol = cashFxPnlKRW > 50 ? '#b91c1c' : (cashFxPnlKRW < -50 ? '#1d4ed8' : '#64748b');
+        usdCashFxHtml =
+          '<div style="font-size:0.67rem; color:#64748b; margin-top:2px;">' +
+            '환차손익 <b style="color:' + cfCol + ';">' + cfSign + formatKRW(cashFxPnlKRW) + ' (' + cfSign + cashFxRetPct.toFixed(1) + '%)</b> ' +
+            '<span>(평환 ' + Math.round(avgCashFx).toLocaleString('ko-KR') + '원)</span>' +
+          '</div>';
+      }
+    }
+
     var subDisplay = isUsd
       ? (h.bucket + ' · 원화 환산 약 ' + formatKRW(valKRW) + ' · 비중 ' + (grandTotal > 0 ? ((valKRW / grandTotal) * 100).toFixed(1) : '0.0') + '%')
       : (h.bucket + ' · 비중 ' + (grandTotal > 0 ? ((valKRW / grandTotal) * 100).toFixed(1) : '0.0') + '%');
@@ -161,6 +178,7 @@ function renderCashHoldingsSection(fx, grandTotal) {
           '<div>' +
             '<div class="h-title">' + h.name + '<span class="acct-tag">' + acctBadgeText + '</span><span class="src-tag">현금</span></div>' +
             '<div class="h-sub">' + subDisplay + '</div>' +
+            usdCashFxHtml +
             cashChangeHtml +
           '</div>' +
           '<div class="h-amount">' +
@@ -784,7 +802,13 @@ function renderAll() {
   } else {
     var pnlSign = totalPnlKRW > 0 ? '+' : '';
     deltaEl.style.color = totalPnlKRW > 0 ? '#b91c1c' : (totalPnlKRW < 0 ? '#1d4ed8' : '#64748b');
-    deltaEl.textContent = '원금 ' + Math.round(totalPrincipalKRW / 10000).toLocaleString('ko-KR') + '만 · ' + pnlSign + formatKRW(totalPnlKRW) + ' (' + pnlSign + totalReturnPct.toFixed(1) + '%)';
+    var fxBreakdownNote = '';
+    if (res.hasUsdAssets && (Math.abs(res.totalFxPnlKRW || 0) >= 1000 || Math.abs(res.totalPricePnlKRW || 0) >= 1000)) {
+      var pSgn = (res.totalPricePnlKRW || 0) > 0 ? '+' : '';
+      var fSgn = (res.totalFxPnlKRW || 0) > 0 ? '+' : '';
+      fxBreakdownNote = ' · 주가 ' + pSgn + Math.round((res.totalPricePnlKRW || 0) / 10000).toLocaleString('ko-KR') + '만 / 환차 ' + fSgn + Math.round((res.totalFxPnlKRW || 0) / 10000).toLocaleString('ko-KR') + '만';
+    }
+    deltaEl.textContent = '원금 ' + Math.round(totalPrincipalKRW / 10000).toLocaleString('ko-KR') + '만 · ' + pnlSign + formatKRW(totalPnlKRW) + ' (' + pnlSign + totalReturnPct.toFixed(1) + '%)' + fxBreakdownNote;
   }
 
   var top = priorities.find(function(p) { return !p.isPureCashBucket; }) || priorities[0];
@@ -875,7 +899,10 @@ function renderAll() {
     if (isTrimActive) {
       var sellListStr = (p.sellCandidates || []).slice(0, 2).map(function(sc) {
         var rSign = sc.retPct > 0 ? '+' : '';
-        return sc.name + ' [' + getCleanAccountBadgeText(sc) + '] (' + rSign + sc.retPct + '%)';
+        var taxFreeNote = (sc.isCgtTaxable && sc.taxFreeMaxQty !== null)
+          ? (sc.taxFreeMaxQty > 0 ? (' · 비과세한도 ' + sc.taxFreeMaxQty + '주') : ' · 공제소진')
+          : '';
+        return sc.name + ' [' + getCleanAccountBadgeText(sc) + '] (' + rSign + sc.retPct + '%' + taxFreeNote + ')';
       }).join(', ');
       sellDetailHtml =
         '<div class="sell-detail-box">' +
@@ -981,6 +1008,7 @@ function renderAll() {
             cashDetailHtml +
             buyPickHtml +
             (p.krOverlaySummary ? '<div class="p-qty-hint" style="color:#1e40af;"><b>국장 수급·심리</b> · ' + p.krOverlaySummary + '</div>' : '') +
+            (p.fxOverlaySummary ? '<div class="p-qty-hint" style="color:#0f766e;"><b>환율 이격 조절</b> · ' + p.fxOverlaySummary + '</div>' : '') +
             (p.cryptoOverlaySummary ? '<div class="p-qty-hint" style="color:#6d28d9;"><b>코인 심리</b> · ' + p.cryptoOverlaySummary + '</div>' : '') +
             isaHintHtml +
             qtyHintHtml +
@@ -1163,14 +1191,20 @@ function renderAll() {
         var avgFxVal = pKRW / (h.qty * avgCostNum);
         var stockRet = ((effPrice - avgCostNum) / avgCostNum) * 100;
         var fxRet = avgFxVal > 0 ? ((fx - avgFxVal) / avgFxVal) * 100 : 0;
+        var fxPnlKRW = Math.round(h.qty * avgCostNum * (fx - avgFxVal));
+        var stockPnlKRW = Math.round(itemPnlKRW - fxPnlKRW);
         var sSign = stockRet > 0 ? '+' : '';
         var fSign = fxRet > 0 ? '+' : '';
+        var spSign = stockPnlKRW > 0 ? '+' : '';
+        var fpSign = fxPnlKRW > 0 ? '+' : '';
         var sCol = stockRet > 0.05 ? '#b91c1c' : (stockRet < -0.05 ? '#1d4ed8' : '#64748b');
         var fCol = fxRet > 0.05 ? '#b91c1c' : (fxRet < -0.05 ? '#1d4ed8' : '#64748b');
+        var sAmtTxt = Math.abs(stockPnlKRW) >= 10000 ? (spSign + Math.round(stockPnlKRW / 10000).toLocaleString('ko-KR') + '만') : (spSign + formatKRW(stockPnlKRW));
+        var fAmtTxt = Math.abs(fxPnlKRW) >= 10000 ? (fpSign + Math.round(fxPnlKRW / 10000).toLocaleString('ko-KR') + '만') : (fpSign + formatKRW(fxPnlKRW));
         fxBreakdownHtml =
           '<div style="font-size:0.67rem; color:#64748b; margin-top:2px;">' +
-            '주가 <b style="color:' + sCol + ';">' + sSign + stockRet.toFixed(1) + '%</b> · ' +
-            '환율 <b style="color:' + fCol + ';">' + fSign + fxRet.toFixed(1) + '%</b> ' +
+            '주가 <b style="color:' + sCol + ';">' + sSign + stockRet.toFixed(1) + '% (' + sAmtTxt + ')</b> · ' +
+            '환율 <b style="color:' + fCol + ';">' + fSign + fxRet.toFixed(1) + '% (' + fAmtTxt + ')</b> ' +
             '<span>(평환 ' + Math.round(avgFxVal).toLocaleString('ko-KR') + '원)</span>' +
           '</div>';
       }
@@ -1608,7 +1642,8 @@ function copyAiReviewPrompt() {
     '5) 1단계(월 ' + step1Man + '만 원 적립, ' + step2AfterYr + '년 후 2단계 월 ' + step2Man + '만 원 전환 전까지) 기간 동안 괴리를 줄이고 핵심 비중을 채우기 위한 월별 구체적 액션 플랜',
     '',
     '=== [1. 계좌·자산 총괄] ===',
-    '- 총평가액: ' + formatKRW(res.grandTotal) + ' / 총원금: ' + formatKRW(res.totalPrincipalKRW) + ' / 손익: ' + pnlSign + formatKRW(res.totalPnlKRW) + ' (' + pnlSign + res.totalReturnPct.toFixed(2) + '%)',
+    '- 총평가액: ' + formatKRW(res.grandTotal) + ' / 총원금: ' + formatKRW(res.totalPrincipalKRW) + ' / 총손익: ' + pnlSign + formatKRW(res.totalPnlKRW) + ' (' + pnlSign + res.totalReturnPct.toFixed(2) + '%)' +
+      (res.hasUsdAssets ? (' [순수 주가손익 ' + ((res.totalPricePnlKRW || 0) > 0 ? '+' : '') + formatKRW(res.totalPricePnlKRW || 0) + ' · 누적 환차손익 ' + ((res.totalFxPnlKRW || 0) > 0 ? '+' : '') + formatKRW(res.totalFxPnlKRW || 0) + ']') : ''),
     '- 계좌별 현황: ' + accountSummaryParts.join(' · '),
     '- 환율 기준: USD/KRW ' + Number(state.fxRate || 1327.73).toLocaleString('ko-KR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '원',
     '- 시장 심리: 미국 공포·탐욕 ' + getFearGreedLabel(state.fearGreed) + ' · 코인 공탐 ' + getFearGreedLabel(state.cryptoFearGreed),
