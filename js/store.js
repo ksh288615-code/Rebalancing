@@ -1601,6 +1601,24 @@ function updateQtyFromAmountHelper() {
   qtyInp.value = Number((amt / p).toFixed(6));
 }
 
+function updateAmountHelperFromQty() {
+  var sel = document.getElementById('tradeTicker');
+  var h = sel ? state.holdings.find(function(x) { return x.id === sel.value; }) : null;
+  var amtInp = document.getElementById('tradeAmountInput');
+  var priceInp = document.getElementById('tradePrice');
+  var qtyInp = document.getElementById('tradeQty');
+  if (!h || !amtInp || !priceInp || !qtyInp) return;
+  var q = parseFloat(qtyInp.value);
+  var symU = String(h.symbol || h.id || '').toUpperCase().trim();
+  var p = isCashSymbol(symU) ? getCashUnitPrice(symU) : (parseFloat(priceInp.value) || Number(h.price) || 0);
+  if (!q || q <= 0 || p <= 0) {
+    if (!qtyInp.value) amtInp.value = '';
+    return;
+  }
+  var tot = q * p;
+  amtInp.value = h.currency === 'USD' ? Number(tot.toFixed(2)) : Math.round(tot);
+}
+
 function selectDividendMonth(monthNum) {
   var m = parseInt(monthNum, 10);
   if (isNaN(m) || m < 1 || m > 12) {
