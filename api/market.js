@@ -12,6 +12,7 @@ const INDEX_SYMBOL_MAP = {
   BTC: 'BTC-USD',
   ETH: 'ETH-USD',
   GOLD: 'GC=F',
+  GOLD_INTL: 'GC=F',
   FX: 'USDKRW=X',
   JPY100: 'JPYKRW=X',
   USDJPY: 'USDJPY=X'
@@ -1083,7 +1084,7 @@ export default async function handler(req, res) {
     : [];
 
   const allSymbols = Array.from(
-    new Set(['FX', 'JPY100', 'GOLD', 'SP500', 'NASDAQ', 'NQ', 'ES', 'YM', 'RTY', 'SOX', 'KOSPI', 'KOSDAQ', 'KOSPI_NIGHT', 'BTC', 'ETH', ...requestedTickers, ...requestedExtras])
+    new Set(['FX', 'JPY100', 'GOLD', 'GOLD_INTL', 'SP500', 'NASDAQ', 'NQ', 'ES', 'YM', 'RTY', 'SOX', 'KOSPI', 'KOSDAQ', 'KOSPI_NIGHT', 'BTC', 'ETH', ...requestedTickers, ...requestedExtras])
   );
 
   const prices = {};
@@ -1126,7 +1127,7 @@ export default async function handler(req, res) {
           krMarketMeta[sym] = { market: fetched.krMarket, isEtf: !!fetched.isEtf };
         }
 
-        const isUsOrTicker = (!INDEX_SYMBOL_MAP[sym] || !!FUTURES_KEYS[sym]) && !/^\d{6}$/.test(sym) && sym !== 'GOLD' && sym !== 'KRX_GOLD';
+        const isUsOrTicker = (!INDEX_SYMBOL_MAP[sym] || !!FUTURES_KEYS[sym]) && !/^\d{6}$/.test(sym) && sym !== 'GOLD' && sym !== 'GOLD_INTL' && sym !== 'KRX_GOLD';
         const isRegularNow = String(fetched.marketState || '').toUpperCase() === 'REGULAR';
         if (!isRegularNow && typeof fetched.extPrice === 'number' && fetched.extPrice > 0 && isUsOrTicker) {
           prePostPrices[sym] = fetched.extPrice;
@@ -1171,8 +1172,12 @@ export default async function handler(req, res) {
 
   const krxGoldData = await fetchKrxGold1gPrice();
   const goldOzUsd =
-    typeof regularPrices.GOLD === 'number' && regularPrices.GOLD > 0
+    typeof regularPrices.GOLD_INTL === 'number' && regularPrices.GOLD_INTL > 0
+      ? regularPrices.GOLD_INTL
+      : typeof regularPrices.GOLD === 'number' && regularPrices.GOLD > 0
       ? regularPrices.GOLD
+      : charts.GOLD_INTL && charts.GOLD_INTL.length
+      ? charts.GOLD_INTL[charts.GOLD_INTL.length - 1].c
       : charts.GOLD && charts.GOLD.length
       ? charts.GOLD[charts.GOLD.length - 1].c
       : null;
