@@ -862,12 +862,17 @@ function buildSparklineSVG(bars) {
   return '<svg class="cs-spark" viewBox="0 0 68 26"><polyline fill="none" stroke="' + (isTrendUp ? '#dc2626' : '#2563eb') + '" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" points="' + pts + '" /></svg>';
 }
 
-function buildCandlestickSVG(bars, chartKey, customW) {
+function buildCandlestickSVG(bars, chartKey, customW, avgBuyPrice) {
   if (!bars || bars.length < 2) return '<div class="empty-state" style="height:155px; display:flex; align-items:center; justify-content:center;">차트 데이터를 불러오는 중입니다.</div>';
   var isPc = isPcLayoutMode();
   var W = customW || (isPc ? 680 : 460), H = isPc ? 210 : 164, padL = 8, padR = isPc ? 58 : 52, padT = 12, padB = 20, plotW = W - padL - padR, plotH = H - padT - padB;
+  var hasAvg = typeof avgBuyPrice === 'number' && isFinite(avgBuyPrice) && avgBuyPrice > 0;
   var minP = Infinity, maxP = -Infinity;
   bars.forEach(function(b) { if (b.l < minP) minP = b.l; if (b.h > maxP) maxP = b.h; });
+  if (hasAvg) {
+    if (avgBuyPrice < minP) minP = avgBuyPrice;
+    if (avgBuyPrice > maxP) maxP = avgBuyPrice;
+  }
   if (minP === maxP) { minP *= 0.99; maxP *= 1.01; }
   var span = maxP - minP; minP -= span * 0.05; maxP += span * 0.05;
   function yOf(val) { return padT + ((maxP - val) / (maxP - minP)) * plotH; }
@@ -886,9 +891,19 @@ function buildCandlestickSVG(bars, chartKey, customW) {
     return '<line x1="' + cx.toFixed(1) + '" y1="' + yOf(b.h).toFixed(1) + '" x2="' + cx.toFixed(1) + '" y2="' + yOf(b.l).toFixed(1) + '" stroke="' + color + '" stroke-width="1.1" /><rect x="' + (cx - candleW / 2).toFixed(1) + '" y="' + yTop + '" width="' + candleW.toFixed(1) + '" height="' + Math.max(1.5, Number(yBot) - Number(yTop)).toFixed(1) + '" fill="' + color + '" rx="0.8" />';
   }).join('');
   var maSvg = maPts.length > 1 ? '<polyline fill="none" stroke="#d97706" stroke-width="1.4" points="' + maPts.join(' ') + '" />' : '';
+  var avgLineSvg = '';
+  if (hasAvg) {
+    var ay = yOf(avgBuyPrice).toFixed(1);
+    var avgFmt = avgBuyPrice >= 1000 ? Math.round(avgBuyPrice).toLocaleString() : avgBuyPrice.toFixed(2);
+    var labelY = Math.max(padT + 9, Math.min(padT + plotH - 3, Number(ay) - 3)).toFixed(1);
+    avgLineSvg =
+      '<line x1="' + padL + '" y1="' + ay + '" x2="' + (W - padR) + '" y2="' + ay + '" stroke="#059669" stroke-width="1.3" stroke-dasharray="4,3" />' +
+      '<rect x="' + (padL + 2) + '" y="' + (Number(labelY) - 8).toFixed(1) + '" width="68" height="11" rx="2.5" fill="#ecfdf5" opacity="0.92" />' +
+      '<text x="' + (padL + 5) + '" y="' + labelY + '" fill="#047857" font-size="8.5" font-weight="bold">평단 ' + avgFmt + '</text>';
+  }
   var dateSvg = '<text x="' + padL + '" y="' + (H - 4) + '" fill="#64748b" font-size="9">' + bars[0].date + '</text><text x="' + (padL + plotW / 2 - 12) + '" y="' + (H - 4) + '" fill="#64748b" font-size="9">' + bars[Math.floor(bars.length / 2)].date + '</text><text x="' + (W - padR - 24) + '" y="' + (H - 4) + '" fill="#64748b" font-size="9">' + bars[bars.length - 1].date + '</text>';
   var crossSvg = '<line id="xhair-v-' + chartKey + '" x1="-10" y1="' + padT + '" x2="-10" y2="' + (padT + plotH) + '" stroke="#475569" stroke-width="1" stroke-dasharray="2,2" style="display:none;" /><line id="xhair-h-' + chartKey + '" x1="' + padL + '" y1="-10" x2="' + (W - padR) + '" y2="-10" stroke="#475569" stroke-width="1" stroke-dasharray="2,2" style="display:none;" />';
-  return '<svg viewBox="0 0 ' + W + ' ' + H + '" class="plot-svg">' + gridSvg + candlesSvg + maSvg + dateSvg + crossSvg + '</svg>';
+  return '<svg viewBox="0 0 ' + W + ' ' + H + '" class="plot-svg">' + gridSvg + candlesSvg + maSvg + avgLineSvg + dateSvg + crossSvg + '</svg>';
 }
 
 function buildRsiSVG(bars, chartKey, customW) {
@@ -967,11 +982,35 @@ function getLatestQuoteForChartSpec(sp, lastBar) {
   return lastBar ? lastBar.c : null;
 }
 
+function getWeightedAvgBuyPriceForSymbol(sym) {
+  var u = String(sym || '').toUpperCase().trim();
+  if (!u || !state || !Array.isArray(state.holdings)) return 0;
+  var matched = state.holdings.filter(function(h) {
+    if (!h || (Number(h.qty) || 0) <= 0) return false;
+    var hs = String(h.symbol || h.id || '').toUpperCase().trim();
+    if (typeof isCashSymbol === 'function' && isCashSymbol(hs)) return false;
+    return hs === u || (isPhysicalGoldSymbol(u) && isPhysicalGoldSymbol(hs));
+  });
+  if (!matched.length) return 0;
+  var totQ = 0, totCost = 0;
+  matched.forEach(function(h) {
+    var q = Number(h.qty) || 0;
+    var c = Number(h.avgBuyPrice) > 0 ? Number(h.avgBuyPrice) : (Number(h.price) || 0);
+    if (q > 0 && c > 0) {
+      totQ += q;
+      totCost += q * c;
+    }
+  });
+  return totQ > 0 ? Number((totCost / totQ).toFixed(4)) : 0;
+}
+
 function renderChartCardHTML(sp, cData) {
   var bars = cData[sp.key] || (sp.fallbackKey ? cData[sp.fallbackKey] : null) || [];
   var chartW = isPcLayoutMode() ? 680 : 460;
   var chartH = isPcLayoutMode() ? 210 : 164;
-  chartMetaByKey[sp.key] = { bars: bars, unit: sp.unit, w: chartW, h: chartH };
+  var symForAvg = String(sp.customCode || sp.key || '').replace(/^CUSTOM_/i, '').toUpperCase().trim();
+  var avgBuyVal = getWeightedAvgBuyPriceForSymbol(symForAvg);
+  chartMetaByKey[sp.key] = { bars: bars, unit: sp.unit, w: chartW, h: chartH, avgBuyPrice: avgBuyVal };
   var lastBar = bars.length ? bars[bars.length - 1] : null, prevBar = bars.length >= 2 ? bars[bars.length - 2] : lastBar;
   var curVal = getLatestQuoteForChartSpec(sp, lastBar), prevVal = prevBar ? prevBar.c : curVal;
   var diff = (curVal && prevVal) ? curVal - prevVal : 0, pct = (prevVal && prevVal > 0) ? (diff / prevVal) * 100 : 0;
@@ -981,7 +1020,8 @@ function renderChartCardHTML(sp, cData) {
   }
   var rsiPill = lastRsi !== null ? '<span class="rsi-pill' + (lastRsi <= 30 ? ' is-low' : (lastRsi >= 70 ? ' is-high' : '')) + '">RSI ' + Math.round(lastRsi) + '</span>' : '';
   var chgHtml = curVal ? '<span class="cs-chg ' + (diff >= 0 ? 'chg-up' : 'chg-dn') + '">' + (diff >= 0 ? '▲' : '▼') + Math.abs(pct).toFixed(2) + '%</span>' : '';
-  return '<div class="chart-item' + (expandedChartKeys[sp.key] ? ' is-open' : '') + '"><div class="chart-summary" data-togglechart="' + sp.key + '"><div class="cs-left"><div class="cs-name">' + sp.title + '</div><div class="cs-sub">' + rsiPill + chgHtml + '</div></div>' + buildSparklineSVG(bars) + '<div class="cs-right"><div class="cs-price">' + (curVal ? formatChartNum(curVal, sp.unit) : '로딩중') + '</div><span class="cs-chev">▼</span></div></div><div class="chart-detail"><div class="crosshair-hud" id="hud-' + sp.key + '"><span>차트를 터치하거나 드래그하면 일자별 시세·RSI가 표시됩니다</span><span>20일선 · RSI(14)</span></div><div class="chart-stage" id="stage-' + sp.key + '" data-stagekey="' + sp.key + '">' + buildCandlestickSVG(bars, sp.key, chartW) + buildRsiSVG(bars, sp.key, chartW) + '</div><div class="chart-legend"><span>일봉 캔들 · 20일선 · RSI(14)</span>' + (sp.removable ? '<button type="button" class="btn-del-sm" data-delchart="' + sp.customCode + '">차트 삭제</button>' : '<span>과매도 ≤30 · 과열 ≥70</span>') + '</div></div></div>';
+  var avgLegendBadge = avgBuyVal > 0 ? (' · <b style="color:#047857;">평단 ' + formatChartNum(avgBuyVal, sp.unit) + '</b>') : '';
+  return '<div class="chart-item' + (expandedChartKeys[sp.key] ? ' is-open' : '') + '"><div class="chart-summary" data-togglechart="' + sp.key + '"><div class="cs-left"><div class="cs-name">' + sp.title + '</div><div class="cs-sub">' + rsiPill + chgHtml + '</div></div>' + buildSparklineSVG(bars) + '<div class="cs-right"><div class="cs-price">' + (curVal ? formatChartNum(curVal, sp.unit) : '로딩중') + '</div><span class="cs-chev">▼</span></div></div><div class="chart-detail"><div class="crosshair-hud" id="hud-' + sp.key + '"><span>차트를 터치하거나 드래그하면 일자별 시세·RSI가 표시됩니다</span><span>20일선 · RSI(14)</span></div><div class="chart-stage" id="stage-' + sp.key + '" data-stagekey="' + sp.key + '">' + buildCandlestickSVG(bars, sp.key, chartW, avgBuyVal) + buildRsiSVG(bars, sp.key, chartW) + '</div><div class="chart-legend"><span>일봉 캔들 · 20일선' + avgLegendBadge + ' · RSI(14)</span>' + (sp.removable ? '<button type="button" class="btn-del-sm" data-delchart="' + sp.customCode + '">차트 삭제</button>' : '<span>과매도 ≤30 · 과열 ≥70</span>') + '</div></div></div>';
 }
 
 function renderCharts() {

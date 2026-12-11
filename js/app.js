@@ -1063,6 +1063,7 @@ function renderAll() {
             buyPickHtml +
             (p.krOverlaySummary ? '<div class="p-qty-hint" style="color:#1e40af;"><b>국장 수급·심리</b> · ' + p.krOverlaySummary + '</div>' : '') +
             (p.fxOverlaySummary ? '<div class="p-qty-hint" style="color:#0f766e;"><b>환율 이격 조절</b> · ' + p.fxOverlaySummary + '</div>' : '') +
+            (p.algoBoostSummary ? '<div class="p-qty-hint" style="color:#4338ca;"><b>이격·절세 보정</b> · ' + p.algoBoostSummary + '</div>' : '') +
             (p.cryptoOverlaySummary ? '<div class="p-qty-hint" style="color:#6d28d9;"><b>코인 심리</b> · ' + p.cryptoOverlaySummary + '</div>' : '') +
             isaHintHtml +
             qtyHintHtml +

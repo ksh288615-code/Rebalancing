@@ -950,11 +950,39 @@ function computePortfolioPriority(buckets, totalPortfolioValue, isaStatus, conce
         weightedRsiScore += scored.rsiScore * weightForRsi;
         weightedRsi += scored.rsi * weightForRsi;
 
+        // v49: MA20 Disparity Composite Dip Bonus
+        var ma20Disp = findLatestMa20DisparityForSymbol(symUpper);
+        var ma20Bonus = 0;
+        var ma20Note = '';
+        if (typeof ma20Disp === 'number' && !isNaN(ma20Disp)) {
+          if (ma20Disp <= -7.0) {
+            ma20Bonus = 12;
+            ma20Note = '20일선 이격 ' + ma20Disp.toFixed(1) + '% 심화 눌림목 (+12점)';
+          } else if (ma20Disp <= -4.0) {
+            ma20Bonus = 6;
+            ma20Note = '20일선 이격 ' + ma20Disp.toFixed(1) + '% 눌림목 (+6점)';
+          }
+        }
+
+        // v49: Tax-Advantaged Account x Asset Character Alignment Bonus
+        var isPensionOrIsa = isIsaAsset || acctName.indexOf('연금') !== -1;
+        var isIncomeOrDivAsset = /(SCHD|452360|GPIQ|GPIX|JEPI|JEPQ|QYLD|441680|배당|커버드콜|인컴)/i.test(combUpper);
+        var isGrowthCapGainAsset = /(QLD|QQQM|QQQ|TQQQ|VOO|SPY|NVDA|MSFT|AAPL|나스닥|성장)/i.test(combUpper) && !isIncomeOrDivAsset;
+        var taxMatchBonus = 0;
+        var taxMatchNote = '';
+        if (isPensionOrIsa && isIncomeOrDivAsset && !isaBlockedByLimit) {
+          taxMatchBonus = 7;
+          taxMatchNote = '절세계좌×배당·인컴 최적 매칭 (+7점)';
+        } else if (!isPensionOrIsa && isGrowthCapGainAsset) {
+          taxMatchBonus = 5;
+          taxMatchNote = '일반계좌×성장 매매차익 매칭 (+5점)';
+        }
+
         var targetAssetShare = equalShare;
         var underweightInBucket = bucketValue > 0 ? Math.max(0, targetAssetShare - shareInBucket) : 0.25;
         var krOv = evaluateKoreanStockOverlay(asset, scored.rsi, bucket.name);
         var bioAdj = bioItemImp.adverse ? -20 : (bioItemImp.positive ? 6 : 0);
-        var internalBuyScore = (scored.rsiScore * 0.65) + (underweightInBucket * 100 * 0.35) + bioAdj + isaPenalty + concPenalty + krOv.totalAdj + fearLevAdj + fxDispAdj;
+        var internalBuyScore = (scored.rsiScore * 0.65) + (underweightInBucket * 100 * 0.35) + bioAdj + isaPenalty + concPenalty + krOv.totalAdj + fearLevAdj + fxDispAdj + ma20Bonus + taxMatchBonus;
 
         return Object.assign({}, asset, {
           value: val,
@@ -972,6 +1000,11 @@ function computePortfolioPriority(buckets, totalPortfolioValue, isaStatus, conce
           fearGuardrailNote: fearGuardrailNote,
           fxDispAdj: fxDispAdj,
           fxDispNote: fxDispNote,
+          ma20Disp: ma20Disp,
+          ma20Bonus: ma20Bonus,
+          ma20Note: ma20Note,
+          taxMatchBonus: taxMatchBonus,
+          taxMatchNote: taxMatchNote,
           isLevSym: isLevSym,
           isNasdaq1xOrCc: isNasdaq1xOrCc
         }, scored, {
@@ -1120,7 +1153,16 @@ function computePortfolioPriority(buckets, totalPortfolioValue, isaStatus, conce
       if (ra.fxDispAdj) weightedFxDispAdj += ra.fxDispAdj * wSh;
       if (ra.fxDispNote && fxDispNotes.length < 1) fxDispNotes.push(ra.fxDispNote);
     });
-    var finalBucketScore = isZeroTarget ? 0 : Number((bucketWeightScore + weightedRsiScore + bucketIsaAdj + switchAdj + weightedKrAdj + cryptoAdj + bucketFearAdj + weightedFxDispAdj).toFixed(2));
+    var weightedMa20AndTaxBonus = 0;
+    var algoBoostNotes = [];
+    rankedAssets.forEach(function(ra) {
+      var wSh = bucketValue > 0 ? ((Number(ra.value) || 0) / bucketValue) : equalShare;
+      var comboB = (Number(ra.ma20Bonus) || 0) + (Number(ra.taxMatchBonus) || 0);
+      if (comboB > 0) weightedMa20AndTaxBonus += comboB * wSh;
+      if (ra.ma20Note && algoBoostNotes.length < 2) algoBoostNotes.push(ra.ma20Note);
+      if (ra.taxMatchNote && algoBoostNotes.length < 2) algoBoostNotes.push(ra.taxMatchNote);
+    });
+    var finalBucketScore = isZeroTarget ? 0 : Number((bucketWeightScore + weightedRsiScore + bucketIsaAdj + switchAdj + weightedKrAdj + cryptoAdj + bucketFearAdj + weightedFxDispAdj + weightedMa20AndTaxBonus).toFixed(2));
     var rebalanceThreshold = Number(bucket.rebalanceThreshold) || (targetWeight + 5);
 
     return {
@@ -1140,6 +1182,7 @@ function computePortfolioPriority(buckets, totalPortfolioValue, isaStatus, conce
       krOverlayAdj: Number(weightedKrAdj.toFixed(2)),
       krOverlaySummary: krNoteList.join(' / '),
       fxOverlaySummary: fxDispNotes.join(' · '),
+      algoBoostSummary: algoBoostNotes.join(' · '),
       fearLeverageLocked: allBlockedByFearLev,
       isKrEquityBucket: rankedAssets.some(function(ra) { return !!ra.isKrEquity; }) || !!bucketKrHint,
       isCryptoBucket: isCryptoBucket,
@@ -1163,6 +1206,32 @@ function computePortfolioPriority(buckets, totalPortfolioValue, isaStatus, conce
     buyRanking: buyRanking,
     rebalanceAlerts: rebalanceAlerts
   };
+}
+
+function findLatestMa20DisparityForSymbol(sym) {
+  var u = String(sym || '').toUpperCase().trim();
+  if (!u || !state || !state.charts) return null;
+  var candidates = [
+    state.charts['CUSTOM_' + u],
+    state.charts[u],
+    (typeof isPhysicalGoldSymbol === 'function' && isPhysicalGoldSymbol(u)) ? state.charts.GOLD : null
+  ];
+  if (/^\d{6}$/.test(u)) {
+    candidates.push(state.charts['CUSTOM_' + u + '.KS'], state.charts[u + '.KS'], state.charts['CUSTOM_' + u + '.KQ'], state.charts[u + '.KQ']);
+  }
+  for (var c = 0; c < candidates.length; c++) {
+    var bars = candidates[c];
+    if (!Array.isArray(bars) || bars.length < 15) continue;
+    var recent = bars.slice(-20);
+    var closes = recent.map(function(b) { return Number(b && b.c); }).filter(function(n) { return isFinite(n) && n > 0; });
+    if (closes.length < 10) continue;
+    var ma20 = closes.reduce(function(s, v) { return s + v; }, 0) / closes.length;
+    var latest = closes[closes.length - 1];
+    if (ma20 > 0 && latest > 0) {
+      return Number((((latest - ma20) / ma20) * 100).toFixed(2));
+    }
+  }
+  return null;
 }
 
 function findLatestRsiForSymbol(sym) {
@@ -1387,6 +1456,7 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
       bioStockAlerts: bioStockAlerts,
       krOverlaySummary: (hb && hb.krOverlaySummary) || '',
       fxOverlaySummary: (hb && hb.fxOverlaySummary) || '',
+      algoBoostSummary: (hb && hb.algoBoostSummary) || '',
       fearLeverageLocked: !!(hb && hb.fearLeverageLocked),
       isKrEquityBucket: !!(hb && hb.isKrEquityBucket),
       isCryptoBucket: !!(hb && hb.isCryptoBucket),
