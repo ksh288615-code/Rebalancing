@@ -1062,3 +1062,96 @@ body.pc-mode .manual-card {
     bottom: 66px;
   }
 }
+
+
+/* === v47 Error Popup, Sync Conflict & Version Badge === */
+.ver-badge {
+  display: inline-block;
+  font-size: 0.63rem;
+  font-weight: 800;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border: 1px solid #bfdbfe;
+  border-radius: 5px;
+  padding: 0 5px;
+  margin-left: 3px;
+  vertical-align: middle;
+}
+
+
+/* === v48 Compact Market & Portfolio Calendar Strip === */
+.mcal-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  padding: 8px 11px;
+  margin-bottom: 10px;
+}
+.mcal-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  user-select: none;
+}
+.mcal-badge {
+  font-size: 0.67rem;
+  font-weight: 800;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border: 1px solid #bfdbfe;
+  border-radius: 6px;
+  padding: 2px 6px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.mcal-headline {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mcal-body {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.mcal-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.71rem;
+  background: var(--surface);
+  border-radius: 7px;
+  padding: 5px 8px;
+}
+.mcal-dday {
+  font-size: 0.65rem;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 5px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.mcal-dday.is-soon {
+  background: var(--negative-soft);
+  color: var(--negative);
+  border: 1px solid #fecaca;
+}
+.mcal-dday.is-normal {
+  background: var(--card);
+  color: var(--subtext);
+  border: 1px solid var(--border-strong);
+}
+.mcal-dday.is-div {
+  background: var(--positive-soft);
+  color: var(--positive);
+  border: 1px solid #a7f3d0;
+}
