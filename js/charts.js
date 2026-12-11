@@ -151,7 +151,7 @@ async function hydrateMissingIndexCharts() {
   var extraMap = [
     { key: 'SP500', query: '^GSPC' }, { key: 'NQ', query: 'NQ=F' }, { key: 'ES', query: 'ES=F' },
     { key: 'YM', query: 'YM=F' }, { key: 'RTY', query: 'RTY=F' }, { key: 'SOX', query: '^SOX' },
-    { key: 'KOSPI_NIGHT', query: 'EWY' }, { key: 'BTC', query: 'BTC-USD' }, { key: 'ETH', query: 'ETH-USD' }, { key: 'GOLD', query: 'GLD' }
+    { key: 'KOSPI_NIGHT', query: 'EWY' }, { key: 'BTC', query: 'BTC-USD' }, { key: 'ETH', query: 'ETH-USD' }, { key: 'GOLD_INTL', query: 'GC=F' }, { key: 'GOLD', query: 'GLD' }
   ];
   (state.customChartSymbols || []).forEach(function(sym) {
     var u = String(sym || '').trim().toUpperCase();
@@ -984,7 +984,7 @@ function getLatestQuoteForChartSpec(sp, lastBar) {
 
 function getWeightedAvgBuyPriceForSymbol(sym) {
   var u = String(sym || '').toUpperCase().trim();
-  if (!u || !state || !Array.isArray(state.holdings)) return 0;
+  if (!u || u === 'GOLD_INTL' || !state || !Array.isArray(state.holdings)) return 0;
   var matched = state.holdings.filter(function(h) {
     if (!h || (Number(h.qty) || 0) <= 0) return false;
     var hs = String(h.symbol || h.id || '').toUpperCase().trim();
@@ -1009,7 +1009,7 @@ function renderChartCardHTML(sp, cData) {
   var chartW = isPcLayoutMode() ? 680 : 460;
   var chartH = isPcLayoutMode() ? 210 : 164;
   var symForAvg = String(sp.customCode || sp.key || '').replace(/^CUSTOM_/i, '').toUpperCase().trim();
-  var avgBuyVal = getWeightedAvgBuyPriceForSymbol(symForAvg);
+  var avgBuyVal = sp.disableAvgLine ? 0 : getWeightedAvgBuyPriceForSymbol(symForAvg);
   chartMetaByKey[sp.key] = { bars: bars, unit: sp.unit, w: chartW, h: chartH, avgBuyPrice: avgBuyVal };
   var lastBar = bars.length ? bars[bars.length - 1] : null, prevBar = bars.length >= 2 ? bars[bars.length - 2] : lastBar;
   var curVal = getLatestQuoteForChartSpec(sp, lastBar), prevVal = prevBar ? prevBar.c : curVal;
@@ -1054,7 +1054,7 @@ function renderCharts() {
     { key: 'KOSPI_NIGHT', group: 'INDEX', title: '코스피 야간선물 대리 · MSCI 한국 (EWY)', unit: '$' },
     { key: 'BTC', group: 'MACRO', title: '비트코인 (BTC-USD)', unit: '$' },
     { key: 'ETH', group: 'MACRO', title: '이더리움 (ETH-USD)', unit: '$' },
-    { key: 'GOLD', group: 'MACRO', title: '국제 금 (GLD)', unit: '$' },
+    { key: 'GOLD_INTL', fallbackKey: 'GLD', group: 'MACRO', title: '국제 금 선물 (GC=F)', unit: '$', disableAvgLine: true },
     { key: 'FX', group: 'MACRO', title: '원/달러 환율 (USD/KRW)', unit: '원', liveOverride: state.fxRate }
   ];
   var customSpecs = (state.customChartSymbols || []).map(function(sym) {

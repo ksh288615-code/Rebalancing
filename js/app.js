@@ -1486,7 +1486,7 @@ async function syncMarketData(manualNotify) {
     var customTickers = Array.isArray(state.customChartSymbols) ? state.customChartSymbols : [];
     var tickersQuery = Array.from(new Set(holdingTickers.concat(customTickers))).join(',');
     var bioQuery = getUserBioSearchQueryParam();
-    var url = '/api/market?tickers=' + encodeURIComponent(tickersQuery) + '&extra=SP500,NQ,ES,YM,RTY,SOX,KOSPI,KOSPI_NIGHT,BTC,ETH,GOLD&extended=1' + bioQuery + '&t=' + Date.now();
+    var url = '/api/market?tickers=' + encodeURIComponent(tickersQuery) + '&extra=SP500,NQ,ES,YM,RTY,SOX,KOSPI,KOSPI_NIGHT,BTC,ETH,GOLD,GOLD_INTL&extended=1' + bioQuery + '&t=' + Date.now();
 
     var res = await fetch(url, { cache: 'no-store' });
     if (!res || !res.ok) throw new Error('HTTP ' + (res ? res.status : 'error'));
