@@ -1670,6 +1670,8 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
   return items;
 }
 
+var isAlertDiagExpanded = false;
+
 function renderRebalanceAlert(priorities, grandTotal) {
   refreshTopJpy100Krw();
   var box = document.getElementById('rebalAlertBox');
@@ -1677,7 +1679,6 @@ function renderRebalanceAlert(priorities, grandTotal) {
   var list = Array.isArray(priorities) ? priorities : [];
   var sellList = list.filter(function(p) { return p.sellRecommend && !p.isPureCashBucket && !p.hasCashInBucket; });
   var dilutionList = list.filter(function(p) { return !p.isPureCashBucket && !p.hasCashInBucket && !p.sellRecommend && p.suppressSellForDilution; });
-  var buyList = list.filter(function(p) { return p.eligible && !p.isPureCashBucket; }).slice(0, 2);
   var overRetOnlyList = list.filter(function(p) { return !p.isPureCashBucket && !p.hasCashInBucket && !p.sellRecommend && p.isOverReturn && p.principal > 0; });
   var dipList = list.filter(function(p) { return !p.isPureCashBucket && p.rsi <= 30 && !p.bioAdverse; });
   var fng = Number(state.fearGreed);
@@ -1693,68 +1694,30 @@ function renderRebalanceAlert(priorities, grandTotal) {
     return;
   }
 
-  var lines = [];
+  var primaryLines = [];
+  var secondaryLines = [];
   var firstItem = list[0];
+
   if (firstItem && firstItem.planBMeta) {
     var pm = firstItem.planBMeta;
     var modeCol = pm.isExtremeCrashRegime ? '#b91c1c' : (pm.isPlanBFearRegime ? '#1d4ed8' : '#047857');
     var expShiftTxt = pm.totalPlannedBuyKRW > 0
-      ? (' · 배분 후 나스닥 노출 <b>' + pm.beforeNasdaqPct.toFixed(1) + '% → ' + pm.afterNasdaqPct.toFixed(1) + '%</b> · 레버리지 <b>' + pm.beforeLevPct.toFixed(1) + '% → ' + pm.afterLevPct.toFixed(1) + '%</b>')
+      ? (' · 나스닥 노출 <b>' + pm.beforeNasdaqPct.toFixed(1) + '% → ' + pm.afterNasdaqPct.toFixed(1) + '%</b> · 레버리지 <b>' + pm.beforeLevPct.toFixed(1) + '% → ' + pm.afterLevPct.toFixed(1) + '%</b>')
       : (' · 현재 나스닥 노출 <b>' + pm.beforeNasdaqPct.toFixed(1) + '%</b> · 레버리지 <b>' + pm.beforeLevPct.toFixed(1) + '%</b>');
-    lines.push(
-      '<div class="alert-line" style="padding:7px 10px; margin-bottom:7px; border-radius:8px; background:rgba(255,255,255,0.88); border-left:3px solid ' + modeCol + '; word-break:keep-all;">' +
+    primaryLines.push(
+      '<div class="alert-line" style="padding:7px 10px; margin-bottom:6px; border-radius:8px; background:rgba(255,255,255,0.9); border-left:3px solid ' + modeCol + '; word-break:keep-all;">' +
         '<b style="color:' + modeCol + ';">' + pm.regimeModeLabel + '</b>' + expShiftTxt +
       '</div>'
     );
   }
 
-  var tranches = computeCashTranches(cashInfo.totalCashKRW, grandTotal, fx);
-  var trancheLineHtml = tranches.deployableKRW >= 100000
-    ? ('<div style="margin-top:3px; font-size:0.69rem; color:#475569;">• 하락 구간별 실탄 배분(유지현금 제외 ' + formatKRW(tranches.deployableKRW) + '): <b>-15% 구간 ' + formatKRW(tranches.t15PctKRW) + '(30%)</b> · <b>-20% 구간 ' + formatKRW(tranches.t20PctKRW) + '(40%)</b> · <b>-25%↓ ' + formatKRW(tranches.t25PctKRW) + '(30%)</b></div>')
-    : '';
-
   var cashBorderColor = cashStance.mode === 'DEPLOY_CASH' ? '#047857' : (cashStance.mode === 'PARTIAL_DEPLOY' ? '#0284c7' : '#d97706');
   var cashTitleColor = cashStance.mode === 'DEPLOY_CASH' ? '#047857' : (cashStance.mode === 'PARTIAL_DEPLOY' ? '#0369a1' : '#b45309');
-  lines.push(
-    '<div class="alert-line" style="padding:7px 10px; margin-bottom:7px; border-radius:8px; background:rgba(255,255,255,0.84); border-left:3px solid ' + cashBorderColor + '; word-break:keep-all;">' +
-      '<b style="color:' + cashTitleColor + ';">' + cashStance.title + ':</b> ' + cashStance.text + trancheLineHtml +
+  primaryLines.push(
+    '<div class="alert-line" style="padding:7px 10px; margin-bottom:6px; border-radius:8px; background:rgba(255,255,255,0.86); border-left:3px solid ' + cashBorderColor + '; word-break:keep-all;">' +
+      '<b style="color:' + cashTitleColor + ';">' + cashStance.title + ':</b> ' + cashStance.text +
     '</div>'
   );
-
-  var snapStats = (typeof getBucketTotals === 'function') ? getBucketTotals(false) : null;
-  var recCashInfo = (typeof computeRecommendedCashAllocation === 'function')
-    ? computeRecommendedCashAllocation(snapStats, grandTotal, fx)
-    : null;
-  if (recCashInfo) {
-    lines.push(
-      '<div class="alert-line" style="padding:7px 10px; margin-bottom:7px; border-radius:8px; background:rgba(255,255,255,0.84); border-left:3px solid #1d4ed8; word-break:keep-all;">' +
-        '<b style="color:#1d4ed8;">추천 현금 비율 ' + recCashInfo.recPct.toFixed(1) + '%</b> (약 ' + formatKRW(recCashInfo.recAmountKRW) + ') · ' +
-        '현재 ' + recCashInfo.actualPct.toFixed(1) + '% — ' + recCashInfo.guide +
-      '</div>'
-    );
-  }
-
-  if (firstItem && Number(firstItem.unallocatedBudgetKRW) >= 1000) {
-    lines.push(
-      '<div class="alert-line" style="padding:7px 10px; margin-bottom:7px; border-radius:8px; background:rgba(255,255,255,0.84); border-left:3px solid #0f766e; word-break:keep-all;">' +
-        '<b style="color:#0f766e;">미배분 현금 보류:</b> ' + formatKRW(firstItem.unallocatedBudgetKRW) + ' — 매수 신호 버킷의 목표 부족분을 모두 채워 잔여 투자금은 억지 매수 대신 대기 실탄으로 유지합니다.' +
-      '</div>'
-    );
-  }
-  if (firstItem && firstItem.switchInfo && (firstItem.switchInfo.activeSwitch || firstItem.switchInfo.deferredSwitch)) {
-    lines.push(
-      '<div class="alert-line" style="padding:7px 10px; margin-bottom:7px; border-radius:8px; background:rgba(255,255,255,0.82); border-left:3px solid #dc2626; word-break:keep-all;">' +
-        '<b style="color:#b91c1c;">스위칭 점검:</b> ' + firstItem.switchInfo.message +
-      '</div>'
-    );
-  }
-  if (firstItem && firstItem.concentrationInfo && firstItem.concentrationInfo.hasConcentrationWarning) {
-    lines.push(
-      '<div class="alert-line" style="padding:7px 10px; margin-bottom:7px; border-radius:8px; background:rgba(255,255,255,0.82); border-left:3px solid #dc2626; word-break:keep-all;">' +
-        '<b style="color:#b91c1c;">중복·레버리지 점검:</b> ' + firstItem.concentrationInfo.summary +
-      '</div>'
-    );
-  }
 
   if (sellList.length) {
     sellList.forEach(function(x) {
@@ -1770,41 +1733,14 @@ function renderRebalanceAlert(priorities, grandTotal) {
         ? '<div class="rebal-sub">• 매도 대상: <b>' + topSell.name + '</b> <span class="rebal-acct">[' + formatAccountBadgeText(topSell) + ']</span> · 예상 정리액: <span class="rebal-amt">' + amtStr + '</span>' + cgtHintTxt + '</div>'
         : '<div class="rebal-sub">• 예상 정리액: <span class="rebal-amt">' + amtStr + '</span></div>';
 
-      lines.push(
-        '<div class="rebal-item" style="border-left:3px solid #b91c1c; background:rgba(255,255,255,0.85);">' +
+      primaryLines.push(
+        '<div class="rebal-item" style="border-left:3px solid #b91c1c; background:rgba(255,255,255,0.88);">' +
           '<div class="rebal-top">' +
             '<span class="rebal-badge" style="color:#b91c1c;">매도 추천 · ' + x.key + '</span>' +
             '<span class="rebal-amt" style="color:#b91c1c;">' + amtStr + '</span>' +
           '</div>' +
           '<div class="rebal-reason">' + reasonStr + '</div>' +
           targetLine +
-        '</div>'
-      );
-    });
-  }
-
-  if (dilutionList.length) {
-    lines.push(
-      '<div class="alert-line" style="padding:7px 10px; margin-bottom:7px; border-radius:8px; background:rgba(255,255,255,0.82); border-left:3px solid #dc2626; word-break:keep-all;">' +
-        '<b style="color:#b91c1c;">매도 보류 · 적립 희석:</b> ' +
-        dilutionList.map(function(d) { return d.key + ' (' + d.pct.toFixed(1) + '%)'; }).join(', ') +
-        ' — 손실·공포 또는 합산 1,000만 원 미만 초기 구간이므로 손절 매도 대신 신규 적립금 투입으로 비중 희석을 우선합니다.' +
-      '</div>'
-    );
-  }
-
-  if (buyList.length) {
-    buyList.forEach(function(b, idx) {
-      var topPick = b.buyCandidates && b.buyCandidates[0];
-      var pickTxt = topPick ? (' · <b>' + topPick.name + '</b>') : '';
-      var allocTxt = b.allocKRW > 0 ? ('배분 ' + formatKRW(b.allocKRW)) : ('점수 ' + b.score + '점');
-      lines.push(
-        '<div style="padding:8px 10px; margin-bottom:7px; border-radius:8px; background:rgba(255,255,255,0.78); border-left:3px solid #047857;">' +
-          '<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; word-break:keep-all;">' +
-            '<span style="font-weight:800; color:#047857;">매수 ' + (idx + 1) + '순위 · ' + b.key + '</span>' +
-            '<span style="font-weight:800; color:#047857; white-space:nowrap;">' + allocTxt + '</span>' +
-          '</div>' +
-          '<div style="margin-top:3px; padding-left:8px; color:#1e293b; font-size:0.75rem; word-break:keep-all;">• RSI ' + b.rsi + ' · 현재 ' + b.pct.toFixed(1) + '% / 목표 ' + b.targetPct + '%' + pickTxt + '</div>' +
         '</div>'
       );
     });
@@ -1817,8 +1753,8 @@ function renderRebalanceAlert(priorities, grandTotal) {
     }
   });
   if (allStopLossItems.length) {
-    lines.push(
-      '<div class="alert-line" style="padding:7px 10px; margin-bottom:7px; border-radius:8px; background:#fef2f2; border-left:3px solid #dc2626; word-break:keep-all;">' +
+    primaryLines.push(
+      '<div class="alert-line" style="padding:7px 10px; margin-bottom:6px; border-radius:8px; background:#fef2f2; border-left:3px solid #dc2626; word-break:keep-all;">' +
         '<b style="color:#b91c1c;">개별주 손절 검토:</b> ' +
         allStopLossItems.map(function(sl) {
           return '<b>' + sl.name + '</b> ' + sl.retPct.toFixed(1) + '% (기준 -' + sl.stopLossPct + '%)';
@@ -1827,27 +1763,87 @@ function renderRebalanceAlert(priorities, grandTotal) {
     );
   }
 
+  var tranches = computeCashTranches(cashInfo.totalCashKRW, grandTotal, fx);
+  if (tranches.deployableKRW >= 100000) {
+    secondaryLines.push(
+      '<div class="alert-line" style="padding:6px 10px; margin-bottom:6px; border-radius:8px; background:rgba(255,255,255,0.82); border-left:3px solid #0284c7; word-break:keep-all;">' +
+        '<b style="color:#0369a1;">하락 구간별 실탄 배분</b> (유지현금 제외 ' + formatKRW(tranches.deployableKRW) + '): ' +
+        '<b>-15% ' + formatKRW(tranches.t15PctKRW) + '(30%)</b> · <b>-20% ' + formatKRW(tranches.t20PctKRW) + '(40%)</b> · <b>-25%↓ ' + formatKRW(tranches.t25PctKRW) + '(30%)</b>' +
+      '</div>'
+    );
+  }
+
+  var snapStats = (typeof getBucketTotals === 'function') ? getBucketTotals(false) : null;
+  var recCashInfo = (typeof computeRecommendedCashAllocation === 'function')
+    ? computeRecommendedCashAllocation(snapStats, grandTotal, fx)
+    : null;
+  if (recCashInfo) {
+    secondaryLines.push(
+      '<div class="alert-line" style="padding:6px 10px; margin-bottom:6px; border-radius:8px; background:rgba(255,255,255,0.82); border-left:3px solid #1d4ed8; word-break:keep-all;">' +
+        '<b style="color:#1d4ed8;">추천 현금 비율 ' + recCashInfo.recPct.toFixed(1) + '%</b> (약 ' + formatKRW(recCashInfo.recAmountKRW) + ') · ' +
+        '현재 ' + recCashInfo.actualPct.toFixed(1) + '% — ' + recCashInfo.guide +
+      '</div>'
+    );
+  }
+
+  if (firstItem && Number(firstItem.unallocatedBudgetKRW) >= 1000) {
+    secondaryLines.push(
+      '<div class="alert-line" style="padding:6px 10px; margin-bottom:6px; border-radius:8px; background:rgba(255,255,255,0.82); border-left:3px solid #0f766e; word-break:keep-all;">' +
+        '<b style="color:#0f766e;">미배분 현금 보류:</b> ' + formatKRW(firstItem.unallocatedBudgetKRW) + ' — 매수 신호 버킷의 목표 부족분을 모두 채워 잔여 투자금은 대기 실탄으로 유지합니다.' +
+      '</div>'
+    );
+  }
+  if (firstItem && firstItem.switchInfo && (firstItem.switchInfo.activeSwitch || firstItem.switchInfo.deferredSwitch)) {
+    secondaryLines.push(
+      '<div class="alert-line" style="padding:6px 10px; margin-bottom:6px; border-radius:8px; background:rgba(255,255,255,0.82); border-left:3px solid #dc2626; word-break:keep-all;">' +
+        '<b style="color:#b91c1c;">스위칭 점검:</b> ' + firstItem.switchInfo.message +
+      '</div>'
+    );
+  }
+  if (firstItem && firstItem.concentrationInfo && firstItem.concentrationInfo.hasConcentrationWarning) {
+    secondaryLines.push(
+      '<div class="alert-line" style="padding:6px 10px; margin-bottom:6px; border-radius:8px; background:rgba(255,255,255,0.82); border-left:3px solid #dc2626; word-break:keep-all;">' +
+        '<b style="color:#b91c1c;">중복·레버리지 점검:</b> ' + firstItem.concentrationInfo.summary +
+      '</div>'
+    );
+  }
+  if (dilutionList.length) {
+    secondaryLines.push(
+      '<div class="alert-line" style="padding:6px 10px; margin-bottom:6px; border-radius:8px; background:rgba(255,255,255,0.82); border-left:3px solid #dc2626; word-break:keep-all;">' +
+        '<b style="color:#b91c1c;">매도 보류 · 적립 희석:</b> ' +
+        dilutionList.map(function(d) { return d.key + ' (' + d.pct.toFixed(1) + '%)'; }).join(', ') +
+        ' — 손실·공포 또는 초기 구간이므로 신규 적립금 투입으로 비중 희석을 우선합니다.' +
+      '</div>'
+    );
+  }
   if (overRetOnlyList.length) {
-    lines.push(
+    secondaryLines.push(
       '<div class="alert-line" style="padding:6px 10px; margin-bottom:6px; border-radius:8px; background:rgba(255,255,255,0.8); border-left:3px solid #d97706; word-break:keep-all;">' +
         '<b style="color:#b45309;">원금 수익률 기준 도달:</b> ' + overRetOnlyList.map(function(x) { return x.key + ' (+' + x.retPct.toFixed(1) + '%)'; }).join(', ') +
       '</div>'
     );
   }
   if (dipList.length || fng <= 30) {
-    lines.push(
+    secondaryLines.push(
       '<div class="alert-line" style="padding:6px 10px; margin-bottom:4px; border-radius:8px; background:rgba(255,255,255,0.78); border-left:3px solid #047857; word-break:keep-all;">' +
         '<b style="color:#047857;">역발상 매수 신호:</b> ' + (dipList.length ? dipList.map(function(x) { return x.key + ' (RSI ' + x.rsi + ')'; }).join(', ') : '시장 심리 ' + fng + '점') +
       '</div>'
     );
   }
 
-  if (!lines.length) {
-    box.innerHTML = '<div class="alert-line">정상 범위 (' + getFearGreedLabel(fng) + '): 매도 기준 초과 자산군이 없으며 목표 비중 괴리 및 RSI·변동성 점수로 매수 우선순위를 산출 중입니다.</div>';
-    return;
+  var toggleHtml = '';
+  if (secondaryLines.length) {
+    toggleHtml =
+      '<div id="alertDiagExtraBox" style="display:' + (isAlertDiagExpanded ? 'block' : 'none') + '; margin-top:4px;">' +
+        secondaryLines.join('') +
+      '</div>' +
+      '<button type="button" class="alert-diag-toggle" data-togglealertdiag="1">' +
+        (isAlertDiagExpanded ? '진단 상세 접기 ▲' : ('실탄·현금비율·스위칭 진단 상세 (' + secondaryLines.length + '건) ▼')) +
+      '</button>';
   }
-  box.classList.add(sellList.length && buyList.length ? 'is-mix' : (sellList.length ? 'is-warn' : 'is-dip'));
-  box.innerHTML = lines.join('');
+
+  box.classList.add(sellList.length ? 'is-warn' : 'is-dip');
+  box.innerHTML = primaryLines.join('') + toggleHtml;
 }
 
 if (typeof document !== 'undefined') {
