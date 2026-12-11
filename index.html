@@ -13,7 +13,7 @@
   <link rel="icon" type="image/png" href="./icon-512.png" />
   <link rel="apple-touch-icon" href="./icon-512.png" />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
-  <link rel="stylesheet" href="./styles.css?v=20261211_v44" />
+  <link rel="stylesheet" href="./styles.css?v=20261211_v45" />
 </head>
 <body>
 
@@ -57,6 +57,7 @@
       <div class="metric-label">총평가액 · 원금 수익</div>
       <div class="metric-val" id="kpiTotal">0원</div>
       <div class="metric-note" id="kpiDelta">원금 대비 손익 · 수익률</div>
+      <div class="kpi-fx-badges" id="kpiFxBadges" style="display:none;"></div>
     </div>
     <div class="metric-card">
       <div class="metric-label">1순위 매수 자산군</div>
@@ -180,27 +181,29 @@
         </div>
       </div>
 
-      <div id="rebalAlertBox" class="alert-banner"></div>
-
       <div class="budget-bar">
         <label for="todayBudget">오늘 투자금 (만 원)</label>
         <input type="number" id="todayBudget" value="50" min="0" step="5" />
       </div>
-      <div class="filter-strip" id="budgetQuickChips" style="margin-bottom:8px;">
+      <div class="filter-strip" id="budgetQuickChips" style="margin-bottom:9px;">
         <button type="button" class="quick-pick-btn" data-budget="10">10만</button>
         <button type="button" class="quick-pick-btn" data-budget="30">30만</button>
         <button type="button" class="quick-pick-btn" data-budget="50">50만</button>
         <button type="button" class="quick-pick-btn" data-budget="100">100만</button>
       </div>
 
+      <div id="rebalAlertBox" class="alert-banner"></div>
+
       <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; align-items:start; margin-bottom:6px;">
         <div class="field-group" style="margin-bottom:0; min-width:0;">
           <label for="isaAnnualUsedMan" style="display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">올해 ISA 납입액 (원)</label>
           <input type="number" id="isaAnnualUsedMan" class="field-input" value="0" min="0" max="20000000" step="10000" />
+          <div id="isaAnnualKoreanHint" style="font-size:0.65rem; font-weight:700; color:#1d4ed8; margin-top:2px;">= 0원</div>
         </div>
         <div class="field-group" style="margin-bottom:0; min-width:0;">
           <label for="nasdaqDrawdownInput" style="display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">나스닥 낙폭 (%)</label>
           <input type="number" id="nasdaqDrawdownInput" class="field-input" value="0" min="-90" max="50" step="1" />
+          <div style="font-size:0.65rem; color:#64748b; margin-top:2px;">고점 대비 하락률</div>
         </div>
       </div>
       <div id="paramLiveFeedback" style="font-size:0.69rem; color:#475569; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:6px 9px; margin-bottom:10px; line-height:1.4;">
@@ -210,6 +213,7 @@
 
       <div class="pc-col-right">
       <div id="priorityList"></div>
+      <div id="batchBuyActionWrap" style="display:none; margin-top:8px;"></div>
 
       <div class="panel-card" style="margin-top:12px; margin-bottom:0; padding:12px;">
         <div class="panel-header">
@@ -399,6 +403,7 @@
             <input type="number" id="portfolioIsaAnnualMan" class="field-input" value="0" min="0" max="20000000" step="10000" />
           </div>
         </div>
+        <div id="portfolioIsaKoreanHint" style="font-size:0.67rem; font-weight:800; color:#1d4ed8; margin-bottom:2px;">잔고 0원 · 올해 납입 0원</div>
         <div id="portfolioIsaStatusHint" style="font-size:0.68rem; color:#64748b;">보유 잔고(원금 기준) 및 올해 납입 한도(연 20,000,000원)와 연동됩니다</div>
       </div>
       <div class="filter-strip" id="accountFilterStrip">
@@ -722,6 +727,28 @@
     </div>
   </section>
 
+  
+  <div id="batchBuyModal" class="manual-backdrop" role="dialog" aria-modal="true" aria-labelledby="batchBuyModalTitle">
+    <div class="manual-card">
+      <div class="panel-header" style="margin-bottom:8px;">
+        <h2 class="panel-title" id="batchBuyModalTitle">오늘 배분안 일괄 매수 기록</h2>
+        <button type="button" class="btn-ghost" id="btnCloseBatchBuyModal">닫기</button>
+      </div>
+      <div style="font-size:0.72rem; color:#475569; margin-bottom:8px; line-height:1.4;">
+        버킷별 추천 종목과 배분 금액을 한 번에 체결 반영합니다. 수량이나 단가를 실제 체결값으로 수정할 수 있습니다.
+      </div>
+      <div id="batchBuyItemsList" style="display:flex; flex-direction:column; gap:8px; max-height:48vh; overflow-y:auto; margin-bottom:9px;"></div>
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; padding:7px 10px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:9px; margin-bottom:9px;">
+        <label style="display:inline-flex; align-items:center; gap:6px; font-size:0.73rem; font-weight:800; color:#0f172a; cursor:pointer; margin:0;">
+          <input type="checkbox" id="batchBuyUseCashChk" checked />
+          <span>보유 현금(원화/달러 예수금)에서 자동 차감</span>
+        </label>
+        <span id="batchBuyTotalSummary" style="font-size:0.74rem; font-weight:800; color:#047857;">총 0원</span>
+      </div>
+      <button type="button" class="btn-main" id="btnSubmitBatchBuy" style="background:#047857;">선택 종목 일괄 체결 반영</button>
+    </div>
+  </div>
+
   <div id="manualModal" class="manual-backdrop" role="dialog" aria-modal="true" aria-labelledby="manualModalTitle">
     <div class="manual-card">
       <div class="panel-header" style="margin-bottom:8px;">
@@ -838,10 +865,10 @@
   })();
   </script>
 
-  <script src="./js/store.js?v=20261211_v44"></script>
-  <script src="./js/hybrid.js?v=20261211_v44"></script>
-  <script src="./js/charts.js?v=20261211_v44"></script>
-  <script src="./js/app.js?v=20261211_v44"></script>
+  <script src="./js/store.js?v=20261211_v45"></script>
+  <script src="./js/hybrid.js?v=20261211_v45"></script>
+  <script src="./js/charts.js?v=20261211_v45"></script>
+  <script src="./js/app.js?v=20261211_v45"></script>
   <script>
   (function() {
     function keepBuyPreviewVisible() {
