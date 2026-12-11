@@ -379,10 +379,44 @@ function evaluateGoldNasdaqSwitching(bucketStats, grandTotal, fx) {
   var activeSwitch = isNasdaqDeepDip && goldReachedHalf;
   var deferredSwitch = isNasdaqDeepDip && !goldReachedHalf;
 
+  var rate = Number(fx) || Number(state.fxRate) || 1327.73;
+  var excessGoldKRW = Math.max(0, goldVal - halfTargetKRW);
+  var switchRatio = isNasdaqStrongDip ? 1.0 : 0.5;
+  var switchKRW = activeSwitch ? Math.max(0, Math.round((excessGoldKRW * switchRatio) / 1000) * 1000) : 0;
+  var goldPrice1g = (typeof getLiveGoldKrw1g === 'function' ? getLiveGoldKrw1g() : 0) || 155000;
+  var goldSellGrams = (switchKRW > 0 && goldPrice1g > 0) ? Math.floor(switchKRW / goldPrice1g) : 0;
+
+  var nasdaqTargetHoldings = (state.holdings || []).filter(function(h) {
+    if (!h) return false;
+    var comb = (String(h.symbol || h.id || '') + ' ' + String(h.name || '')).toUpperCase();
+    return /(QLD|QQQM|QQQ|TQQQ|나스닥)/.test(comb) && !/(커버드콜|GPIQ|JEPQ|441680)/.test(comb);
+  });
+  nasdaqTargetHoldings.sort(function(a, b) {
+    var aIsQld = /QLD/i.test(String(a.symbol || a.id || ''));
+    var bIsQld = /QLD/i.test(String(b.symbol || b.id || ''));
+    if (isNasdaqStrongDip) return aIsQld === bIsQld ? 0 : (aIsQld ? -1 : 1);
+    return aIsQld === bIsQld ? 0 : (aIsQld ? 1 : -1);
+  });
+  var swTargetH = nasdaqTargetHoldings[0] || null;
+  var nasdaqBuyQty = 0;
+  var nasdaqTargetName = swTargetH ? swTargetH.name : (isNasdaqStrongDip ? 'QLD' : 'QQQM');
+  if (switchKRW > 0 && swTargetH && Number(swTargetH.price) > 0) {
+    var unitNsdqKRW = swTargetH.currency === 'USD' ? (Number(swTargetH.price) * rate) : Number(swTargetH.price);
+    if (unitNsdqKRW > 0) nasdaqBuyQty = Number((switchKRW / unitNsdqKRW).toFixed(2));
+  }
+
+  var qtyDetailTxt = '';
+  if (activeSwitch && switchKRW > 0 && goldSellGrams > 0) {
+    qtyDetailTxt = ' · 기준선 초과분 중 금 <b>' + goldSellGrams + 'g</b>(약 ' + formatKRW(goldSellGrams * goldPrice1g) + ') 매도 → <b>' + nasdaqTargetName + '</b>' +
+      (nasdaqBuyQty > 0 ? (' 약 <b>' + nasdaqBuyQty.toFixed(1) + '주</b>') : '') + ' 전환 가능';
+  } else if (activeSwitch && excessGoldKRW < goldPrice1g) {
+    qtyDetailTxt = ' · 현재 금 비중이 목표 50% 방어선(' + halfTargetPct.toFixed(1) + '%) 부근이므로 매도 물량 없음';
+  }
+
   var message = '';
   if (activeSwitch) {
     message = '금 비중 ' + goldPct.toFixed(1) + '%(목표 절반 ' + halfTargetPct.toFixed(1) + '% 이상) 확보 + 나스닥 낙폭 ' + drawdownPct.toFixed(1) + '% → ' +
-      (isNasdaqStrongDip ? '금→나스닥 성장 단계적 스위칭 실행 구간' : '금→나스닥 성장 분할 스위칭 검토 구간');
+      (isNasdaqStrongDip ? '금→나스닥 성장 단계적 스위칭 실행 구간' : '금→나스닥 성장 분할 스위칭 검토 구간') + qtyDetailTxt;
   } else if (deferredSwitch) {
     message = '나스닥 낙폭 ' + drawdownPct.toFixed(1) + '%이나 금 비중 ' + goldPct.toFixed(1) + '%로 목표의 50%(' + halfTargetPct.toFixed(1) + '%, 약 ' + formatKRW(halfTargetKRW) + ') 미만 → 스위칭 보류 및 적립 집중';
   }
@@ -398,6 +432,10 @@ function evaluateGoldNasdaqSwitching(bucketStats, grandTotal, fx) {
     isNasdaqDeepDip: isNasdaqDeepDip,
     activeSwitch: activeSwitch,
     deferredSwitch: deferredSwitch,
+    switchKRW: switchKRW,
+    goldSellGrams: goldSellGrams,
+    nasdaqTargetName: nasdaqTargetName,
+    nasdaqBuyQty: nasdaqBuyQty,
     message: message
   };
 }
@@ -425,6 +463,27 @@ function getCashHoldingsSummaryKRW(fx) {
     usdCash: Number(usdCash.toFixed(2)),
     totalCashKRW: totalCashKRW,
     byBucket: byBucket
+  };
+}
+
+function computeCashTranches(cashKRW, grandTotal, fx) {
+  var totalCash = Math.max(0, Math.round(Number(cashKRW) || 0));
+  var snapStats = (typeof getBucketTotals === 'function') ? getBucketTotals(false) : null;
+  var recInfo = (typeof computeRecommendedCashAllocation === 'function')
+    ? computeRecommendedCashAllocation(snapStats, grandTotal, fx)
+    : null;
+  var bufferKRW = recInfo ? Math.min(totalCash, Math.round(recInfo.recAmountKRW)) : Math.round(totalCash * 0.15);
+  var deployableKRW = Math.max(0, totalCash - bufferKRW);
+  var t1 = Math.round((deployableKRW * 0.30) / 10000) * 10000;
+  var t2 = Math.round((deployableKRW * 0.40) / 10000) * 10000;
+  var t3 = Math.max(0, deployableKRW - t1 - t2);
+  return {
+    totalCashKRW: totalCash,
+    bufferKRW: bufferKRW,
+    deployableKRW: deployableKRW,
+    t15PctKRW: t1,
+    t20PctKRW: t2,
+    t25PctKRW: t3
   };
 }
 
@@ -841,8 +900,52 @@ function computePortfolioPriority(buckets, totalPortfolioValue, isaStatus, conce
         }
 
         var symUpper = String(asset.ticker || asset.name || '').toUpperCase();
-        var isLevSym = /(QLD|TQQQ|SOXL|2X|3X|레버리지)/.test(symUpper);
+        var nameUpper = String(asset.name || '').toUpperCase();
+        var combUpper = symUpper + ' ' + nameUpper;
+        var isLevSym = /(QLD|TQQQ|SOXL|2X|3X|레버리지)/.test(combUpper);
+        var isNasdaq1xOrCc = /(QQQ|QQQM|GPIQ|JEPQ|441680|나스닥100|커버드콜)/.test(combUpper) && !isLevSym;
         var concPenalty = (concentrationInfo && concentrationInfo.hasConcentrationWarning && isLevSym) ? -12 : 0;
+
+        var curFng = Math.min(100, Math.max(0, Math.round(Number(state && state.fearGreed) || 50)));
+        var curDd = Number(state && state.nasdaqDrawdownPct) || 0;
+        var isFearRegimeNow = (curFng <= 30 || curDd <= -15);
+        var isCrashRegimeNow = (curDd <= -20);
+        var highNasdaqBase = concentrationInfo && (concentrationInfo.nasdaqEffectivePct >= 42 || concentrationInfo.leverageSharePct >= 14);
+        var fearLevAdj = 0;
+        var blockedByFearGuardrail = false;
+        var fearGuardrailNote = '';
+
+        if (isFearRegimeNow && !isCrashRegimeNow && highNasdaqBase) {
+          if (isLevSym) {
+            fearLevAdj = -45;
+            blockedByFearGuardrail = true;
+            fearGuardrailNote = '공포장 절충 가드레일: 낙폭 -20% 도달 전 2배 레버리지 잠금';
+          } else if (isNasdaq1xOrCc) {
+            fearLevAdj = 14;
+            fearGuardrailNote = '공포장 절충 우회: 레버리지 고정 · 1배수/커버드콜 우선 (+14점)';
+          }
+        } else if (isCrashRegimeNow && isLevSym) {
+          fearLevAdj = 14;
+          fearGuardrailNote = '급락장(-20%↓) 레버리지 실탄 투입 해제 (+14점)';
+        }
+
+        var fxDispVal = Number(state && state.fxDisparity20Pct) || 0;
+        var isUsdDirectAsset = asset.currency === 'USD' && !(typeof isCashSymbol === 'function' && isCashSymbol(symUpper));
+        var isKrwOverseasEtf = asset.currency === 'KRW' && isDomesticOverseasOrGoldEtf(asset) && !/(금현물|GOLD|411060)/.test(combUpper);
+        var fxDispAdj = 0;
+        var fxDispNote = '';
+        if (fxDispVal >= 1.5) {
+          if (isUsdDirectAsset) {
+            fxDispAdj = -6;
+            fxDispNote = '환율 20일 이격 +' + fxDispVal.toFixed(1) + '% (달러 직투 감점 -6점)';
+          } else if (isKrwOverseasEtf) {
+            fxDispAdj = 5;
+            fxDispNote = '환율 급등기 원화상장 해외ETF 우대 (+5점)';
+          }
+        } else if (fxDispVal <= -1.5 && isUsdDirectAsset) {
+          fxDispAdj = 4;
+          fxDispNote = '환율 20일 이격 ' + fxDispVal.toFixed(1) + '% (달러 직투 우대 +4점)';
+        }
 
         weightedRsiScore += scored.rsiScore * weightForRsi;
         weightedRsi += scored.rsi * weightForRsi;
@@ -851,7 +954,7 @@ function computePortfolioPriority(buckets, totalPortfolioValue, isaStatus, conce
         var underweightInBucket = bucketValue > 0 ? Math.max(0, targetAssetShare - shareInBucket) : 0.25;
         var krOv = evaluateKoreanStockOverlay(asset, scored.rsi, bucket.name);
         var bioAdj = bioItemImp.adverse ? -20 : (bioItemImp.positive ? 6 : 0);
-        var internalBuyScore = (scored.rsiScore * 0.65) + (underweightInBucket * 100 * 0.35) + bioAdj + isaPenalty + concPenalty + krOv.totalAdj;
+        var internalBuyScore = (scored.rsiScore * 0.65) + (underweightInBucket * 100 * 0.35) + bioAdj + isaPenalty + concPenalty + krOv.totalAdj + fearLevAdj + fxDispAdj;
 
         return Object.assign({}, asset, {
           value: val,
@@ -864,13 +967,20 @@ function computePortfolioPriority(buckets, totalPortfolioValue, isaStatus, conce
           krMarket: krOv.market,
           krOverlayAdj: krOv.totalAdj,
           krOverlayNote: krOv.note,
-          isaBlockedByLimit: isaBlockedByLimit
+          isaBlockedByLimit: isaBlockedByLimit,
+          blockedByFearGuardrail: blockedByFearGuardrail,
+          fearGuardrailNote: fearGuardrailNote,
+          fxDispAdj: fxDispAdj,
+          fxDispNote: fxDispNote,
+          isLevSym: isLevSym,
+          isNasdaq1xOrCc: isNasdaq1xOrCc
         }, scored, {
           internalBuyScore: Number(internalBuyScore.toFixed(2))
         });
       })
       .sort(function(a, b) {
         if (a.bioAssetCaution !== b.bioAssetCaution) return a.bioAssetCaution ? 1 : -1;
+        if (a.blockedByFearGuardrail !== b.blockedByFearGuardrail) return a.blockedByFearGuardrail ? 1 : -1;
         if (a.isaBlockedByLimit !== b.isaBlockedByLimit) return a.isaBlockedByLimit ? 1 : -1;
         return b.internalBuyScore - a.internalBuyScore;
       });
@@ -1000,7 +1110,17 @@ function computePortfolioPriority(buckets, totalPortfolioValue, isaStatus, conce
 
       cryptoOverlaySummary = cParts.join(' · ');
     }
-    var finalBucketScore = isZeroTarget ? 0 : Number((bucketWeightScore + weightedRsiScore + bucketIsaAdj + switchAdj + weightedKrAdj + cryptoAdj).toFixed(2));
+    var allBlockedByFearLev = assets.length > 0 && rankedAssets.every(function(ra) { return !!ra.blockedByFearGuardrail; });
+    var anyNasdaq1xOrCc = rankedAssets.some(function(ra) { return !!ra.isNasdaq1xOrCc && !ra.blockedByFearGuardrail; });
+    var bucketFearAdj = allBlockedByFearLev ? -22 : ((anyNasdaq1xOrCc && ((Math.min(100, Math.max(0, Math.round(Number(state && state.fearGreed) || 50))) <= 30) || (Number(state && state.nasdaqDrawdownPct) || 0) <= -15)) ? 8 : 0);
+    var weightedFxDispAdj = 0;
+    var fxDispNotes = [];
+    rankedAssets.forEach(function(ra) {
+      var wSh = bucketValue > 0 ? ((Number(ra.value) || 0) / bucketValue) : equalShare;
+      if (ra.fxDispAdj) weightedFxDispAdj += ra.fxDispAdj * wSh;
+      if (ra.fxDispNote && fxDispNotes.length < 1) fxDispNotes.push(ra.fxDispNote);
+    });
+    var finalBucketScore = isZeroTarget ? 0 : Number((bucketWeightScore + weightedRsiScore + bucketIsaAdj + switchAdj + weightedKrAdj + cryptoAdj + bucketFearAdj + weightedFxDispAdj).toFixed(2));
     var rebalanceThreshold = Number(bucket.rebalanceThreshold) || (targetWeight + 5);
 
     return {
@@ -1019,6 +1139,8 @@ function computePortfolioPriority(buckets, totalPortfolioValue, isaStatus, conce
       rebalanceAlert: currentWeight >= rebalanceThreshold,
       krOverlayAdj: Number(weightedKrAdj.toFixed(2)),
       krOverlaySummary: krNoteList.join(' / '),
+      fxOverlaySummary: fxDispNotes.join(' · '),
+      fearLeverageLocked: allBlockedByFearLev,
       isKrEquityBucket: rankedAssets.some(function(ra) { return !!ra.isKrEquity; }) || !!bucketKrHint,
       isCryptoBucket: isCryptoBucket,
       cryptoOverlaySummary: cryptoOverlaySummary,
@@ -1227,12 +1349,20 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
       var symRsi = findLatestRsiForSymbol(sym);
       var hRsi = symRsi !== null ? symRsi : rsi;
       var acctName = h.account || '일반계좌';
+      var isCgtTaxable = typeof isOverseasCgtSubject === 'function' && isOverseasCgtSubject(h);
       var generalBonus = (typeof isTaxFreeAccount === 'function' && !isTaxFreeAccount(acctName)) ? 8 : 0;
       var sellUrgency = (hRsi - 50) * 1.2 + Math.max(0, hRet) * 0.6 + generalBonus;
+      var avgC = Number(h.avgBuyPrice) > 0 ? Number(h.avgBuyPrice) : p;
+      var gainPerUnitKRW = isCgtTaxable ? Math.max(0, (p - avgC) * mult) : 0;
       return {
         name: h.name,
         symbol: sym,
         account: acctName,
+        currency: h.currency,
+        qty: Number(h.qty) || 0,
+        isCgtTaxable: isCgtTaxable,
+        gainPerUnitKRW: gainPerUnitKRW,
+        taxFreeMaxQty: null,
         rsi: Number(hRsi.toFixed(1)),
         retPct: Number(hRet.toFixed(1)),
         valKRW: hVal,
@@ -1256,6 +1386,8 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
       bioNote: bioImpact.note || '',
       bioStockAlerts: bioStockAlerts,
       krOverlaySummary: (hb && hb.krOverlaySummary) || '',
+      fxOverlaySummary: (hb && hb.fxOverlaySummary) || '',
+      fearLeverageLocked: !!(hb && hb.fearLeverageLocked),
       isKrEquityBucket: !!(hb && hb.isKrEquityBucket),
       isCryptoBucket: !!(hb && hb.isCryptoBucket),
       cryptoOverlaySummary: (hb && hb.cryptoOverlaySummary) || '',
@@ -1322,21 +1454,58 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
     item.unallocatedBudgetKRW = 0;
   });
 
+  var cgtNow = typeof computeCapitalGainsTax === 'function' ? computeCapitalGainsTax() : null;
+  var remCgtDedKRW = cgtNow ? Math.max(0, Number(cgtNow.remainingDeductionKRW) || 0) : 2500000;
+  items.forEach(function(it) {
+    (it.sellCandidates || []).forEach(function(sc) {
+      if (sc.isCgtTaxable && sc.gainPerUnitKRW > 0) {
+        sc.taxFreeMaxQty = remCgtDedKRW <= 0
+          ? 0
+          : Math.min(sc.qty, Number((remCgtDedKRW / sc.gainPerUnitKRW).toFixed(2)));
+      }
+    });
+  });
+
+  var ddNow = Number(state.nasdaqDrawdownPct) || 0;
+  var isPlanBFearRegime = (fng <= 30 || ddNow <= -15);
+  var isExtremeCrashRegime = (ddNow <= -20);
+  var regimeModeLabel = isExtremeCrashRegime
+    ? '급락장 집중형 (-20%↓ 실탄 해제)'
+    : (isPlanBFearRegime ? '공포장 절충형 (안 B 자동 적용)' : '평시 원칙·방어형');
+
   var cleanBudgetKRW = Math.floor(Math.max(0, Number(budgetKRW) || 0) / 1000) * 1000;
 
   if (cleanBudgetKRW > 0 && allActionable.length) {
     var projectedTotal = Math.max(0, Number(grandTotal) || 0) + cleanBudgetKRW;
     var maxPickCount = cleanBudgetKRW >= 1000000 ? 3 : 2;
 
+    function isGoldDefenseBucketItem(it) {
+      return /(금|GOLD|헤지|방어|안전)/i.test(String((it && it.key) || ''));
+    }
+
+    function isEquityOrNasdaqBucketItem(it) {
+      return /(나스닥|성장|커버드콜|인컴|반도체|QQQ|GPIQ|SCHD|배당|주식|바이오)/i.test(String((it && it.key) || '')) && !isGoldDefenseBucketItem(it);
+    }
+
     function getBucketAllocWeight(item) {
       var baseS = Math.max(5, Number(item.score) || 0);
       var bioFactor = item.volType === 'BIOTECH' ? (item.bioPositive ? 0.8 : 0.6) : 1;
-      return baseS * baseS * bioFactor;
+      var fearLevFactor = (isPlanBFearRegime && !isExtremeCrashRegime && item.fearLeverageLocked) ? 0.25 : 1;
+      return baseS * baseS * bioFactor * fearLevFactor;
     }
 
     function getBucketAllocCapKRW(item) {
       var tPct = Math.max(0, Number(item.targetPct) || 0);
       if (tPct <= 0) return 0;
+
+      if (isPlanBFearRegime && isGoldDefenseBucketItem(item)) {
+        var halfFloorPct = tPct * 0.5;
+        if (item.pct >= halfFloorPct) return 0;
+        var halfFloorValAfter = projectedTotal * (halfFloorPct / 100);
+        var halfGapKRW = Math.max(0, halfFloorValAfter - (Number(item.val) || 0));
+        return Math.ceil(halfGapKRW / 1000) * 1000;
+      }
+
       var capPct = item.extremeOversold
         ? Math.min(OVERWEIGHT_TRIM_PCT - 1, Math.max(tPct, tPct * 1.2))
         : tPct;
@@ -1388,7 +1557,6 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
           continue;
         }
 
-        // Exact 1,000 KRW reconciliation within active uncapped buckets
         var diff = rem - roundSum;
         if (diff !== 0 && nextActive.length) {
           var step = diff > 0 ? 1000 : -1000;
@@ -1420,10 +1588,32 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
       return Math.max(0, rem);
     }
 
+    var budgetToDistribute = cleanBudgetKRW;
+    if (isPlanBFearRegime) {
+      var equityCandidates = items.filter(function(it) {
+        return it.eligible && !it.isPureCashBucket && !it.bioAdverse && isEquityOrNasdaqBucketItem(it);
+      });
+      if (equityCandidates.length) {
+        var minEquitySlotKRW = Math.floor((cleanBudgetKRW * 0.30) / 1000) * 1000;
+        var eqTarget = equityCandidates[0];
+        if (!capMap.hasOwnProperty(eqTarget.key)) {
+          capMap[eqTarget.key] = Math.max(minEquitySlotKRW, getBucketAllocCapKRW(eqTarget));
+          allocMap[eqTarget.key] = 0;
+          if (allActionable.indexOf(eqTarget) === -1) allActionable.push(eqTarget);
+        }
+        var guaranteed = Math.min(minEquitySlotKRW, Math.max(minEquitySlotKRW, capMap[eqTarget.key]));
+        if (guaranteed >= 1000) {
+          allocMap[eqTarget.key] += guaranteed;
+          capMap[eqTarget.key] = Math.max(0, capMap[eqTarget.key] - guaranteed);
+          budgetToDistribute -= guaranteed;
+        }
+      }
+    }
+
     var primaryPool = allActionable.slice(0, maxPickCount);
     var overflowPool = usedFallbackPick ? [] : allActionable.slice(maxPickCount);
 
-    var remBudget = distributePool(primaryPool, cleanBudgetKRW);
+    var remBudget = distributePool(primaryPool, budgetToDistribute);
     if (remBudget >= 1000 && overflowPool.length) {
       remBudget = distributePool(overflowPool, remBudget);
     }
@@ -1437,6 +1627,44 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
     if (items.length && remBudget >= 1000) {
       items[0].unallocatedBudgetKRW = remBudget;
     }
+  }
+
+  var beforeNsdqKRW = Math.max(0, Number(grandTotal) || 0) * ((concentrationInfo ? concentrationInfo.nasdaqEffectivePct : 0) / 100);
+  var beforeLevKRW = Math.max(0, Number(grandTotal) || 0) * ((concentrationInfo ? concentrationInfo.leverageSharePct : 0) / 100);
+  var addedNsdqKRW = 0;
+  var addedLevKRW = 0;
+  var totalPlannedBuyKRW = 0;
+
+  items.forEach(function(it) {
+    var aKRW = Number(it.allocKRW) || 0;
+    if (aKRW <= 0) return;
+    totalPlannedBuyKRW += aKRW;
+    var topPick = it.buyCandidates && it.buyCandidates[0];
+    var comb = ((topPick ? (topPick.ticker + ' ' + topPick.name) : '') + ' ' + it.key).toUpperCase();
+    var isLev2 = /(QLD|2X|레버리지)/.test(comb);
+    var isLev3 = /(TQQQ|SOXL|3X)/.test(comb);
+    if (isLev2 || isLev3) addedLevKRW += aKRW;
+    if (/(QQQ|QQQM|QLD|TQQQ|GPIQ|JEPQ|441680|나스닥|NASDAQ)/.test(comb)) {
+      var m = isLev3 ? 3 : (isLev2 ? 2 : 1);
+      addedNsdqKRW += aKRW * m;
+    }
+  });
+
+  var afterDenom = Math.max(1, (Number(grandTotal) || 0) + totalPlannedBuyKRW);
+  var afterNasdaqPct = Number((((beforeNsdqKRW + addedNsdqKRW) / afterDenom) * 100).toFixed(1));
+  var afterLevPct = Number((((beforeLevKRW + addedLevKRW) / afterDenom) * 100).toFixed(1));
+
+  if (items.length) {
+    items[0].planBMeta = {
+      regimeModeLabel: regimeModeLabel,
+      isPlanBFearRegime: isPlanBFearRegime,
+      isExtremeCrashRegime: isExtremeCrashRegime,
+      totalPlannedBuyKRW: totalPlannedBuyKRW,
+      beforeNasdaqPct: concentrationInfo ? concentrationInfo.nasdaqEffectivePct : 0,
+      afterNasdaqPct: afterNasdaqPct,
+      beforeLevPct: concentrationInfo ? concentrationInfo.leverageSharePct : 0,
+      afterLevPct: afterLevPct
+    };
   }
 
   return items;
@@ -1466,11 +1694,30 @@ function renderRebalanceAlert(priorities, grandTotal) {
   }
 
   var lines = [];
+  var firstItem = list[0];
+  if (firstItem && firstItem.planBMeta) {
+    var pm = firstItem.planBMeta;
+    var modeCol = pm.isExtremeCrashRegime ? '#b91c1c' : (pm.isPlanBFearRegime ? '#1d4ed8' : '#047857');
+    var expShiftTxt = pm.totalPlannedBuyKRW > 0
+      ? (' · 배분 후 나스닥 노출 <b>' + pm.beforeNasdaqPct.toFixed(1) + '% → ' + pm.afterNasdaqPct.toFixed(1) + '%</b> · 레버리지 <b>' + pm.beforeLevPct.toFixed(1) + '% → ' + pm.afterLevPct.toFixed(1) + '%</b>')
+      : (' · 현재 나스닥 노출 <b>' + pm.beforeNasdaqPct.toFixed(1) + '%</b> · 레버리지 <b>' + pm.beforeLevPct.toFixed(1) + '%</b>');
+    lines.push(
+      '<div class="alert-line" style="padding:7px 10px; margin-bottom:7px; border-radius:8px; background:rgba(255,255,255,0.88); border-left:3px solid ' + modeCol + '; word-break:keep-all;">' +
+        '<b style="color:' + modeCol + ';">' + pm.regimeModeLabel + '</b>' + expShiftTxt +
+      '</div>'
+    );
+  }
+
+  var tranches = computeCashTranches(cashInfo.totalCashKRW, grandTotal, fx);
+  var trancheLineHtml = tranches.deployableKRW >= 100000
+    ? ('<div style="margin-top:3px; font-size:0.69rem; color:#475569;">• 하락 구간별 실탄 배분(유지현금 제외 ' + formatKRW(tranches.deployableKRW) + '): <b>-15% 구간 ' + formatKRW(tranches.t15PctKRW) + '(30%)</b> · <b>-20% 구간 ' + formatKRW(tranches.t20PctKRW) + '(40%)</b> · <b>-25%↓ ' + formatKRW(tranches.t25PctKRW) + '(30%)</b></div>')
+    : '';
+
   var cashBorderColor = cashStance.mode === 'DEPLOY_CASH' ? '#047857' : (cashStance.mode === 'PARTIAL_DEPLOY' ? '#0284c7' : '#d97706');
   var cashTitleColor = cashStance.mode === 'DEPLOY_CASH' ? '#047857' : (cashStance.mode === 'PARTIAL_DEPLOY' ? '#0369a1' : '#b45309');
   lines.push(
     '<div class="alert-line" style="padding:7px 10px; margin-bottom:7px; border-radius:8px; background:rgba(255,255,255,0.84); border-left:3px solid ' + cashBorderColor + '; word-break:keep-all;">' +
-      '<b style="color:' + cashTitleColor + ';">' + cashStance.title + ':</b> ' + cashStance.text +
+      '<b style="color:' + cashTitleColor + ';">' + cashStance.title + ':</b> ' + cashStance.text + trancheLineHtml +
     '</div>'
   );
 
@@ -1487,7 +1734,6 @@ function renderRebalanceAlert(priorities, grandTotal) {
     );
   }
 
-  var firstItem = list[0];
   if (firstItem && Number(firstItem.unallocatedBudgetKRW) >= 1000) {
     lines.push(
       '<div class="alert-line" style="padding:7px 10px; margin-bottom:7px; border-radius:8px; background:rgba(255,255,255,0.84); border-left:3px solid #0f766e; word-break:keep-all;">' +
@@ -1515,8 +1761,13 @@ function renderRebalanceAlert(priorities, grandTotal) {
       var topSell = x.sellCandidates && x.sellCandidates[0];
       var amtStr = x.trimAmountKRW > 0 ? formatKRW(x.trimAmountKRW) : '일부 축소';
       var reasonStr = x.sellReasons.join(', ');
+      var cgtHintTxt = (topSell && topSell.isCgtTaxable && topSell.taxFreeMaxQty !== null)
+        ? (topSell.taxFreeMaxQty > 0
+            ? (' · <span style="color:#047857; font-weight:700;">세금 0원 한도 최대 ' + topSell.taxFreeMaxQty + '주</span>')
+            : ' · <span style="color:#b91c1c; font-weight:700;">기본공제 소진(22% 과세)</span>')
+        : '';
       var targetLine = topSell
-        ? '<div class="rebal-sub">• 매도 대상: <b>' + topSell.name + '</b> <span class="rebal-acct">[' + formatAccountBadgeText(topSell) + ']</span> · 예상 정리액: <span class="rebal-amt">' + amtStr + '</span></div>'
+        ? '<div class="rebal-sub">• 매도 대상: <b>' + topSell.name + '</b> <span class="rebal-acct">[' + formatAccountBadgeText(topSell) + ']</span> · 예상 정리액: <span class="rebal-amt">' + amtStr + '</span>' + cgtHintTxt + '</div>'
         : '<div class="rebal-sub">• 예상 정리액: <span class="rebal-amt">' + amtStr + '</span></div>';
 
       lines.push(
