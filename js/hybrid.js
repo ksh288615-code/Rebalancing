@@ -919,10 +919,10 @@ function computePortfolioPriority(buckets, totalPortfolioValue, isaStatus, conce
           if (isLevSym) {
             fearLevAdj = -45;
             blockedByFearGuardrail = true;
-            fearGuardrailNote = '공포장 절충 가드레일: 낙폭 -20% 도달 전 2배 레버리지 잠금';
+            fearGuardrailNote = '공포장 레버리지 제한: 낙폭 -20% 도달 전 2배 레버리지 잠금';
           } else if (isNasdaq1xOrCc) {
             fearLevAdj = 14;
-            fearGuardrailNote = '공포장 절충 우회: 레버리지 고정 · 1배수/커버드콜 우선 (+14점)';
+            fearGuardrailNote = '공포장 1배수·커버드콜 우회: 레버리지 고정 · 1배수/커버드콜 우선 (+14점)';
           }
         } else if (isCrashRegimeNow && isLevSym) {
           fearLevAdj = 14;
@@ -1471,7 +1471,7 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
   var isExtremeCrashRegime = (ddNow <= -20);
   var regimeModeLabel = isExtremeCrashRegime
     ? '급락장 집중형 (-20%↓ 실탄 해제)'
-    : (isPlanBFearRegime ? '공포장 절충형 (안 B 자동 적용)' : '평시 원칙·방어형');
+    : (isPlanBFearRegime ? '공포장 분할·방어형' : '평시 원칙·방어형');
 
   var cleanBudgetKRW = Math.floor(Math.max(0, Number(budgetKRW) || 0) / 1000) * 1000;
 
