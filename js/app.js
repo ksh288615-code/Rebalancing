@@ -597,9 +597,26 @@ function renderFearGreedVisual() {
   if (ddInp && document.activeElement !== ddInp) ddInp.value = Number(state.nasdaqDrawdownPct) || 0;
 }
 
+function formatKoreanManWonBadge(wonVal) {
+  var v = Math.max(0, Math.round(Number(wonVal) || 0));
+  if (v <= 0) return '0원';
+  var eok = Math.floor(v / 100000000);
+  var man = Math.round((v % 100000000) / 10000);
+  if (eok > 0 && man > 0) return eok + '억 ' + man.toLocaleString('ko-KR') + '만 원';
+  if (eok > 0) return eok + '억 원';
+  if (v >= 10000) return Math.round(v / 10000).toLocaleString('ko-KR') + '만 원';
+  return v.toLocaleString('ko-KR') + '원';
+}
+
 function renderParamLiveFeedback(res, grandTotal, fx) {
   var fbEl = document.getElementById('paramLiveFeedback');
   var portHintEl = document.getElementById('portfolioIsaStatusHint');
+  var isaKorHint = document.getElementById('isaAnnualKoreanHint');
+  var portKorHint = document.getElementById('portfolioIsaKoreanHint');
+  if (isaKorHint) isaKorHint.textContent = '= ' + formatKoreanManWonBadge(state.isaAnnualUsedKRW || 0);
+  if (portKorHint) {
+    portKorHint.textContent = '잔고 ' + formatKoreanManWonBadge(state.isaInitialBalanceKRW || 0) + ' · 올해 납입 ' + formatKoreanManWonBadge(state.isaAnnualUsedKRW || 0);
+  }
   var budgetInp = document.getElementById('todayBudget');
   var budgetMan = budgetInp ? parseFloat(budgetInp.value) : Number(state.todayBudgetMan || 0);
   var budgetKRW = (!isNaN(budgetMan) && budgetMan > 0) ? budgetMan * 10000 : 0;
@@ -691,11 +708,30 @@ function renderBucketDonut(totals, grandTotal) {
       : '<div style="font-size:0.71rem; color:#64748b;">이 버킷에 보유 중인 종목이 없습니다.</div>';
 
     var bShareAll = grandTotal > 0 ? ((bTotal / grandTotal) * 100).toFixed(1) : '0.0';
+    var todayStrDonut = typeof getTodayDateStr === 'function' ? getTodayDateStr() : '';
+    var histDonut = Array.isArray(state.dailyHistory) ? state.dailyHistory : [];
+    var prevSnapDonut = null;
+    for (var di = histDonut.length - 1; di >= 0; di--) {
+      var dh = histDonut[di];
+      if (dh && dh.date && dh.date !== todayStrDonut && dh.bucketTotals && typeof dh.bucketTotals === 'object') {
+        prevSnapDonut = dh;
+        break;
+      }
+    }
+    var prevDeltaBadgeHtml = '';
+    if (prevSnapDonut) {
+      var prevBVal = Number(prevSnapDonut.bucketTotals[activeDonutBucketKey]) || 0;
+      var diffBVal = Math.round(bTotal - prevBVal);
+      var diffBPct = prevBVal > 0 ? ((diffBVal / prevBVal) * 100) : 0;
+      var dbSgn = diffBVal > 0 ? '+' : '';
+      var dbCol = diffBVal > 0 ? '#b91c1c' : (diffBVal < 0 ? '#1d4ed8' : '#64748b');
+      prevDeltaBadgeHtml = ' · <span style="color:' + dbCol + '; font-weight:800;">전일 ' + dbSgn + diffBPct.toFixed(1) + '% (' + dbSgn + formatKRW(diffBVal) + ')</span>';
+    }
     box.innerHTML =
       '<div class="donut-wrap" style="flex-direction:column; align-items:stretch; gap:8px; overflow:hidden;">' +
         '<div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap; font-size:0.71rem;">' +
           '<button type="button" class="quick-pick-btn" data-donutback="1" style="padding:3px 9px; font-size:0.69rem; background:#eff6ff; color:#1d4ed8; border-color:#bfdbfe;">← 전체 버킷</button>' +
-          '<span style="font-weight:800; color:#0f172a; word-break:keep-all;">' + activeDonutBucketKey + ' 내부 <span style="color:#64748b; font-weight:600;">(전체의 ' + bShareAll + '%)</span></span>' +
+          '<span style="font-weight:800; color:#0f172a; word-break:keep-all;">' + activeDonutBucketKey + ' 내부 <span style="color:#64748b; font-weight:600;">(전체의 ' + bShareAll + '%)</span>' + prevDeltaBadgeHtml + '</span>' +
         '</div>' +
         '<div style="display:flex; align-items:center; gap:10px; min-width:0;">' +
           '<svg width="84" height="84" viewBox="0 0 84 84" data-donutback="1" style="flex-shrink:0; cursor:pointer;" title="탭하면 전체 버킷으로 복귀">' +
@@ -796,19 +832,34 @@ function renderAll() {
 
   document.getElementById('kpiTotal').textContent = formatKRW(grandTotal);
   var deltaEl = document.getElementById('kpiDelta');
+  var fxBadgesEl = document.getElementById('kpiFxBadges');
   if (grandTotal <= 0 && totalPrincipalKRW <= 0) {
     deltaEl.style.color = '#64748b';
     deltaEl.textContent = '종목 입력 대기';
+    if (fxBadgesEl) { fxBadgesEl.style.display = 'none'; fxBadgesEl.innerHTML = ''; }
   } else {
     var pnlSign = totalPnlKRW > 0 ? '+' : '';
     deltaEl.style.color = totalPnlKRW > 0 ? '#b91c1c' : (totalPnlKRW < 0 ? '#1d4ed8' : '#64748b');
-    var fxBreakdownNote = '';
-    if (res.hasUsdAssets && (Math.abs(res.totalFxPnlKRW || 0) >= 1000 || Math.abs(res.totalPricePnlKRW || 0) >= 1000)) {
-      var pSgn = (res.totalPricePnlKRW || 0) > 0 ? '+' : '';
-      var fSgn = (res.totalFxPnlKRW || 0) > 0 ? '+' : '';
-      fxBreakdownNote = ' · 주가 ' + pSgn + Math.round((res.totalPricePnlKRW || 0) / 10000).toLocaleString('ko-KR') + '만 / 환차 ' + fSgn + Math.round((res.totalFxPnlKRW || 0) / 10000).toLocaleString('ko-KR') + '만';
+    deltaEl.textContent = '원금 ' + Math.round(totalPrincipalKRW / 10000).toLocaleString('ko-KR') + '만 · ' + pnlSign + formatKRW(totalPnlKRW) + ' (' + pnlSign + totalReturnPct.toFixed(1) + '%)';
+    if (fxBadgesEl) {
+      if (res.hasUsdAssets && (Math.abs(res.totalFxPnlKRW || 0) >= 1000 || Math.abs(res.totalPricePnlKRW || 0) >= 1000)) {
+        var pVal = Number(res.totalPricePnlKRW) || 0;
+        var fVal = Number(res.totalFxPnlKRW) || 0;
+        var pSgn = pVal > 0 ? '+' : '';
+        var fSgn = fVal > 0 ? '+' : '';
+        var pCls = pVal > 500 ? 'is-up' : (pVal < -500 ? 'is-dn' : '');
+        var fCls = fVal > 500 ? 'is-up' : (fVal < -500 ? 'is-dn' : '');
+        var pTxt = Math.abs(pVal) >= 10000 ? (pSgn + Math.round(pVal / 10000).toLocaleString('ko-KR') + '만') : (pSgn + formatKRW(pVal));
+        var fTxt = Math.abs(fVal) >= 10000 ? (fSgn + Math.round(fVal / 10000).toLocaleString('ko-KR') + '만') : (fSgn + formatKRW(fVal));
+        fxBadgesEl.innerHTML =
+          '<span class="kpi-fx-pill ' + pCls + '">주가 ' + pTxt + '</span>' +
+          '<span class="kpi-fx-pill ' + fCls + '">환차 ' + fTxt + '</span>';
+        fxBadgesEl.style.display = 'flex';
+      } else {
+        fxBadgesEl.style.display = 'none';
+        fxBadgesEl.innerHTML = '';
+      }
     }
-    deltaEl.textContent = '원금 ' + Math.round(totalPrincipalKRW / 10000).toLocaleString('ko-KR') + '만 · ' + pnlSign + formatKRW(totalPnlKRW) + ' (' + pnlSign + totalReturnPct.toFixed(1) + '%)' + fxBreakdownNote;
   }
 
   var top = priorities.find(function(p) { return !p.isPureCashBucket; }) || priorities[0];
@@ -1027,6 +1078,22 @@ function renderAll() {
       '</div>'
     );
   }).join('');
+  window._latestPrioritiesCache = priorities;
+  var batchWrapEl = document.getElementById('batchBuyActionWrap');
+  if (batchWrapEl) {
+    var allocBuckets = priorities.filter(function(p) { return p && !p.isPureCashBucket && p.eligible && Number(p.allocKRW) >= 1000; });
+    if (allocBuckets.length >= 1) {
+      var sumAlloc = allocBuckets.reduce(function(s, p) { return s + (Number(p.allocKRW) || 0); }, 0);
+      batchWrapEl.innerHTML =
+        '<button type="button" class="btn-main" id="btnOpenBatchBuyModal" style="background:#047857; box-shadow:0 3px 10px rgba(4,120,87,0.18);">' +
+          '오늘 배분안 한 번에 체결 기록 (' + allocBuckets.length + '건 · 총 ' + formatKRW(sumAlloc) + ')' +
+        '</button>';
+      batchWrapEl.style.display = 'block';
+    } else {
+      batchWrapEl.style.display = 'none';
+      batchWrapEl.innerHTML = '';
+    }
+  }
   if (typeof syncToggleAllPrioBtnLabel === 'function') syncToggleAllPrioBtnLabel();
 
   renderBucketDonut(totals, grandTotal);
@@ -1098,7 +1165,7 @@ function renderAll() {
 
     var renameBtnHtml = '<button type="button" class="btn-edit-sm" data-renamebucket="' + encodeURIComponent(b.key) + '">이름</button>';
     var delBtnHtml = canDeleteBucket ? '<button type="button" class="btn-del-sm" data-delbucket="' + encodeURIComponent(b.key) + '">삭제</button>' : '';
-    return '<div class="bucket-row-card"><div class="b-top"><span>' + b.key + overBadge + '</span><div class="b-right"><span class="target-box">목표 <input type="number" class="target-pct-input" data-bucket="' + b.key + '" value="' + tPct + '" min="0" max="100" step="0.5" />%</span>' + renameBtnHtml + delBtnHtml + '</div></div><div class="progress-track"><div class="progress-fill" style="width:' + Math.min(100, pct) + '%; background:' + b.color + ';"></div><div class="progress-pin" style="left:' + Math.min(98, Math.max(2, tPct)).toFixed(1) + '%;"></div></div><div class="b-meta"><span><b>' + pct.toFixed(1) + '%</b> · ' + formatKRW(val) + '</span>' + rightMetricHtml + '</div>' + deltaRowHtml + '<div class="b-meta" style="margin-top:2px;"><span>원금 ' + formatKRW(principal) + '</span><span>부족 ' + formatKRW(gapVal) + '</span></div></div>';
+    return '<div class="bucket-row-card"><div class="b-top"><span>' + b.key + overBadge + '</span><div class="b-right"><span class="target-box">목표 <input type="number" class="target-pct-input" data-bucket="' + b.key + '" value="' + tPct + '" min="0" max="100" step="0.5" />%</span>' + renameBtnHtml + delBtnHtml + '</div></div><div class="progress-track"><div class="progress-fill" style="width:' + Math.min(100, pct) + '%; background:' + b.color + ';"></div><div class="progress-pin" style="left:' + Math.min(98, Math.max(2, tPct)).toFixed(1) + '%;"></div></div><div class="b-meta"><span><b>' + pct.toFixed(1) + '%</b> · ' + formatKRW(val) + '</span>' + rightMetricHtml + '</div><div class="b-meta" style="margin-top:2px;"><span>원금 ' + formatKRW(principal) + '</span><span>부족 ' + formatKRW(gapVal) + '</span></div></div>';
   }).join('');
 
   renderCashHoldingsSection(fx, grandTotal);
@@ -2729,6 +2796,7 @@ document.addEventListener('DOMContentLoaded', function() {
   var qtyInputEl = document.getElementById('tradeQty');
   if (qtyInputEl) {
     qtyInputEl.addEventListener('input', function() {
+      if (typeof updateAmountHelperFromQty === 'function') updateAmountHelperFromQty();
       if (typeof updateBuyPreview === 'function') updateBuyPreview();
       if (typeof updateSellPreview === 'function') updateSellPreview();
     });
@@ -3464,5 +3532,186 @@ document.addEventListener('DOMContentLoaded', function() {
   }
   if (applyBtn) {
     applyBtn.addEventListener('click', applyOcrReviewedItems);
+  }
+});
+
+
+/* === v45 Batch Buy Modal & Alert Diagnostics Toggle === */
+function openBatchBuyModal() {
+  var modal = document.getElementById('batchBuyModal');
+  var listEl = document.getElementById('batchBuyItemsList');
+  var sumEl = document.getElementById('batchBuyTotalSummary');
+  if (!modal || !listEl) return;
+
+  var priorities = Array.isArray(window._latestPrioritiesCache) ? window._latestPrioritiesCache : [];
+  var allocBuckets = priorities.filter(function(p) { return p && !p.isPureCashBucket && p.eligible && Number(p.allocKRW) >= 1000; });
+  if (!allocBuckets.length) {
+    showToast('배분된 매수 추천 버킷이 없습니다');
+    return;
+  }
+
+  var fx = Number(state.fxRate) || 1327.73;
+  var rowsHtml = [];
+  var totalPlannedKRW = 0;
+
+  allocBuckets.forEach(function(p, idx) {
+    var topBuy = p.buyCandidates && p.buyCandidates[0];
+    var targetH = null;
+    if (topBuy) {
+      targetH = (state.holdings || []).find(function(x) {
+        if (!x || isCashHoldingItem(x)) return false;
+        var xSym = String(x.symbol || x.id || '').toUpperCase().trim();
+        return x.bucket === p.key && xSym === String(topBuy.ticker || '').toUpperCase().trim() &&
+          String(x.account || '일반계좌') === String(topBuy.account || '일반계좌');
+      }) || (state.holdings || []).find(function(x) {
+        if (!x || isCashHoldingItem(x)) return false;
+        var xSym = String(x.symbol || x.id || '').toUpperCase().trim();
+        return x.bucket === p.key && xSym === String(topBuy.ticker || '').toUpperCase().trim();
+      });
+    }
+    if (!targetH) {
+      targetH = (state.holdings || []).find(function(x) { return x && !isCashHoldingItem(x) && x.bucket === p.key; });
+    }
+    if (!targetH) return;
+
+    var allocKRW = Number(p.allocKRW) || 0;
+    totalPlannedKRW += allocKRW;
+    var isUsd = targetH.currency === 'USD';
+    var unitPrice = Number(targetH.price) || Number(targetH.avgBuyPrice) || 1;
+    var nativeBudget = isUsd ? (allocKRW / fx) : allocKRW;
+    var estQty = unitPrice > 0 ? Number((nativeBudget / unitPrice).toFixed(4)) : 0;
+    var unitLbl = getHoldingUnitLabel(targetH);
+
+    rowsHtml.push(
+      '<div class="batch-buy-row" data-bbholdingid="' + targetH.id + '" data-bbcur="' + (isUsd ? 'USD' : 'KRW') + '">' +
+        '<div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">' +
+          '<span style="font-size:0.78rem; font-weight:800; color:#0f172a;">' + (idx + 1) + '. ' + targetH.name + ' <span class="acct-tag">' + getCleanAccountBadgeText(targetH) + '</span></span>' +
+          '<span style="font-size:0.74rem; font-weight:800; color:#047857;">배정 ' + formatKRW(allocKRW) + '</span>' +
+        '</div>' +
+        '<div class="batch-buy-grid">' +
+          '<div><label>매수 수량 (' + unitLbl + ')</label><input type="number" class="inline-inp bb-qty-inp" value="' + estQty + '" step="any" min="0" style="width:100%; background:#ffffff; padding:5px 7px;" /></div>' +
+          '<div><label>체결 단가 (' + (isUsd ? '$' : '원') + ')</label><input type="number" class="inline-inp bb-price-inp" value="' + unitPrice + '" step="any" min="0" style="width:100%; background:#ffffff; padding:5px 7px;" /></div>' +
+        '</div>' +
+      '</div>'
+    );
+  });
+
+  if (!rowsHtml.length) {
+    showToast('배분 버킷에 등록된 매수 가능 종목이 없습니다');
+    return;
+  }
+
+  listEl.innerHTML = rowsHtml.join('');
+  if (sumEl) sumEl.textContent = '총 ' + formatKRW(totalPlannedKRW);
+  modal.classList.add('is-open');
+}
+
+function submitBatchBuyOrders() {
+  var listEl = document.getElementById('batchBuyItemsList');
+  var modal = document.getElementById('batchBuyModal');
+  var useCashChk = document.getElementById('batchBuyUseCashChk');
+  if (!listEl) return;
+
+  var rows = Array.prototype.slice.call(listEl.querySelectorAll('.batch-buy-row[data-bbholdingid]'));
+  var useCash = !useCashChk || !!useCashChk.checked;
+  var fx = Number(state.fxRate) || 1327.73;
+  var now = new Date();
+  var logYear = now.getFullYear();
+  var dateStr = (now.getMonth() + 1) + '/' + now.getDate() + ' ' + String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+
+  var executedCount = 0;
+  rows.forEach(function(row, idx) {
+    var hId = row.getAttribute('data-bbholdingid');
+    var h = (state.holdings || []).find(function(x) { return x && x.id === hId; });
+    if (!h) return;
+
+    var qty = parseFloat((row.querySelector('.bb-qty-inp') && row.querySelector('.bb-qty-inp').value) || '0');
+    var price = parseFloat((row.querySelector('.bb-price-inp') && row.querySelector('.bb-price-inp').value) || '0');
+    if (!isFinite(qty) || qty <= 0 || !isFinite(price) || price <= 0) return;
+
+    var mult = h.currency === 'USD' ? fx : 1;
+    var acctCat = getHoldingAccountCategory(h);
+    var prevAvg = Number(h.avgBuyPrice) || Number(h.price) || price;
+    var prevQty = Number(h.qty) || 0;
+    var prevPrincipalBuy = getHoldingPrincipalKRW(h, fx);
+    var addedPrincipalKRW = Math.round(qty * price * mult);
+    var nextQty = Number((prevQty + qty).toFixed(6));
+    var buyUnitAmt = qty * price;
+
+    var cashDeduct = useCash
+      ? deductCashForBuyHolding(h.account || acctCat, h.currency || 'KRW', buyUnitAmt, fx, h.name, acctCat)
+      : null;
+
+    h.qty = nextQty;
+    h.avgBuyPrice = Number((nextQty > 0 ? ((prevQty * prevAvg + qty * price) / nextQty) : price).toFixed(4));
+    h.principalKRW = prevPrincipalBuy + addedPrincipalKRW;
+    h.price = price;
+    var buyPriceDisp = h.currency === 'USD' ? ('$' + Number(price).toFixed(2)) : (Math.round(price).toLocaleString('ko-KR') + '원');
+    markHoldingTradeChanged(h, qty, '일괄 매수 · ' + buyPriceDisp);
+
+    var isIsaTrade = isIsaAccountName(acctCat);
+    var prevIsaBal = Math.max(0, Math.round(Number(state.isaInitialBalanceKRW) || 0));
+    if (isIsaTrade) adjustAnnualIsaDeposit(addedPrincipalKRW);
+    var nextIsaBal = Math.max(0, Math.round(Number(state.isaInitialBalanceKRW) || 0));
+    var isaBalDelta = isIsaTrade ? Math.max(0, nextIsaBal - prevIsaBal) : 0;
+
+    state.logs.unshift({
+      logId: Date.now() + idx * 11 + Math.floor(Math.random() * 100),
+      side: 'BUY',
+      year: logYear,
+      date: dateStr + ' (일괄배분)',
+      tickerId: h.id,
+      name: h.name,
+      account: h.account || acctCat,
+      accountCategory: acctCat,
+      currency: h.currency,
+      qty: qty,
+      price: price,
+      prevAvgBuyPrice: prevAvg,
+      deltaPrincipalKRW: addedPrincipalKRW,
+      isaAnnualAddedKRW: isIsaTrade ? addedPrincipalKRW : 0,
+      isaInitialBalanceAddedKRW: isaBalDelta,
+      cashDeductedId: cashDeduct ? cashDeduct.cashId : null,
+      cashDeductedQty: cashDeduct ? cashDeduct.deductedQty : 0
+    });
+    executedCount++;
+  });
+
+  if (executedCount > 0) {
+    saveState();
+    populateTradeSelect();
+    renderAll();
+    if (modal) modal.classList.remove('is-open');
+    showToast('오늘 배분안 ' + executedCount + '건이 일괄 체결 반영되었습니다');
+  } else {
+    showToast('반영할 유효한 매수 수량/단가를 확인해 주세요');
+  }
+}
+
+document.addEventListener('click', function(e) {
+  if (!e.target) return;
+  if (e.target.closest('[data-togglealertdiag]')) {
+    if (typeof isAlertDiagExpanded !== 'undefined') isAlertDiagExpanded = !isAlertDiagExpanded;
+    var extraBox = document.getElementById('alertDiagExtraBox');
+    var btn = e.target.closest('[data-togglealertdiag]');
+    if (extraBox && btn) {
+      var cnt = extraBox.children.length;
+      extraBox.style.display = isAlertDiagExpanded ? 'block' : 'none';
+      btn.textContent = isAlertDiagExpanded ? '진단 상세 접기 ▲' : ('실탄·현금비율·스위칭 진단 상세 (' + cnt + '건) ▼');
+    }
+    return;
+  }
+  if (e.target.closest('#btnOpenBatchBuyModal')) {
+    openBatchBuyModal();
+    return;
+  }
+  if (e.target.closest('#btnCloseBatchBuyModal') || e.target.id === 'batchBuyModal') {
+    var bm = document.getElementById('batchBuyModal');
+    if (bm) bm.classList.remove('is-open');
+    return;
+  }
+  if (e.target.closest('#btnSubmitBatchBuy')) {
+    submitBatchBuyOrders();
+    return;
   }
 });
