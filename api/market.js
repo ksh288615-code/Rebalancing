@@ -38,6 +38,16 @@ const ZERO_DIVIDEND_SYMBOLS = {
 
 const TROY_OUNCE_GRAMS = 31.1034768;
 
+async function fetchWithTimeout(url, options = {}, timeoutMs = 4500) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function calcWilderRsiSeries(closes, period) {
   const p = period || 14;
   const out = new Array(closes.length).fill(null);
@@ -128,7 +138,7 @@ function parseSignedInt(raw) {
 async function fetchNaverInvestorTrend(code) {
   try {
     const url = 'https://m.stock.naver.com/api/stock/' + encodeURIComponent(code) + '/trend?pageSize=5&page=1';
-    const res = await fetch(url, {
+    const res = await fetchWithTimeout(url, {
       headers: {
         'User-Agent': 'Mozilla/5.0',
         Referer: 'https://m.stock.naver.com/'
@@ -315,7 +325,7 @@ function parseNaverCandleXml(xmlText) {
 async function fetchNaverMainDividendYield(code) {
   try {
     const url = 'https://finance.naver.com/item/main.naver?code=' + encodeURIComponent(code);
-    const res = await fetch(url, {
+    const res = await fetchWithTimeout(url, {
       headers: {
         'User-Agent': 'Mozilla/5.0',
         Referer: 'https://finance.naver.com/'
@@ -385,13 +395,13 @@ async function fetchNaverStockQuoteAndBars(code) {
 
   try {
     const [basicRes, candleRes, htmlYield] = await Promise.all([
-      fetch('https://m.stock.naver.com/api/stock/' + encodeURIComponent(cleanCode) + '/basic', {
+      fetchWithTimeout('https://m.stock.naver.com/api/stock/' + encodeURIComponent(cleanCode) + '/basic', {
         headers: {
           'User-Agent': 'Mozilla/5.0',
           Referer: 'https://m.stock.naver.com/'
         }
       }),
-      fetch(
+      fetchWithTimeout(
         'https://fchart.stock.naver.com/sise.nhn?symbol=' +
           encodeURIComponent(cleanCode) +
           '&timeframe=day&count=90&requestType=0',
@@ -455,7 +465,7 @@ async function fetchNaverIndexBars(indexKey) {
   if (!naverCode) return null;
 
   try {
-    const res = await fetch(
+    const res = await fetchWithTimeout(
       'https://fchart.stock.naver.com/sise.nhn?symbol=' +
         encodeURIComponent(naverCode) +
         '&timeframe=day&count=90&requestType=0',
@@ -493,7 +503,7 @@ async function fetchKrxGold1gPrice() {
   for (let i = 0; i < candidateSymbols.length; i++) {
     const sym = candidateSymbols[i];
     try {
-      const res = await fetch(
+      const res = await fetchWithTimeout(
         'https://fchart.stock.naver.com/sise.nhn?symbol=' +
           encodeURIComponent(sym) +
           '&timeframe=day&count=60&requestType=0',
@@ -542,7 +552,7 @@ async function fetchYahooPrePostLastPrice(yahooSym) {
       'https://query1.finance.yahoo.com/v8/finance/chart/' +
       encodeURIComponent(yahooSym) +
       '?interval=5m&range=5d&includePrePost=true';
-    const res = await fetch(url, {
+    const res = await fetchWithTimeout(url, {
       headers: { 'User-Agent': 'Mozilla/5.0' }
     });
     if (!res.ok) return null;
@@ -622,7 +632,7 @@ async function fetchYahooChart(yahooSym, allowIntradayExt, includeDivEvents, cus
     eventsQuery;
 
   const [res, intradaySup] = await Promise.all([
-    fetch(dailyUrl, { headers: { 'User-Agent': 'Mozilla/5.0' } }),
+    fetchWithTimeout(dailyUrl, { headers: { 'User-Agent': 'Mozilla/5.0' } }),
     needIntraday ? fetchYahooPrePostLastPrice(yahooSym) : Promise.resolve(null)
   ]);
 
@@ -762,7 +772,7 @@ async function searchNaverStocks(queryText) {
       'https://ac.stock.naver.com/ac?q=' +
       encodeURIComponent(q) +
       '&target=stock&st=111&r_lt=111&ng=1';
-    const res = await fetch(url, {
+    const res = await fetchWithTimeout(url, {
       headers: {
         'User-Agent': 'Mozilla/5.0',
         Referer: 'https://m.stock.naver.com/'
@@ -799,7 +809,7 @@ async function handleSearch(queryText) {
       'https://query1.finance.yahoo.com/v1/finance/search?q=' +
       encodeURIComponent(q) +
       '&quotesCount=8&newsCount=0';
-    const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+    const res = await fetchWithTimeout(url, { headers: { 'User-Agent': 'Mozilla/5.0' } });
     if (!res.ok) return { ok: true, items: [] };
     const data = await res.json();
     const quotes = Array.isArray(data && data.quotes) ? data.quotes : [];
@@ -822,7 +832,7 @@ async function handleSearch(queryText) {
 
 async function fetchCryptoFearGreed() {
   try {
-    const res = await fetch('https://api.alternative.me/fng/?limit=1', {
+    const res = await fetchWithTimeout('https://api.alternative.me/fng/?limit=1', {
       headers: { 'User-Agent': 'Mozilla/5.0' }
     });
     if (!res.ok) return 50;
@@ -836,7 +846,7 @@ async function fetchCryptoFearGreed() {
 
 async function fetchUsFearGreed() {
   try {
-    const res = await fetch('https://production.dataviz.cnn.io/index/fearandgreed/graphdata', {
+    const res = await fetchWithTimeout('https://production.dataviz.cnn.io/index/fearandgreed/graphdata', {
       headers: {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
         Referer: 'https://www.cnn.com/markets/fear-and-greed'
@@ -937,7 +947,7 @@ function decodeXmlEntities(str) {
 async function fetchRssBiotechFeed(feedUrl, regionLabel, maxItems) {
   const limit = maxItems || 8;
   try {
-    const res = await fetch(feedUrl, {
+    const res = await fetchWithTimeout(feedUrl, {
       headers: { 'User-Agent': 'Mozilla/5.0' }
     });
     if (!res.ok) return [];

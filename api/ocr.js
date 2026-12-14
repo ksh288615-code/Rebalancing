@@ -21,6 +21,12 @@ export default async function handler(req, res) {
     }
 
     const cleanBase64 = rawBase64.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, '');
+    if (cleanBase64.length > 8 * 1024 * 1024) {
+      return res.status(413).json({
+        ok: false,
+        error: '이미지 용량이 너무 큽니다(최대 6MB). 잔고 영역만 캡처해 다시 시도해 주세요.'
+      });
+    }
 
     const promptText = [
       '이 이미지는 한국 또는 미국 주식 증권사(NH투자증권, 나무, 토스증권, 키움, 미래에셋, 삼성증권, 한국투자증권, KB증권 등)의 계좌 잔고/보유종목 스크린샷입니다.',
@@ -61,19 +67,32 @@ export default async function handler(req, res) {
         ':generateContent?key=' +
         encodeURIComponent(apiKey);
 
-      const apiRes = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 20000);
+      let apiRes;
+      try {
+        apiRes = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+          signal: controller.signal
+        });
+      } catch (fetchErr) {
+        lastErr = fetchErr && fetchErr.name === 'AbortError'
+          ? 'AI 이미지 분석 응답 시간이 초과되었습니다.'
+          : 'AI 서버 네트워크 요청 실패';
+        continue;
+      } finally {
+        clearTimeout(timer);
+      }
 
       if (!apiRes.ok) {
         const errText = await apiRes.text().catch(() => '');
-        lastErr = `Gemini API 오류 (${apiRes.status}): ${errText.slice(0, 140)}`;
+        lastErr = 'Gemini API 오류 (' + apiRes.status + '): ' + errText.slice(0, 140);
         continue;
       }
 
-      const data = await apiRes.json();
+      const data = await apiRes.json().catch(() => null);
       const textOut =
         data &&
         data.candidates &&
@@ -94,8 +113,16 @@ export default async function handler(req, res) {
         .replace(/```$/i, '')
         .trim();
 
-      parsedJson = JSON.parse(cleanedText);
-      break;
+      try {
+        const candidateJson = JSON.parse(cleanedText);
+        if (candidateJson && Array.isArray(candidateJson.items)) {
+          parsedJson = candidateJson;
+          break;
+        }
+        lastErr = 'AI 응답 JSON에 items 배열이 없습니다.';
+      } catch (parseErr) {
+        lastErr = 'AI 응답 JSON 파싱 오류';
+      }
     }
 
     if (!parsedJson || !Array.isArray(parsedJson.items)) {

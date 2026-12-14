@@ -20,6 +20,20 @@ var HYBRID_VOL_PROFILES = {
   BIOTECH:    { label: '바이오',   rsiLow: 28, rsiHigh: 68, wRsi: 0.55, wWeight: 0.9, autoTakeProfitPct: 30 }
 };
 
+function getBucketEffectiveFearGreed(item) {
+  var raw = 50;
+  if (typeof state !== 'undefined' && state) {
+    if (item && item.isCryptoBucket && typeof state.cryptoFearGreed === 'number' && !isNaN(state.cryptoFearGreed)) {
+      raw = state.cryptoFearGreed;
+    } else if (item && item.isKrEquityBucket && typeof state.krFearGreed === 'number' && !isNaN(state.krFearGreed)) {
+      raw = state.krFearGreed;
+    } else if (typeof state.fearGreed === 'number' && !isNaN(state.fearGreed)) {
+      raw = state.fearGreed;
+    }
+  }
+  return Math.min(100, Math.max(0, Math.round(Number(raw) || 50)));
+}
+
 function isIndividualStockHolding(h) {
   if (!h) return false;
   var sym = String(h.symbol || h.id || '').toUpperCase().trim();
@@ -497,7 +511,7 @@ function evaluateCashStance(fngScore, drawdownPct, cashInfo, grandTotal, priorit
   var fx = (typeof state !== 'undefined' && state && Number(state.fxRate)) || 1327.73;
 
   var trimCandidates = list.filter(function(p) {
-    return p && !p.isPureCashBucket && !p.hasCashInBucket && (p.sellRecommend || p.isOver30 || p.isOverReturn);
+    return p && !p.isPureCashBucket && (p.sellRecommend || p.isOver30 || p.isOverReturn);
   });
   var secureSourceText = trimCandidates.length
     ? trimCandidates.map(function(t) {
@@ -964,18 +978,39 @@ function computePortfolioPriority(buckets, totalPortfolioValue, isaStatus, conce
           }
         }
 
-        // v49: Tax-Advantaged Account x Asset Character Alignment Bonus
-        var isPensionOrIsa = isIsaAsset || acctName.indexOf('연금') !== -1;
+        // v51: Korean Tax Law Account x Asset Character Alignment
+        var acctCatNorm = asset.accountCategory || (typeof resolveAccountCategory === 'function' ? resolveAccountCategory(acctName) : acctName);
+        var isPensionOrIsa = isIsaAsset || acctCatNorm === '연금저축' || acctName.indexOf('연금') !== -1;
+        var isPhysGold = typeof isPhysicalGoldSymbol === 'function' && isPhysicalGoldSymbol(symUpper);
+        var isKrwListedOverseasOrGoldEtf = asset.currency === 'KRW' && /^\d{6}$/.test(symUpper) && (isDomesticOverseasOrGoldEtf(asset) || /(금현물|GOLD|411060)/i.test(combUpper));
         var isIncomeOrDivAsset = /(SCHD|452360|GPIQ|GPIX|JEPI|JEPQ|QYLD|441680|배당|커버드콜|인컴)/i.test(combUpper);
-        var isGrowthCapGainAsset = /(QLD|QQQM|QQQ|TQQQ|VOO|SPY|NVDA|MSFT|AAPL|나스닥|성장)/i.test(combUpper) && !isIncomeOrDivAsset;
+        var isGrowthCapGainAsset = /(QLD|QQQM|QQQ|TQQQ|VOO|SPY|NVDA|MSFT|AAPL|GOOGL|AMZN|META|AVGO|TSLA|나스닥|성장|S&P)/i.test(combUpper) && !isIncomeOrDivAsset;
         var taxMatchBonus = 0;
         var taxMatchNote = '';
-        if (isPensionOrIsa && isIncomeOrDivAsset && !isaBlockedByLimit) {
-          taxMatchBonus = 7;
-          taxMatchNote = '절세계좌×배당·인컴 최적 매칭 (+7점)';
-        } else if (!isPensionOrIsa && isGrowthCapGainAsset) {
-          taxMatchBonus = 5;
-          taxMatchNote = '일반계좌×성장 매매차익 매칭 (+5점)';
+        if (!asset.isCash) {
+          if (isPhysGold) {
+            if (!isPensionOrIsa) {
+              taxMatchBonus = 6;
+              taxMatchNote = 'KRX 금현물 매매차익 비과세 매칭 (+6점)';
+            }
+          } else if (isKrwListedOverseasOrGoldEtf) {
+            if (isPensionOrIsa && !isaBlockedByLimit) {
+              taxMatchBonus = isIncomeOrDivAsset ? 8 : 7;
+              taxMatchNote = '절세계좌×국내상장 해외·금ETF 과세이연·비과세 최적 매칭 (+' + taxMatchBonus + '점)';
+            } else if (!isPensionOrIsa) {
+              taxMatchBonus = -4;
+              taxMatchNote = '일반계좌 국내상장 해외·금ETF 배당소득세(15.4%) 비효율 (-4점)';
+            }
+          } else if (isPensionOrIsa && isIncomeOrDivAsset && !isaBlockedByLimit) {
+            taxMatchBonus = 7;
+            taxMatchNote = '절세계좌×배당·인컴 최적 매칭 (+7점)';
+          } else if (!isPensionOrIsa && asset.currency === 'USD' && isGrowthCapGainAsset) {
+            taxMatchBonus = 5;
+            taxMatchNote = '일반계좌×해외직투 성장(250만 공제·분류과세) 매칭 (+5점)';
+          } else if (!isPensionOrIsa && asset.currency === 'KRW' && !isIncomeOrDivAsset) {
+            taxMatchBonus = 3;
+            taxMatchNote = '일반계좌×국내주식 매매차익 비과세 (+3점)';
+          }
         }
 
         var targetAssetShare = equalShare;
@@ -1012,6 +1047,7 @@ function computePortfolioPriority(buckets, totalPortfolioValue, isaStatus, conce
         });
       })
       .sort(function(a, b) {
+        if (!!a.isCash !== !!b.isCash) return a.isCash ? 1 : -1;
         if (a.bioAssetCaution !== b.bioAssetCaution) return a.bioAssetCaution ? 1 : -1;
         if (a.blockedByFearGuardrail !== b.blockedByFearGuardrail) return a.blockedByFearGuardrail ? 1 : -1;
         if (a.isaBlockedByLimit !== b.isaBlockedByLimit) return a.isaBlockedByLimit ? 1 : -1;
@@ -1270,10 +1306,14 @@ function buildHybridBucketsInput(fx) {
       var p = (typeof isCashSymbol === 'function' && isCashSymbol(sym)) ? 1 : (Number(h.price) || 0);
       var valKRW = (Number(h.qty) || 0) * p * (h.currency === 'USD' ? rate : 1);
       var latestRsi = findLatestRsiForSymbol(sym);
+      var isCashAsset = typeof isCashSymbol === 'function' && isCashSymbol(sym);
       return {
         ticker: sym,
         name: h.name || sym,
         account: h.account || '일반계좌',
+        accountCategory: typeof getHoldingAccountCategory === 'function' ? getHoldingAccountCategory(h) : '일반계좌',
+        currency: h.currency || (sym === 'CASH_USD' ? 'USD' : 'KRW'),
+        isCash: isCashAsset,
         value: Math.round(valKRW),
         rsi: latestRsi !== null ? latestRsi : bucketRsi
       };
@@ -1353,7 +1393,7 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
     var unifiedScore = isPureCashBucket ? -9999 : (hb ? hb.finalBucketScore : 0);
     var cashMeta = isPureCashBucket ? getCashRankingMeta(b.key, bucketHoldings, grandTotal, fx) : null;
 
-    var buyCandidates = (!isPureCashBucket && hb && Array.isArray(hb.rankedAssets)) ? hb.rankedAssets : [];
+    var buyCandidates = (!isPureCashBucket && hb && Array.isArray(hb.rankedAssets)) ? hb.rankedAssets.filter(function(ra) { return !ra.isCash; }) : [];
     var isaNote = '';
     if (!isPureCashBucket && isaStatus && isaStatus.exceedsLimit && buyCandidates.some(function(c) { return String(c.account || '').indexOf('ISA') !== -1; })) {
       isaNote = 'ISA 한도 초과(잔여 ' + formatKRW(isaStatus.effectiveRemainingKRW) + ') → 타 계좌 우선';
@@ -1387,9 +1427,15 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
     var autoTpLimit = Number(bucketVolProfForTp.autoTakeProfitPct) || 25;
     var isOverReturn = !isPureCashBucket && principal > 0 && retPct >= autoTpLimit;
     var isCryptoOverheat = !!(hb && hb.cryptoOverheatTrim && retPct > 0);
-    var rawSellFlag = !isPureCashBucket && grandTotal > 0 && (isOver30 || isCryptoOverheat || (isOverReturn && (isGreedMarket || rsi >= 65 || nonCashPct > targetPct + 5)));
-    var suppressSellForDilution = !isPureCashBucket && !hasCashInBucket && rawSellFlag && (isEarlyStage || retPct < 0 || isFearMarket);
-    var sellRecommend = !isPureCashBucket && rawSellFlag && !suppressSellForDilution && !hasCashInBucket;
+    var bucketMood = getBucketEffectiveFearGreed({
+      isCryptoBucket: !!(hb && hb.isCryptoBucket),
+      isKrEquityBucket: !!(hb && hb.isKrEquityBucket)
+    });
+    var isBucketFear = bucketMood <= 40;
+    var isBucketGreed = bucketMood >= 70;
+    var rawSellFlag = !isPureCashBucket && nonCashVal > 0 && grandTotal > 0 && (isOver30 || isCryptoOverheat || (isOverReturn && (isBucketGreed || rsi >= 65 || nonCashPct > targetPct + 5)));
+    var suppressSellForDilution = !isPureCashBucket && rawSellFlag && (isEarlyStage || retPct < 0 || isBucketFear);
+    var sellRecommend = !isPureCashBucket && rawSellFlag && !suppressSellForDilution;
 
     var sellReasons = [];
     if (sellRecommend) {
@@ -1490,7 +1536,7 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
       targetPct: targetPct, val: val, principal: principal, retPct: retPct, pct: pct, gapPct: gapPct,
       rsi: rsi, bb: ind.bb, isOver30: isOver30, isOverReturn: isOverReturn, sellReasons: sellReasons,
       sellRecommend: sellRecommend, suppressSellForDilution: suppressSellForDilution, trimAmountKRW: trimAmountKRW,
-      extremeOversold: !isPureCashBucket && !bioAdverse && (rsi <= volProfile.rsiLow || (fng <= 30 && rsi <= 45)),
+      extremeOversold: !isPureCashBucket && !bioAdverse && (rsi <= volProfile.rsiLow || (bucketMood <= 30 && rsi <= 45)),
       eligible: eligible, score: unifiedScore,
       buyCandidates: buyCandidates,
       sellCandidates: sellCandidates
@@ -1502,11 +1548,12 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
     return a.eligible !== b.eligible ? (a.eligible ? -1 : 1) : b.score - a.score;
   });
 
-  var buyScoreCut = isFearMarket ? 35 : (isGreedMarket ? 48 : 40);
   var allActionable = items.filter(function(i) {
     if (!i.eligible || i.isPureCashBucket) return false;
+    var itemMood = getBucketEffectiveFearGreed(i);
+    var itemBuyCut = itemMood <= 40 ? 35 : (itemMood >= 70 ? 48 : 40);
     var gap = (Number(i.targetPct) || 0) - (Number(i.pct) || 0);
-    return i.extremeOversold || (Number(i.score) >= buyScoreCut && Number(i.rsi) <= 58 && gap > 0);
+    return i.extremeOversold || (Number(i.score) >= itemBuyCut && Number(i.rsi) <= 58 && gap > 0);
   });
 
   var usedFallbackPick = false;
@@ -1747,9 +1794,9 @@ function renderRebalanceAlert(priorities, grandTotal) {
   var box = document.getElementById('rebalAlertBox');
   if (!box) return;
   var list = Array.isArray(priorities) ? priorities : [];
-  var sellList = list.filter(function(p) { return p.sellRecommend && !p.isPureCashBucket && !p.hasCashInBucket; });
-  var dilutionList = list.filter(function(p) { return !p.isPureCashBucket && !p.hasCashInBucket && !p.sellRecommend && p.suppressSellForDilution; });
-  var overRetOnlyList = list.filter(function(p) { return !p.isPureCashBucket && !p.hasCashInBucket && !p.sellRecommend && p.isOverReturn && p.principal > 0; });
+  var sellList = list.filter(function(p) { return p.sellRecommend && !p.isPureCashBucket; });
+  var dilutionList = list.filter(function(p) { return !p.isPureCashBucket && !p.sellRecommend && p.suppressSellForDilution; });
+  var overRetOnlyList = list.filter(function(p) { return !p.isPureCashBucket && !p.sellRecommend && p.isOverReturn && p.principal > 0; });
   var dipList = list.filter(function(p) { return !p.isPureCashBucket && p.rsi <= 30 && !p.bioAdverse; });
   var fng = Number(state.fearGreed);
   if (isNaN(fng)) fng = 50;

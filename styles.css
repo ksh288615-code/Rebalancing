@@ -831,6 +831,11 @@ body.pc-mode .manual-card {
   color: var(--positive);
   border-color: #a7f3d0;
 }
+.sync-cloud-pill.is-memory {
+  background: var(--warning-soft);
+  color: var(--warning);
+  border-color: #fde68a;
+}
 .sync-cloud-pill.is-error {
   background: var(--negative-soft);
   color: var(--negative);

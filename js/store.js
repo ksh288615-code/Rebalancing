@@ -99,7 +99,7 @@ var DEFAULT_BUCKETS = [
 ];
 
 var DEFAULT_STATE = {
-  fxRate: 1327.73, divTaxRate: 15.4, fearGreed: 50, cryptoFearGreed: 50, sellReturnThreshold: 25, stopLossThreshold: 15,
+  fxRate: 1327.73, divTaxRate: 15.4, fearGreed: 50, cryptoFearGreed: 50, sellReturnThreshold: 25, stopLossThreshold: 15, todayBudgetMan: 50,
   isaInitialBalanceKRW: 0, isaAnnualUsedKRW: 0, isaAnnualYear: new Date().getFullYear(), nasdaqDrawdownPct: 0,
   extPrices: {}, regularPrices: {},
   projYears: 5, projReturnPct: 8.0, projMonthlyAddMan: 50,
@@ -409,6 +409,7 @@ function ensureBucketsAndIndicators(targetState) {
   s.cryptoFearGreed = Math.min(100, Math.max(0, Math.round(s.cryptoFearGreed)));
   if (typeof s.sellReturnThreshold !== 'number' || isNaN(s.sellReturnThreshold) || s.sellReturnThreshold <= 0) s.sellReturnThreshold = 25;
   if (typeof s.stopLossThreshold !== 'number' || isNaN(s.stopLossThreshold) || s.stopLossThreshold <= 0) s.stopLossThreshold = 15;
+  if (typeof s.todayBudgetMan !== 'number' || isNaN(s.todayBudgetMan) || s.todayBudgetMan < 0) s.todayBudgetMan = 50;
 
   var curYr = new Date().getFullYear();
   if (typeof s.isaAnnualYear !== 'number' || isNaN(s.isaAnnualYear)) s.isaAnnualYear = curYr;
@@ -570,6 +571,108 @@ function saveState() {
   } catch (e) {}
 }
 
+function escapeHtml(val) {
+  return String(val == null ? '' : val)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+var _appDialogState = null;
+
+function closeAppDialog() {
+  var modal = document.getElementById('appDialogModal');
+  if (modal) modal.classList.remove('is-open');
+  _appDialogState = null;
+}
+
+function openAppDialog(opts) {
+  var options = opts || {};
+  var modal = document.getElementById('appDialogModal');
+  var card = document.getElementById('appDialogCard');
+  var titleEl = document.getElementById('appDialogTitle');
+  var msgEl = document.getElementById('appDialogMessage');
+  var inpWrap = document.getElementById('appDialogInputWrap');
+  var inpEl = document.getElementById('appDialogInput');
+  var btnCancel = document.getElementById('btnAppDialogCancel');
+  var btnConfirm = document.getElementById('btnAppDialogConfirm');
+
+  if (!modal || !msgEl || !btnConfirm) {
+    if (options.mode === 'prompt') {
+      var res = prompt(options.message || '', options.defaultValue || '');
+      if (res !== null && typeof options.onConfirm === 'function') options.onConfirm(res);
+    } else {
+      if (confirm(options.message || '') && typeof options.onConfirm === 'function') options.onConfirm(true);
+    }
+    return;
+  }
+
+  var isDanger = !!options.danger;
+  var isPrompt = options.mode === 'prompt';
+  if (card) card.style.borderTopColor = isDanger ? '#dc2626' : '#1d4ed8';
+  if (titleEl) {
+    titleEl.textContent = options.title || (isDanger ? '삭제·초기화 확인' : '확인');
+    titleEl.style.color = isDanger ? '#b91c1c' : '#0f172a';
+  }
+  msgEl.textContent = options.message || '';
+  if (inpWrap && inpEl) {
+    inpWrap.style.display = isPrompt ? 'block' : 'none';
+    inpEl.type = options.inputType || 'text';
+    inpEl.placeholder = options.placeholder || '';
+    inpEl.value = options.defaultValue != null ? String(options.defaultValue) : '';
+  }
+  if (btnCancel) btnCancel.textContent = options.cancelText || '취소';
+  btnConfirm.textContent = options.confirmText || (isDanger ? '삭제' : '확인');
+  btnConfirm.classList.toggle('btn-sell-mode', isDanger);
+
+  _appDialogState = { isPrompt: isPrompt, onConfirm: options.onConfirm };
+  modal.classList.add('is-open');
+  if (isPrompt && inpEl) {
+    setTimeout(function() { inpEl.focus(); inpEl.select(); }, 40);
+  }
+}
+
+function openConfirmDialog(opts) {
+  openAppDialog(Object.assign({}, opts, { mode: 'confirm' }));
+}
+
+function openPromptDialog(opts) {
+  openAppDialog(Object.assign({}, opts, { mode: 'prompt' }));
+}
+
+if (typeof document !== 'undefined') {
+  document.addEventListener('click', function(e) {
+    if (!e.target) return;
+    if (e.target.closest('#btnAppDialogCancel') || e.target.id === 'appDialogModal') {
+      closeAppDialog();
+      return;
+    }
+    if (e.target.closest('#btnAppDialogConfirm')) {
+      var st = _appDialogState;
+      var inp = document.getElementById('appDialogInput');
+      var val = st && st.isPrompt && inp ? inp.value : true;
+      closeAppDialog();
+      if (st && typeof st.onConfirm === 'function') st.onConfirm(val);
+    }
+  });
+  document.addEventListener('keydown', function(e) {
+    if (!_appDialogState) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      closeAppDialog();
+    } else if (e.key === 'Enter' && _appDialogState.isPrompt) {
+      e.preventDefault();
+      var st = _appDialogState;
+      var inp = document.getElementById('appDialogInput');
+      var val = inp ? inp.value : '';
+      closeAppDialog();
+      if (st && typeof st.onConfirm === 'function') st.onConfirm(val);
+    }
+  });
+}
+
 function showErrorPopup(msg, titleText) {
   var modal = document.getElementById('errorAlertModal');
   var body = document.getElementById('errorAlertModalBody');
@@ -587,7 +690,10 @@ function showErrorPopup(msg, titleText) {
 
 function isErrorLikeMessage(msg) {
   var s = String(msg || '');
-  return /(오류|실패|없습니다|초과|부족|인식할 수|인식하지|확인해|올바른|남겨두어야|필요합니다|불가|제외|입력해|붙여넣어|선택해)/.test(s);
+  if (/(완료|반영되었습니다|적용되었습니다|복사되었습니다|저장되었습니다|복원되었습니다|업데이트되었습니다|변경되었습니다|삭제되었습니다|등록되었습니다|추가되었습니다|복귀되었습니다|전환되었습니다|채워졌습니다|취소되었습니다|재개되었습니다|일시정지되었습니다|단계:|미반영 적립 회차가 없습니다|적립 규칙이 없습니다|지급 종목이 없습니다|추천 버킷이 없습니다|내 주요 일정이 없습니다)/.test(s)) {
+    return false;
+  }
+  return /(오류|실패|많이 매도할 수 없습니다|올바른 백업|올바른 포트폴리오|형식을 확인해|남겨두어야|인식할 수|인식하지|이미 존재|이미 같은 이름|8자 이상의 전용 키|먼저 종목을 추가|먼저 내 자산 탭에서 종목을 등록|수량과 체결 단가를 입력해|적립 금액을 입력해|배당금.*입력해|종목이름 또는 티커를 입력|백업 코드를 붙여넣어|1개 이상 선택해|유효한 종목이 없습니다|매수 가능 종목이 없습니다|유효한 매수 수량|현재가 확인 후 다시|0 이상의 숫자를 입력해|합칠 동일 종목|합치기 이력이 있는|차트 대상이 아닙니다|투자 자산군 버킷을 먼저 추가)/.test(s);
 }
 
 function showToast(msg, forceToastOnly) {
@@ -1226,13 +1332,22 @@ function removeBucket(bucketKey) {
   var targetIdx = state.buckets.findIndex(function(b) { return b.key === bucketKey; });
   if (targetIdx === -1) return;
   var removed = state.buckets[targetIdx];
-  if (!confirm('"' + removed.key + '" 자산군을 삭제할까요?\n소속 종목은 첫 번째 남은 자산군으로 이동합니다.')) return;
-  state.buckets.splice(targetIdx, 1);
-  var fallbackBucket = state.buckets[0].key;
-  state.holdings.forEach(function(h) { if (h.bucket === bucketKey) h.bucket = fallbackBucket; });
-  if (state.indicators && state.indicators.hasOwnProperty(bucketKey)) delete state.indicators[bucketKey];
-  saveState(); populateBucketSelect(); renderAll();
-  showToast('"' + removed.key + '" 자산군이 삭제되었습니다');
+  openConfirmDialog({
+    title: '버킷 삭제',
+    message: '"' + removed.key + '" 자산군을 삭제할까요?\n소속 종목은 첫 번째 남은 자산군으로 이동합니다.',
+    confirmText: '삭제',
+    danger: true,
+    onConfirm: function() {
+      var idxNow = state.buckets.findIndex(function(b) { return b.key === bucketKey; });
+      if (idxNow === -1 || state.buckets.length <= 1) return;
+      state.buckets.splice(idxNow, 1);
+      var fallbackBucket = state.buckets[0].key;
+      state.holdings.forEach(function(h) { if (h.bucket === bucketKey) h.bucket = fallbackBucket; });
+      if (state.indicators && state.indicators.hasOwnProperty(bucketKey)) delete state.indicators[bucketKey];
+      saveState(); populateBucketSelect(); renderAll();
+      showToast('"' + removed.key + '" 자산군이 삭제되었습니다');
+    }
+  });
 }
 
 
@@ -1240,52 +1355,49 @@ function renameBucket(oldKey) {
   ensureBucketsAndIndicators(state);
   var target = state.buckets.find(function(b) { return b && b.key === oldKey; });
   if (!target) return;
-  var rawNext = prompt('새 버킷 이름을 입력하세요.', oldKey);
-  if (rawNext === null) return;
-  var nextKey = String(rawNext).trim();
-  if (!nextKey || nextKey === oldKey) return;
-  if (state.buckets.some(function(b) { return b && b.key === nextKey; })) {
-    showToast('이미 같은 이름의 버킷이 존재합니다');
-    return;
-  }
-
-  target.key = nextKey;
-  if (target.mainTicker === oldKey) target.mainTicker = nextKey;
-
-  (state.holdings || []).forEach(function(h) {
-    if (h && h.bucket === oldKey) h.bucket = nextKey;
-  });
-
-  if (state.indicators && state.indicators.hasOwnProperty(oldKey)) {
-    state.indicators[nextKey] = state.indicators[oldKey];
-    delete state.indicators[oldKey];
-  }
-
-  (state.dailyHistory || []).forEach(function(snap) {
-    if (!snap || typeof snap !== 'object') return;
-    ['bucketPnl', 'bucketTotals', 'bucketPcts'].forEach(function(mapField) {
-      if (snap[mapField] && snap[mapField].hasOwnProperty(oldKey)) {
-        snap[mapField][nextKey] = snap[mapField][oldKey];
-        delete snap[mapField][oldKey];
+  openPromptDialog({
+    title: '버킷 이름 변경',
+    message: '"' + oldKey + '"의 새 버킷 이름을 입력하세요.',
+    defaultValue: oldKey,
+    confirmText: '변경',
+    onConfirm: function(rawNext) {
+      var nextKey = String(rawNext == null ? '' : rawNext).trim();
+      if (!nextKey || nextKey === oldKey) return;
+      if (state.buckets.some(function(b) { return b && b.key === nextKey; })) {
+        showToast('이미 같은 이름의 버킷이 존재합니다');
+        return;
       }
-    });
+      var tgtNow = state.buckets.find(function(b) { return b && b.key === oldKey; });
+      if (!tgtNow) return;
+      tgtNow.key = nextKey;
+      if (tgtNow.mainTicker === oldKey) tgtNow.mainTicker = nextKey;
+
+      (state.holdings || []).forEach(function(h) {
+        if (h && h.bucket === oldKey) h.bucket = nextKey;
+      });
+      if (state.indicators && state.indicators.hasOwnProperty(oldKey)) {
+        state.indicators[nextKey] = state.indicators[oldKey];
+        delete state.indicators[oldKey];
+      }
+      (state.dailyHistory || []).forEach(function(snap) {
+        if (!snap || typeof snap !== 'object') return;
+        ['bucketPnl', 'bucketTotals', 'bucketPcts'].forEach(function(mapField) {
+          if (snap[mapField] && snap[mapField].hasOwnProperty(oldKey)) {
+            snap[mapField][nextKey] = snap[mapField][oldKey];
+            delete snap[mapField][oldKey];
+          }
+        });
+      });
+      if (typeof activeHoldingBucketFilter !== 'undefined' && activeHoldingBucketFilter === oldKey) activeHoldingBucketFilter = nextKey;
+      if (typeof activeDonutBucketKey !== 'undefined' && activeDonutBucketKey === oldKey) activeDonutBucketKey = nextKey;
+      if (typeof expandedPriorityKeys !== 'undefined' && expandedPriorityKeys && expandedPriorityKeys.hasOwnProperty(oldKey)) {
+        expandedPriorityKeys[nextKey] = expandedPriorityKeys[oldKey];
+        delete expandedPriorityKeys[oldKey];
+      }
+      saveState(); populateBucketSelect(); renderAll();
+      showToast('버킷 이름이 "' + nextKey + '"(으)로 변경되었습니다');
+    }
   });
-
-  if (typeof activeHoldingBucketFilter !== 'undefined' && activeHoldingBucketFilter === oldKey) {
-    activeHoldingBucketFilter = nextKey;
-  }
-  if (typeof activeDonutBucketKey !== 'undefined' && activeDonutBucketKey === oldKey) {
-    activeDonutBucketKey = nextKey;
-  }
-  if (typeof expandedPriorityKeys !== 'undefined' && expandedPriorityKeys && expandedPriorityKeys.hasOwnProperty(oldKey)) {
-    expandedPriorityKeys[nextKey] = expandedPriorityKeys[oldKey];
-    delete expandedPriorityKeys[oldKey];
-  }
-
-  saveState();
-  populateBucketSelect();
-  renderAll();
-  showToast('버킷 이름이 "' + nextKey + '"(으)로 변경되었습니다');
 }
 
 function getTargetSum() {
@@ -1767,6 +1879,7 @@ function recordDividendReceipt(holdingId, netAmount, currencyCode, addToCash, cu
 
   var cashCreditedId = null;
   var cashCreditedQty = 0;
+  var cashCreditedPrincipalKRW = 0;
   var cashCurrency = resolvedCur;
 
   if (addToCash) {
@@ -1774,6 +1887,7 @@ function recordDividendReceipt(holdingId, netAmount, currencyCode, addToCash, cu
     if (creditRes && creditRes.addedQty > 0) {
       cashCreditedId = creditRes.cashId;
       cashCreditedQty = creditRes.addedQty;
+      cashCreditedPrincipalKRW = creditRes.addedPrincipalKRW || amtKRW;
       cashCurrency = creditRes.currency || resolvedCur;
     }
   }
@@ -1794,6 +1908,7 @@ function recordDividendReceipt(holdingId, netAmount, currencyCode, addToCash, cu
     netDpsPerUnit: netDpsPerUnit,
     cashCreditedId: cashCreditedId,
     cashCreditedQty: cashCreditedQty,
+    cashCreditedPrincipalKRW: cashCreditedPrincipalKRW,
     cashCurrency: cashCurrency,
     note: customNote || ''
   });
@@ -1837,12 +1952,14 @@ function receiveSelectedMonthDividendsBatch(addToCash) {
     var acctCat = h ? getHoldingAccountCategory(h) : (it.accountCategory || '일반계좌');
     var cashCreditedId = null;
     var cashCreditedQty = 0;
+    var cashCreditedPrincipalKRW = 0;
 
     if (addToCash) {
       var creditRes = creditProceedsToCashHolding(acctName, isUsd ? 'USD' : 'KRW', nativeAmt, h ? h.bucket : null, fx, it.name + ' 배당', acctCat);
       if (creditRes && creditRes.addedQty > 0) {
         cashCreditedId = creditRes.cashId;
         cashCreditedQty = creditRes.addedQty;
+        cashCreditedPrincipalKRW = creditRes.addedPrincipalKRW || amtKRW;
       }
     }
 
@@ -1863,6 +1980,7 @@ function receiveSelectedMonthDividendsBatch(addToCash) {
       netDpsPerUnit: netDpsPerUnit,
       cashCreditedId: cashCreditedId,
       cashCreditedQty: cashCreditedQty,
+      cashCreditedPrincipalKRW: cashCreditedPrincipalKRW,
       cashCurrency: isUsd ? 'USD' : 'KRW',
       note: tagNote
     });
@@ -1891,9 +2009,13 @@ function deleteDividendLog(divLogId) {
     var cashH = (state.holdings || []).find(function(c) { return c && c.id === dl.cashCreditedId; });
     if (cashH) {
       var isUsdC = cashH.currency === 'USD';
+      var prevPrinC = getHoldingPrincipalKRW(cashH, fx);
+      var subPrinC = typeof dl.cashCreditedPrincipalKRW === 'number' && dl.cashCreditedPrincipalKRW > 0
+        ? dl.cashCreditedPrincipalKRW
+        : Math.round(Number(dl.cashCreditedQty) * (isUsdC ? fx : 1));
       var nextQ = Math.max(0, Number(((Number(cashH.qty) || 0) - Number(dl.cashCreditedQty)).toFixed(isUsdC ? 4 : 0)));
       cashH.qty = nextQ;
-      cashH.principalKRW = Math.round(nextQ * (isUsdC ? fx : 1));
+      cashH.principalKRW = nextQ <= 0 ? 0 : (isUsdC ? Math.max(0, Math.round(prevPrinC - subPrinC)) : Math.round(nextQ));
       clearCashChangeMarks(cashH);
     }
   }
@@ -2502,10 +2624,18 @@ async function addCustomStock() {
 
 function removeHolding(id) {
   var h = state.holdings.find(function(x) { return x.id === id; });
-  if (!h || !confirm(h.name + ' (' + formatAccountBadgeText(h) + ') 종목을 삭제할까요?')) return;
-  state.holdings = state.holdings.filter(function(x) { return x.id !== id; });
-  state.dcaRules = state.dcaRules.filter(function(r) { return r.tickerId !== id; });
-  saveState(); populateTradeSelect(); renderAll(); showToast(h.name + ' 삭제 완료');
+  if (!h) return;
+  openConfirmDialog({
+    title: '종목 삭제',
+    message: h.name + ' (' + formatAccountBadgeText(h) + ') 항목을 삭제할까요?',
+    confirmText: '삭제',
+    danger: true,
+    onConfirm: function() {
+      state.holdings = state.holdings.filter(function(x) { return x.id !== id; });
+      state.dcaRules = state.dcaRules.filter(function(r) { return r.tickerId !== id; });
+      saveState(); populateTradeSelect(); renderAll(); showToast(h.name + ' 삭제 완료');
+    }
+  });
 }
 
 function submitTrade() {
@@ -2566,7 +2696,8 @@ function submitTrade() {
       avgBuyPrice: avgCost, realizedGainKRW: realizedGainKRW, deltaPrincipalKRW: -reducedPrincipalKRW,
       cgtSubject: isOverseasCgtSubject(h),
       cashCreditedId: cashCredit ? cashCredit.cashId : null,
-      cashCreditedQty: cashCredit ? cashCredit.addedQty : 0
+      cashCreditedQty: cashCredit ? cashCredit.addedQty : 0,
+      cashCreditedPrincipalKRW: cashCredit ? cashCredit.addedPrincipalKRW : 0
     });
     document.getElementById('tradeQty').value = '';
     saveState(); populateTradeSelect(); renderAll();
@@ -2608,7 +2739,8 @@ function submitTrade() {
       isaAnnualAddedKRW: isIsaTrade ? addedPrincipalKRW : 0,
       isaInitialBalanceAddedKRW: isaBalDelta,
       cashDeductedId: cashDeduct ? cashDeduct.cashId : null,
-      cashDeductedQty: cashDeduct ? cashDeduct.deductedQty : 0
+      cashDeductedQty: cashDeduct ? cashDeduct.deductedQty : 0,
+      cashDeductedPrincipalKRW: cashDeduct ? cashDeduct.deductedPrincipalKRW : 0
     });
     document.getElementById('tradeQty').value = '';
     var amtInp = document.getElementById('tradeAmountInput');
@@ -2634,30 +2766,58 @@ function deleteLog(logId) {
   if (h) {
     clearHoldingTradeMarks(h);
     var curP = getHoldingPrincipalKRW(h, fx);
+    var symCancel = String(h.symbol || h.id || '').toUpperCase().trim();
     if (log.side === 'SELL') {
-      h.qty = Number((h.qty + log.qty).toFixed(6));
+      h.qty = Number(((Number(h.qty) || 0) + (Number(log.qty) || 0)).toFixed(6));
       if (typeof log.deltaPrincipalKRW === 'number') h.principalKRW = Math.max(0, curP - log.deltaPrincipalKRW);
       if (log.cashCreditedId && Number(log.cashCreditedQty) > 0) {
         var cashH = state.holdings.find(function(c) { return c && c.id === log.cashCreditedId; });
         if (cashH) {
           var isUsdC = cashH.currency === 'USD';
+          var prevCashPrinS = getHoldingPrincipalKRW(cashH, fx);
+          var subCashPrinS = (typeof log.cashCreditedPrincipalKRW === 'number' && log.cashCreditedPrincipalKRW > 0)
+            ? log.cashCreditedPrincipalKRW
+            : Math.round(Number(log.cashCreditedQty) * (isUsdC ? fx : 1));
           var nextCashQ = Math.max(0, Number(((Number(cashH.qty) || 0) - Number(log.cashCreditedQty)).toFixed(isUsdC ? 4 : 0)));
           cashH.qty = nextCashQ;
-          cashH.principalKRW = Math.round(nextCashQ * (isUsdC ? fx : 1));
+          cashH.principalKRW = nextCashQ <= 0 ? 0 : (isUsdC ? Math.max(0, Math.round(prevCashPrinS - subCashPrinS)) : Math.round(nextCashQ));
           clearCashChangeMarks(cashH);
         }
       }
     } else {
-      h.qty = Math.max(0, Number((h.qty - log.qty).toFixed(6)));
-      if (typeof log.prevAvgBuyPrice === 'number' && log.prevAvgBuyPrice > 0) h.avgBuyPrice = log.prevAvgBuyPrice;
-      if (typeof log.deltaPrincipalKRW === 'number') h.principalKRW = Math.max(0, curP - log.deltaPrincipalKRW);
+      var prevHoldQty = Number(h.qty) || 0;
+      var curHoldAvg = Number(h.avgBuyPrice) || Number(h.price) || 0;
+      var nextHoldQty = Math.max(0, Number((prevHoldQty - (Number(log.qty) || 0)).toFixed(6)));
+      var nextHoldPrin = typeof log.deltaPrincipalKRW === 'number'
+        ? Math.max(0, curP - log.deltaPrincipalKRW)
+        : Math.round(nextHoldQty * curHoldAvg * (h.currency === 'USD' ? fx : 1));
+      h.qty = nextHoldQty;
+      h.principalKRW = nextHoldQty <= 0 ? 0 : nextHoldPrin;
+      if (!isCashSymbol(symCancel)) {
+        if (nextHoldQty <= 0) {
+          if (typeof log.prevAvgBuyPrice === 'number' && log.prevAvgBuyPrice > 0) h.avgBuyPrice = log.prevAvgBuyPrice;
+        } else {
+          var remNativeCost = prevHoldQty * curHoldAvg - (Number(log.qty) || 0) * (Number(log.price) || 0);
+          if (remNativeCost > 0) {
+            h.avgBuyPrice = Number((remNativeCost / nextHoldQty).toFixed(4));
+          } else if (nextHoldPrin > 0) {
+            h.avgBuyPrice = Number((nextHoldPrin / (nextHoldQty * (h.currency === 'USD' ? fx : 1))).toFixed(4));
+          } else if (typeof log.prevAvgBuyPrice === 'number' && log.prevAvgBuyPrice > 0) {
+            h.avgBuyPrice = log.prevAvgBuyPrice;
+          }
+        }
+      }
       if (log.cashDeductedId && Number(log.cashDeductedQty) > 0) {
         var cashBuyH = state.holdings.find(function(c) { return c && c.id === log.cashDeductedId; });
         if (cashBuyH) {
           var isUsdB = cashBuyH.currency === 'USD';
+          var prevCashPrinB = getHoldingPrincipalKRW(cashBuyH, fx);
+          var addCashPrinB = (typeof log.cashDeductedPrincipalKRW === 'number' && log.cashDeductedPrincipalKRW > 0)
+            ? log.cashDeductedPrincipalKRW
+            : Math.round(Number(log.cashDeductedQty) * (isUsdB ? fx : 1));
           var restoredCashQ = Number(((Number(cashBuyH.qty) || 0) + Number(log.cashDeductedQty)).toFixed(isUsdB ? 4 : 0));
           cashBuyH.qty = restoredCashQ;
-          cashBuyH.principalKRW = Math.round(restoredCashQ * (isUsdB ? fx : 1));
+          cashBuyH.principalKRW = isUsdB ? Math.round(prevCashPrinB + addCashPrinB) : Math.round(restoredCashQ);
           clearCashChangeMarks(cashBuyH);
         }
       }
@@ -2695,20 +2855,29 @@ function promptAdjustPrincipal(id) {
   var h = state.holdings.find(function(x) { return x.id === id; });
   if (!h) return;
   var symU = String(h.symbol || h.id || '').toUpperCase().trim();
-  if (isCashSymbol(symU)) { showToast('현금 항목은 수량(금액) 변경으로 바로 반영됩니다'); return; }
+  if (isCashSymbol(symU)) { showToast('현금 항목은 수량(금액) 변경으로 바로 반영됩니다', true); return; }
   var fx = Number(state.fxRate) || 1327.73;
   var curP = getHoldingPrincipalKRW(h, fx);
-  var input = prompt(h.name + ' (' + formatAccountBadgeText(h) + ') 순투입 원금을 보정하시겠습니까?\n(현재 원금: ' + curP.toLocaleString('ko-KR') + '원)', String(curP));
-  if (input === null) return;
-  var num = parseFloat(String(input).replace(/,/g, ''));
-  if (isNaN(num) || num < 0) { showToast('0 이상의 숫자를 입력해 주세요'); return; }
-  h.principalKRW = Math.round(num);
-  if (h.qty > 0) {
-    var mult = h.currency === 'USD' ? fx : 1;
-    h.avgBuyPrice = Number((h.principalKRW / (h.qty * mult)).toFixed(4));
-  }
-  saveState(); renderAll();
-  showToast(h.name + ' 투입 원금이 보정되었습니다');
+  openPromptDialog({
+    title: '순투입 원금 보정',
+    message: h.name + ' (' + formatAccountBadgeText(h) + ') 순투입 원금(원)을 입력하세요.\n현재 원금: ' + curP.toLocaleString('ko-KR') + '원',
+    defaultValue: String(curP),
+    inputType: 'number',
+    confirmText: '보정 적용',
+    onConfirm: function(input) {
+      var num = parseFloat(String(input == null ? '' : input).replace(/,/g, ''));
+      if (isNaN(num) || num < 0) { showToast('0 이상의 숫자를 입력해 주세요'); return; }
+      var tgt = state.holdings.find(function(x) { return x.id === id; });
+      if (!tgt) return;
+      tgt.principalKRW = Math.round(num);
+      if (tgt.qty > 0) {
+        var mult = tgt.currency === 'USD' ? fx : 1;
+        tgt.avgBuyPrice = Number((tgt.principalKRW / (tgt.qty * mult)).toFixed(4));
+      }
+      saveState(); renderAll();
+      showToast(tgt.name + ' 투입 원금이 보정되었습니다');
+    }
+  });
 }
 
 function updateHoldingDirect(id, field, val) {
@@ -2827,12 +2996,20 @@ function updateHoldingDirect(id, field, val) {
 }
 
 function resetAllData() {
-  if (!confirm('모든 데이터를 초기 상태로 되돌릴까요?')) return;
-  state = JSON.parse(JSON.stringify(DEFAULT_STATE));
-  ensureBucketsAndIndicators(state);
-  document.getElementById('divTaxRate').value = state.divTaxRate;
-  saveState(); populateBucketSelect(); populateTradeSelect(); renderAll(); syncMarketData(false);
-  showToast('초기 상태로 리셋되었습니다');
+  openConfirmDialog({
+    title: '전체 데이터 초기화',
+    message: '모든 보유 종목·체결·배당 데이터를 초기 상태로 되돌릴까요?\n(실행 전 백업 코드 복사를 권장합니다)',
+    confirmText: '전체 초기화',
+    danger: true,
+    onConfirm: function() {
+      state = JSON.parse(JSON.stringify(DEFAULT_STATE));
+      ensureBucketsAndIndicators(state);
+      var taxEl = document.getElementById('divTaxRate');
+      if (taxEl) taxEl.value = state.divTaxRate;
+      saveState(); populateBucketSelect(); populateTradeSelect(); renderAll(); syncMarketData(false);
+      showToast('초기 상태로 리셋되었습니다');
+    }
+  });
 }
 
 function computeRecommendedCashAllocation(bucketStats, grandTotal, fx) {

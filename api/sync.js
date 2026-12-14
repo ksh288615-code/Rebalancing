@@ -11,20 +11,42 @@ function isValidKey(rawKey) {
   return k.length >= 8 && k.length <= 200;
 }
 
+function getPayloadSignature(obj) {
+  if (!obj || typeof obj !== 'object') return '';
+  const clone = Object.assign({}, obj);
+  delete clone.updatedAt;
+  delete clone.syncedAt;
+  try {
+    return JSON.stringify(clone);
+  } catch (e) {
+    return '';
+  }
+}
+
+async function fetchWithTimeout(url, options = {}, timeoutMs = 5000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function readFromSupabase(keyHash) {
   const baseUrl = process.env.SUPABASE_URL;
   const apiKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY;
   if (!baseUrl || !apiKey) return null;
 
-  const endpoint = `${baseUrl.replace(/\/+$/, '')}/rest/v1/portfolio_syncs?key_hash=eq.${encodeURIComponent(keyHash)}&select=payload,updated_at&limit=1`;
-  const res = await fetch(endpoint, {
+  const endpoint = baseUrl.replace(/\/+$/, '') + '/rest/v1/portfolio_syncs?key_hash=eq.' + encodeURIComponent(keyHash) + '&select=payload,updated_at&limit=1';
+  const res = await fetchWithTimeout(endpoint, {
     headers: {
       apikey: apiKey,
-      Authorization: `Bearer ${apiKey}`,
+      Authorization: 'Bearer ' + apiKey,
       Accept: 'application/json'
     }
   });
-  if (!res.ok) throw new Error(`Supabase GET ${res.status}`);
+  if (!res.ok) throw new Error('Supabase GET ' + res.status);
   const rows = await res.json();
   if (!Array.isArray(rows) || !rows.length) return null;
   const row = rows[0];
@@ -40,12 +62,12 @@ async function writeToSupabase(keyHash, payload, updatedAt) {
   const apiKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY;
   if (!baseUrl || !apiKey) return false;
 
-  const endpoint = `${baseUrl.replace(/\/+$/, '')}/rest/v1/portfolio_syncs?on_conflict=key_hash`;
-  const res = await fetch(endpoint, {
+  const endpoint = baseUrl.replace(/\/+$/, '') + '/rest/v1/portfolio_syncs?on_conflict=key_hash';
+  const res = await fetchWithTimeout(endpoint, {
     method: 'POST',
     headers: {
       apikey: apiKey,
-      Authorization: `Bearer ${apiKey}`,
+      Authorization: 'Bearer ' + apiKey,
       'Content-Type': 'application/json',
       Prefer: 'resolution=merge-duplicates,return=representation'
     },
@@ -57,7 +79,7 @@ async function writeToSupabase(keyHash, payload, updatedAt) {
       }
     ])
   });
-  if (!res.ok) throw new Error(`Supabase POST ${res.status}`);
+  if (!res.ok) throw new Error('Supabase POST ' + res.status);
   return true;
 }
 
@@ -105,6 +127,32 @@ export default async function handler(req, res) {
       }
 
       const keyHash = hashSyncKey(rawKey);
+      const forceOverwrite = !!body.forceOverwrite;
+      const baseUpdatedAt = String(body.baseUpdatedAt || '').trim();
+
+      if (!forceOverwrite) {
+        const sbExisting = await readFromSupabase(keyHash);
+        const existing = (sbExisting && sbExisting.payload)
+          ? { payload: sbExisting.payload, updatedAt: sbExisting.updatedAt, storage: 'supabase' }
+          : (MEMORY_STORE.get(keyHash) ? Object.assign({ storage: 'memory' }, MEMORY_STORE.get(keyHash)) : null);
+
+        if (existing && existing.payload) {
+          const existingMs = Date.parse(String(existing.updatedAt || '')) || 0;
+          const baseMs = Date.parse(baseUpdatedAt) || 0;
+          const isDifferent = getPayloadSignature(existing.payload) !== getPayloadSignature(body.payload);
+          if (isDifferent && existingMs > 0 && (baseMs === 0 || existingMs > baseMs + 1000)) {
+            return res.status(409).json({
+              ok: false,
+              conflict: true,
+              storage: existing.storage,
+              updatedAt: existing.updatedAt,
+              payload: existing.payload,
+              error: '다른 기기에서 먼저 저장한 최신 클라우드 데이터가 존재합니다.'
+            });
+          }
+        }
+      }
+
       const updatedAt = body.updatedAt || new Date().toISOString();
       const cleanPayload = Object.assign({}, body.payload, { syncedAt: updatedAt });
 

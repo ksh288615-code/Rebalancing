@@ -143,7 +143,7 @@ async function fetchFallbackYahooBars(rawCode) {
   return await fetchSingleYahooBars(code);
 }
 
-async function hydrateMissingIndexCharts() {
+async function hydrateMissingIndexCharts(onlyMissing) {
   if (!state.charts) state.charts = {};
   if (!state.extPrices) state.extPrices = {};
   if (!state.regularPrices) state.regularPrices = {};
@@ -151,54 +151,81 @@ async function hydrateMissingIndexCharts() {
   var extraMap = [
     { key: 'SP500', query: '^GSPC' }, { key: 'NQ', query: 'NQ=F' }, { key: 'ES', query: 'ES=F' },
     { key: 'YM', query: 'YM=F' }, { key: 'RTY', query: 'RTY=F' }, { key: 'SOX', query: '^SOX' },
-    { key: 'KOSPI_NIGHT', query: 'EWY' }, { key: 'BTC', query: 'BTC-USD' }, { key: 'ETH', query: 'ETH-USD' }, { key: 'GOLD_INTL', query: 'GC=F' }, { key: 'GOLD', query: 'GLD' }
+    { key: 'KOSPI_NIGHT', query: 'EWY' }, { key: 'BTC', query: 'BTC-USD' }, { key: 'ETH', query: 'ETH-USD' }, { key: 'GOLD_INTL', query: 'GC=F' }
   ];
-  (state.customChartSymbols || []).forEach(function(sym) {
-    var u = String(sym || '').trim().toUpperCase();
-    if (!u || (typeof isCashSymbol === 'function' && isCashSymbol(u))) return;
-    extraMap.push({ key: 'CUSTOM_' + u, query: isPhysicalGoldSymbol(u) ? 'GLD' : u });
-  });
-  (state.holdings || []).forEach(function(h) {
-    var sym = String(h.symbol || h.id || '').trim().toUpperCase();
-    if (sym && !isPhysicalGoldSymbol(sym) && !(typeof isCashSymbol === 'function' && isCashSymbol(sym))) {
-      extraMap.push({ key: 'CUSTOM_' + sym, query: sym });
-    }
-  });
+  var seenKey = {};
+  extraMap.forEach(function(it) { seenKey[it.key] = true; });
+
+  function pushCustomIfNeeded(rawSym) {
+    var u = String(rawSym || '').trim().toUpperCase();
+    if (!u || isPhysicalGoldSymbol(u) || (typeof isCashSymbol === 'function' && isCashSymbol(u))) return;
+    var cKey = 'CUSTOM_' + u;
+    if (seenKey[cKey]) return;
+    seenKey[cKey] = true;
+    extraMap.push({ key: cKey, query: u });
+  }
+
+  (state.customChartSymbols || []).forEach(pushCustomIfNeeded);
+  (state.holdings || []).forEach(function(h) { if (h) pushCustomIfNeeded(h.symbol || h.id); });
 
   var updated = false;
-  for (var i = 0; i < extraMap.length; i++) {
-    var item = extraMap[i];
+  var missingQueries = [];
+  var missingItems = [];
+
+  extraMap.forEach(function(item) {
+    var symKey = item.key.indexOf('CUSTOM_') === 0 ? item.key.replace('CUSTOM_', '') : item.key;
+    if (Array.isArray(state.charts[symKey]) && state.charts[symKey].length >= 2 && (!Array.isArray(state.charts[item.key]) || state.charts[item.key].length < 2)) {
+      state.charts[item.key] = state.charts[symKey];
+      updated = true;
+    }
+    var hasBars = Array.isArray(state.charts[item.key]) && state.charts[item.key].length >= 2;
+    if (onlyMissing !== false && hasBars) return;
+    missingItems.push(item);
+    missingQueries.push(symKey);
+  });
+
+  if (missingItems.length) {
+    var serverResolved = false;
     try {
-      var fetched = await fetchFallbackYahooBars(item.query);
-      if (fetched && fetched.bars && fetched.bars.length >= 2) {
-        var symKey = item.key.indexOf('CUSTOM_') === 0 ? item.key.replace('CUSTOM_', '') : item.key;
-        var isCryptoKey = /-USD$/i.test(item.query) || symKey === 'BTC' || symKey === 'ETH';
-        var meta = fetched.meta || {};
-        var mState = String(meta.marketState || '').toUpperCase();
-        var isRegularNow = mState === 'REGULAR';
-        if (!Array.isArray(state.charts[item.key]) || state.charts[item.key].length < 2 || isCryptoKey || isRegularNow) {
-          state.charts[item.key] = fetched.bars;
-          updated = true;
-        }
-        if (typeof meta.regularMarketPrice === 'number' && meta.regularMarketPrice > 0) {
-          state.regularPrices[symKey] = meta.regularMarketPrice;
-        }
-        if (isRegularNow) {
-          if (state.extPrices && state.extPrices.hasOwnProperty(symKey)) delete state.extPrices[symKey];
-          if (!isPhysicalGoldSymbol(symKey)) state.priceSources[symKey] = '본장';
-        } else {
-          var extCandidate = (!isCryptoKey && typeof meta.postMarketPrice === 'number' && meta.postMarketPrice > 0)
-            ? meta.postMarketPrice
-            : ((!isCryptoKey && typeof meta.preMarketPrice === 'number' && meta.preMarketPrice > 0) ? meta.preMarketPrice : null);
-          if (extCandidate && !isPhysicalGoldSymbol(symKey) && !/^\d{6}$/.test(symKey)) {
-            state.extPrices[symKey] = extCandidate;
-            state.priceSources[symKey] = '장외';
-          } else if (!state.priceSources[symKey] && !isPhysicalGoldSymbol(symKey)) {
-            state.priceSources[symKey] = '본장';
-          }
+      var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      var timer = controller ? setTimeout(function() { controller.abort(); }, 4500) : null;
+      var qStr = Array.from(new Set(missingQueries)).join(',');
+      var apiRes = await fetch('/api/market?tickers=' + encodeURIComponent(qStr) + '&extra=' + encodeURIComponent(qStr) + '&extended=1&t=' + Date.now(), {
+        cache: 'no-store',
+        signal: controller ? controller.signal : undefined
+      });
+      if (timer) clearTimeout(timer);
+      if (apiRes && apiRes.ok) {
+        var apiData = await apiRes.json();
+        if (apiData && apiData.ok && apiData.charts) {
+          serverResolved = true;
+          missingItems.forEach(function(item) {
+            var symKey = item.key.indexOf('CUSTOM_') === 0 ? item.key.replace('CUSTOM_', '') : item.key;
+            var bars = apiData.charts[item.key] || apiData.charts[symKey];
+            if (Array.isArray(bars) && bars.length >= 2) {
+              state.charts[symKey] = bars;
+              state.charts[item.key] = bars;
+              updated = true;
+            }
+          });
         }
       }
     } catch (e) {}
+
+    if (!serverResolved) {
+      for (var i = 0; i < missingItems.length; i++) {
+        var item = missingItems[i];
+        try {
+          var fetched = await fetchFallbackYahooBars(item.query);
+          if (fetched && fetched.bars && fetched.bars.length >= 2) {
+            var symKeyFb = item.key.indexOf('CUSTOM_') === 0 ? item.key.replace('CUSTOM_', '') : item.key;
+            state.charts[symKeyFb] = fetched.bars;
+            state.charts[item.key] = fetched.bars;
+            updated = true;
+          }
+        } catch (e) {}
+      }
+    }
   }
 
   var derivedGold = getLiveGoldKrw1g();
@@ -206,6 +233,10 @@ async function hydrateMissingIndexCharts() {
     state.goldKrw1g = derivedGold;
     state.goldSource = 'KRX 금(1g)';
     state.priceSources.GOLD = 'KRX 금(1g)';
+    if (Array.isArray(state.charts.GOLD) && state.charts.GOLD.length >= 2) {
+      state.charts.CUSTOM_GOLD = state.charts.GOLD;
+      state.charts.CUSTOM_KRX_GOLD = state.charts.GOLD;
+    }
   }
 
   var fxNow = Number(state.fxRate) || 1327.73;
@@ -896,10 +927,12 @@ function buildCandlestickSVG(bars, chartKey, customW, avgBuyPrice) {
     var ay = yOf(avgBuyPrice).toFixed(1);
     var avgFmt = avgBuyPrice >= 1000 ? Math.round(avgBuyPrice).toLocaleString() : avgBuyPrice.toFixed(2);
     var labelY = Math.max(padT + 9, Math.min(padT + plotH - 3, Number(ay) - 3)).toFixed(1);
+    var avgLabelTxt = '평단 ' + avgFmt;
+    var avgBoxW = Math.max(54, Math.round(avgLabelTxt.length * 5.6 + 14));
     avgLineSvg =
       '<line x1="' + padL + '" y1="' + ay + '" x2="' + (W - padR) + '" y2="' + ay + '" stroke="#059669" stroke-width="1.3" stroke-dasharray="4,3" />' +
-      '<rect x="' + (padL + 2) + '" y="' + (Number(labelY) - 8).toFixed(1) + '" width="68" height="11" rx="2.5" fill="#ecfdf5" opacity="0.92" />' +
-      '<text x="' + (padL + 5) + '" y="' + labelY + '" fill="#047857" font-size="8.5" font-weight="bold">평단 ' + avgFmt + '</text>';
+      '<rect x="' + (padL + 2) + '" y="' + (Number(labelY) - 8).toFixed(1) + '" width="' + avgBoxW + '" height="11" rx="2.5" fill="#ecfdf5" opacity="0.92" />' +
+      '<text x="' + (padL + 5) + '" y="' + labelY + '" fill="#047857" font-size="8.5" font-weight="bold">' + avgLabelTxt + '</text>';
   }
   var dateSvg = '<text x="' + padL + '" y="' + (H - 4) + '" fill="#64748b" font-size="9">' + bars[0].date + '</text><text x="' + (padL + plotW / 2 - 12) + '" y="' + (H - 4) + '" fill="#64748b" font-size="9">' + bars[Math.floor(bars.length / 2)].date + '</text><text x="' + (W - padR - 24) + '" y="' + (H - 4) + '" fill="#64748b" font-size="9">' + bars[bars.length - 1].date + '</text>';
   var crossSvg = '<line id="xhair-v-' + chartKey + '" x1="-10" y1="' + padT + '" x2="-10" y2="' + (padT + plotH) + '" stroke="#475569" stroke-width="1" stroke-dasharray="2,2" style="display:none;" /><line id="xhair-h-' + chartKey + '" x1="' + padL + '" y1="-10" x2="' + (W - padR) + '" y2="-10" stroke="#475569" stroke-width="1" stroke-dasharray="2,2" style="display:none;" />';
@@ -944,6 +977,10 @@ function updateChartCrosshair(chartKey, clientX) {
   var step = plotW / meta.bars.length, cx = (padL + idx * step + step / 2).toFixed(1);
   var minP = Infinity, maxP = -Infinity;
   meta.bars.forEach(function(item) { if (item.l < minP) minP = item.l; if (item.h > maxP) maxP = item.h; });
+  if (typeof meta.avgBuyPrice === 'number' && isFinite(meta.avgBuyPrice) && meta.avgBuyPrice > 0) {
+    if (meta.avgBuyPrice < minP) minP = meta.avgBuyPrice;
+    if (meta.avgBuyPrice > maxP) maxP = meta.avgBuyPrice;
+  }
   if (minP === maxP) { minP *= 0.99; maxP *= 1.01; }
   var span = maxP - minP; minP -= span * 0.05; maxP += span * 0.05;
   var cy = (padT + ((maxP - b.c) / (maxP - minP)) * plotH).toFixed(1);
@@ -1039,7 +1076,9 @@ function renderCharts() {
       }
     });
     quickBar.innerHTML = held.map(function(it) {
-      return '<button type="button" class="quick-pick-btn" data-quickchart="' + it.sym + '">+ 보유: ' + it.name + '</button>';
+      var safeSym = typeof escapeHtml === 'function' ? escapeHtml(it.sym) : it.sym;
+      var safeNm = typeof escapeHtml === 'function' ? escapeHtml(it.name) : it.name;
+      return '<button type="button" class="quick-pick-btn" data-quickchart="' + safeSym + '">+ 보유: ' + safeNm + '</button>';
     }).join('');
   }
   var baseSpecs = [

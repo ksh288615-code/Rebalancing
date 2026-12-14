@@ -1,4 +1,4 @@
-const CACHE_NAME = 'quant-rebalancer-v50';
+const CACHE_NAME = 'quant-rebalancer-v51';
 const ASSETS = [
   './',
   './index.html',
@@ -45,6 +45,14 @@ self.addEventListener('fetch', (event) => {
         }
         return response;
       })
-      .catch(() => caches.match(event.request))
+      .catch(() =>
+        caches.match(event.request, { ignoreSearch: true }).then((cached) => {
+          if (cached) return cached;
+          if (event.request.mode === 'navigate') {
+            return caches.match('./index.html', { ignoreSearch: true });
+          }
+          return undefined;
+        })
+      )
   );
 });
