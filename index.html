@@ -13,14 +13,14 @@
   <link rel="icon" type="image/png" href="./icon-512.png" />
   <link rel="apple-touch-icon" href="./icon-512.png" />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
-  <link rel="stylesheet" href="./styles.css?v=20261217_v52" />
+  <link rel="stylesheet" href="./styles.css?v=20261218_v53" />
 </head>
 <body>
 
   <header class="top-header">
     <div class="brand-row">
       <div class="brand-title">Portfolio</div>
-      <div class="brand-sub">Allocation · Dividend · Rebalancer <span class="ver-badge">v52</span></div>
+      <div class="brand-sub">Allocation · Dividend · Rebalancer <span class="ver-badge">v53</span></div>
     </div>
     <div class="market-strip">
       <div class="market-chip">
@@ -192,8 +192,14 @@
         <div class="mcal-body" id="marketCalendarBody" style="display:none;"></div>
       </div>
 
-      <div class="budget-bar">
-        <label for="todayBudget">오늘 투자금 (만 원)</label>
+      <div class="budget-bar" style="flex-wrap:wrap; gap:6px;">
+        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+          <label for="todayBudget">오늘 투자금 (만 원)</label>
+          <div class="budget-mode-seg" id="budgetSourceModeToggle" role="group" aria-label="투자금 재원 기준">
+            <button type="button" class="bmode-btn active" data-bmode="CASH" title="보유 예수금에서 매수 (총자산 분모 고정)">보유 현금</button>
+            <button type="button" class="bmode-btn" data-bmode="NEW" title="외부 신규 자금 입금 (총자산 분모 합산)">신규 입금</button>
+          </div>
+        </div>
         <input type="number" id="todayBudget" value="50" min="0" step="5" />
       </div>
       <div class="filter-strip" id="budgetQuickChips" style="margin-bottom:9px;">
@@ -309,6 +315,10 @@
           <input type="number" id="dcaAmountInput" class="field-input" placeholder="예: 10000" step="any" min="0" />
         </div>
       </div>
+      <label style="display:flex; align-items:center; gap:6px; font-size:0.72rem; font-weight:700; color:#334155; margin:4px 0 7px; cursor:pointer;">
+        <input type="checkbox" id="dcaUseCashToggle" checked style="width:15px; height:15px; accent-color:#1d4ed8;" />
+        <span>적립 정산 시 보유 현금(동일통화·원화환전) 자동 차감</span>
+      </label>
       <button type="button" class="btn-main" id="btnAddDcaRule" style="margin-bottom:8px;">자동 적립 등록</button>
       <div id="dcaRuleList"></div>
     </div>
@@ -892,9 +902,9 @@
 
   <div id="toast" class="toast-msg">반영되었습니다</div>
 
-  <script src="./js/store.js?v=20261217_v52"></script>
-  <script src="./js/hybrid.js?v=20261217_v52"></script>
-  <script src="./js/charts.js?v=20261217_v52"></script>
-  <script src="./js/app.js?v=20261217_v52"></script>
+  <script src="./js/store.js?v=20261218_v53"></script>
+  <script src="./js/hybrid.js?v=20261218_v53"></script>
+  <script src="./js/charts.js?v=20261218_v53"></script>
+  <script src="./js/app.js?v=20261218_v53"></script>
 </body>
 </html>

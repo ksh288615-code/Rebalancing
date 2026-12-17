@@ -15,8 +15,8 @@ var BB_LABEL_MAP = {
 var HYBRID_VOL_PROFILES = {
   HIGH_VOL:   { label: '초고변동', rsiLow: 35, rsiHigh: 75, wRsi: 1.3, wWeight: 1.0, autoTakeProfitPct: 35 },
   MID_VOL:    { label: '중변동',   rsiLow: 38, rsiHigh: 70, wRsi: 1.0, wWeight: 1.1, autoTakeProfitPct: 25 },
-  LOW_VOL:    { label: '저변동',   rsiLow: 42, rsiHigh: 68, wRsi: 0.8, wWeight: 1.3, autoTakeProfitPct: 20 },
-  SAFE_HAVEN: { label: '안전자산', rsiLow: 45, rsiHigh: 72, wRsi: 0.6, wWeight: 1.4, autoTakeProfitPct: 20 },
+  LOW_VOL:    { label: '저변동',   rsiLow: 39, rsiHigh: 68, wRsi: 0.8, wWeight: 1.3, autoTakeProfitPct: 20 },
+  SAFE_HAVEN: { label: '안전자산', rsiLow: 40, rsiHigh: 72, wRsi: 0.6, wWeight: 1.4, autoTakeProfitPct: 20 },
   BIOTECH:    { label: '바이오',   rsiLow: 28, rsiHigh: 68, wRsi: 0.55, wWeight: 0.9, autoTakeProfitPct: 30 }
 };
 
@@ -853,7 +853,7 @@ function scoreHybridAsset(asset, targetWeight, currentBucketWeight, volType) {
 
   var safeTarget = Number(targetWeight) > 0 ? Number(targetWeight) : 25;
   var weightGapRatio = (safeTarget - currentBucketWeight) / safeTarget;
-  var targetSizeFactor = Math.min(1, Math.max(0.25, safeTarget / 10));
+  var targetSizeFactor = 0.55 + 0.45 * Math.min(1, Math.max(0, safeTarget) / 10);
   var weightScore = weightGapRatio * 50 * profile.wWeight * targetSizeFactor;
 
   var denom = Math.max(5, 50 - profile.rsiLow);
@@ -1143,7 +1143,7 @@ function computePortfolioPriority(buckets, totalPortfolioValue, isaStatus, conce
       ? Number((weightedWeeklyRsiSum / weightedWeeklyRsiWeight).toFixed(1))
       : null;
 
-    var bucketSizeFactor = Math.min(1, Math.max(0.25, targetWeight / 10));
+    var bucketSizeFactor = 0.55 + 0.45 * Math.min(1, Math.max(0, targetWeight) / 10);
     var bucketWeightScore = isZeroTarget ? 0 : (((targetWeight - currentWeight) / Math.max(1, targetWeight)) * 50 * bucketProfile.wWeight * bucketSizeFactor);
     var isaAllBlocked = assets.length > 0 && rankedAssets.every(function(ra) { return !!ra.isaBlockedByLimit; });
     var bucketIsaAdj = (isaStatus && isaStatus.exceedsLimit && isaAllBlocked) ? -12 : 0;
@@ -1500,7 +1500,10 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
   var fng = Number(state.fearGreed); if (isNaN(fng)) fng = 50;
   var sellRetLimit = Number(state.sellReturnThreshold) || 25;
   var isFearMarket = fng <= 40, isGreedMarket = fng >= 70;
-  var effectiveTotalForStage = Math.max(0, Number(grandTotal) || 0) + budgetKRW;
+  var availCashForStageKRW = typeof getTotalAvailableCashKRW === 'function' ? getTotalAvailableCashKRW(fx) : 0;
+  var isCashBudgetMode = (state.budgetSourceMode !== 'NEW');
+  var addedExternalStageKRW = isCashBudgetMode ? Math.max(0, budgetKRW - availCashForStageKRW) : budgetKRW;
+  var effectiveTotalForStage = Math.max(0, Number(grandTotal) || 0) + addedExternalStageKRW;
   var isEarlyStage = effectiveTotalForStage > 0 && effectiveTotalForStage < 10000000;
   var isaStatus = getIsaLimitStatus(fx, budgetKRW);
   var concentrationInfo = analyzeUnderlyingConcentration(fx);
@@ -1614,7 +1617,8 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
       var generalBonus = (typeof isTaxFreeAccount === 'function' && !isTaxFreeAccount(acctName)) ? 8 : 0;
       var sellUrgency = (hRsi - 50) * 1.2 + Math.max(0, hRet) * 0.6 + generalBonus + dualOverheatBonus;
       var avgC = Number(h.avgBuyPrice) > 0 ? Number(h.avgBuyPrice) : p;
-      var gainPerUnitKRW = isCgtTaxable ? Math.max(0, (p - avgC) * mult) : 0;
+      var unitCostKRW = (Number(h.qty) > 0 && hPrin > 0) ? (hPrin / Number(h.qty)) : (avgC * mult);
+      var gainPerUnitKRW = isCgtTaxable ? Math.max(0, (p * mult) - unitCostKRW) : 0;
       return {
         name: h.name,
         symbol: sym,
@@ -1684,7 +1688,7 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
       targetPct: targetPct, val: val, principal: principal, retPct: retPct, pct: pct, gapPct: gapPct,
       rsi: rsi, dailyRsi: dailyRsi, weeklyRsi: weeklyRsi, bb: ind.bb, isOver30: isOver30, isOverReturn: isOverReturn, sellReasons: sellReasons,
       sellRecommend: sellRecommend, suppressSellForDilution: suppressSellForDilution, trimAmountKRW: trimAmountKRW,
-      extremeOversold: !isPureCashBucket && !bioAdverse && (rsi <= volProfile.rsiLow || (bucketMood <= 30 && rsi <= 45)),
+      extremeOversold: !isPureCashBucket && !bioAdverse && (dailyRsi <= volProfile.rsiLow || (bucketMood <= 25 && dailyRsi <= 38)),
       eligible: eligible, score: unifiedScore,
       buyCandidates: buyCandidates,
       sellCandidates: sellCandidates
@@ -1741,9 +1745,10 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
     : (isPlanBFearRegime ? '공포장 분할·방어형' : '평시 원칙·방어형');
 
   var cleanBudgetKRW = Math.floor(Math.max(0, Number(budgetKRW) || 0) / 1000) * 1000;
+  var addedExternalCleanKRW = isCashBudgetMode ? Math.max(0, cleanBudgetKRW - availCashForStageKRW) : cleanBudgetKRW;
 
-  if (cleanBudgetKRW > 0 && allActionable.length) {
-    var projectedTotal = Math.max(0, Number(grandTotal) || 0) + cleanBudgetKRW;
+  if (cleanBudgetKRW > 0 && items.some(function(i) { return i.eligible && !i.isPureCashBucket; })) {
+    var projectedTotal = Math.max(0, Number(grandTotal) || 0) + addedExternalCleanKRW;
     var maxPickCount = cleanBudgetKRW >= 1000000 ? 3 : 2;
 
     function isGoldDefenseBucketItem(it) {
@@ -1751,7 +1756,7 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
     }
 
     function isEquityOrNasdaqBucketItem(it) {
-      return /(나스닥|성장|커버드콜|인컴|반도체|QQQ|GPIQ|SCHD|배당|주식|바이오)/i.test(String((it && it.key) || '')) && !isGoldDefenseBucketItem(it);
+      return /(나스닥|성장|커버드콜|인컴|반도체|빅테크|QQQ|GPIQ|SCHD|배당|주식|바이오)/i.test(String((it && it.key) || '')) && !isGoldDefenseBucketItem(it);
     }
 
     function getBucketAllocWeight(item) {
@@ -1763,7 +1768,7 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
 
     var goldFloorSkippedMap = {};
 
-    function getBucketAllocCapKRW(item) {
+    function getBucketAllocCapKRW(item, allowOversoldStretch) {
       var tPct = Math.max(0, Number(item.targetPct) || 0);
       if (tPct <= 0) return 0;
 
@@ -1778,8 +1783,8 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
         return Math.ceil(halfGapKRW / 1000) * 1000;
       }
 
-      var capPct = item.extremeOversold
-        ? Math.min(OVERWEIGHT_TRIM_PCT - 1, Math.max(tPct, tPct * 1.2))
+      var capPct = (allowOversoldStretch && item.extremeOversold)
+        ? Math.min(OVERWEIGHT_TRIM_PCT - 1, Math.max(tPct, tPct * 1.15))
         : tPct;
       var targetValAfter = projectedTotal * (capPct / 100);
       var gapKRW = Math.max(0, targetValAfter - (Number(item.val) || 0));
@@ -1788,8 +1793,9 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
 
     var capMap = {};
     var allocMap = {};
-    allActionable.forEach(function(it) {
-      capMap[it.key] = getBucketAllocCapKRW(it);
+    items.forEach(function(it) {
+      if (!it || it.isPureCashBucket || !it.eligible) return;
+      capMap[it.key] = getBucketAllocCapKRW(it, false);
       allocMap[it.key] = 0;
     });
 
@@ -1869,15 +1875,15 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
         var minEquitySlotKRW = Math.floor((cleanBudgetKRW * 0.30) / 1000) * 1000;
         var eqTarget = equityCandidates[0];
         if (!capMap.hasOwnProperty(eqTarget.key)) {
-          capMap[eqTarget.key] = Math.max(minEquitySlotKRW, getBucketAllocCapKRW(eqTarget));
+          capMap[eqTarget.key] = Math.max(minEquitySlotKRW, getBucketAllocCapKRW(eqTarget, false));
           allocMap[eqTarget.key] = 0;
-          if (allActionable.indexOf(eqTarget) === -1) allActionable.push(eqTarget);
         } else {
           capMap[eqTarget.key] = Math.max(minEquitySlotKRW, capMap[eqTarget.key]);
         }
+        if (allActionable.indexOf(eqTarget) === -1) allActionable.push(eqTarget);
         var guaranteed = Math.min(minEquitySlotKRW, capMap[eqTarget.key]);
         if (guaranteed >= 1000) {
-          allocMap[eqTarget.key] += guaranteed;
+          allocMap[eqTarget.key] = (allocMap[eqTarget.key] || 0) + guaranteed;
           budgetToDistribute -= guaranteed;
         }
       }
@@ -1889,6 +1895,35 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
     var remBudget = distributePool(primaryPool, budgetToDistribute);
     if (remBudget >= 1000 && overflowPool.length) {
       remBudget = distributePool(overflowPool, remBudget);
+    }
+
+    if (remBudget >= 1000) {
+      var satelliteFillPool = items.filter(function(it) {
+        if (!it || !it.eligible || it.isPureCashBucket || it.bioAdverse) return false;
+        if (allActionable.indexOf(it) !== -1) return false;
+        var dRsi = typeof it.dailyRsi === 'number' ? it.dailyRsi : it.rsi;
+        return (it.targetPct - it.pct) > 0.15 && dRsi < 60 && ((capMap[it.key] || 0) - (allocMap[it.key] || 0)) >= 1000;
+      });
+      if (satelliteFillPool.length) {
+        remBudget = distributePool(satelliteFillPool, remBudget);
+        satelliteFillPool.forEach(function(sf) {
+          if ((allocMap[sf.key] || 0) >= 1000 && allActionable.indexOf(sf) === -1) {
+            allActionable.push(sf);
+          }
+        });
+      }
+    }
+
+    if (remBudget >= 1000) {
+      var stretchPool = allActionable.filter(function(it) {
+        return it && it.extremeOversold && !isGoldDefenseBucketItem(it);
+      });
+      stretchPool.forEach(function(it) {
+        capMap[it.key] = Math.max(capMap[it.key] || 0, getBucketAllocCapKRW(it, true));
+      });
+      if (stretchPool.length) {
+        remBudget = distributePool(stretchPool, remBudget);
+      }
     }
 
     allActionable.forEach(function(item) {

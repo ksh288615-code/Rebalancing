@@ -151,7 +151,7 @@ async function hydrateMissingIndexCharts(onlyMissing) {
   var extraMap = [
     { key: 'SP500', query: '^GSPC' }, { key: 'NQ', query: 'NQ=F' }, { key: 'ES', query: 'ES=F' },
     { key: 'YM', query: 'YM=F' }, { key: 'RTY', query: 'RTY=F' }, { key: 'SOX', query: '^SOX' },
-    { key: 'KOSPI_NIGHT', query: 'EWY' }, { key: 'BTC', query: 'BTC-USD' }, { key: 'ETH', query: 'ETH-USD' }, { key: 'GOLD_INTL', query: 'GC=F' }
+    { key: 'KOSDAQ', query: '^KQ11' }, { key: 'KOSPI_NIGHT', query: 'EWY' }, { key: 'BTC', query: 'BTC-USD' }, { key: 'ETH', query: 'ETH-USD' }, { key: 'GOLD_INTL', query: 'GC=F' }
   ];
   var seenKey = {};
   extraMap.forEach(function(it) { seenKey[it.key] = true; });
@@ -243,12 +243,9 @@ async function hydrateMissingIndexCharts(onlyMissing) {
   state.holdings.forEach(function(h) {
     var sym = String(h.symbol || h.id || '').trim().toUpperCase();
     if (typeof isCashSymbol === 'function' && isCashSymbol(sym)) {
-      var cPrice = typeof getCashUnitPrice === 'function' ? getCashUnitPrice(sym) : 1;
-      h.price = cPrice;
-      h.avgBuyPrice = cPrice;
-      h.divYield = 0;
-      h.divFreq = 'none';
-      h.principalKRW = Math.round((Number(h.qty) || 0) * cPrice * (h.currency === 'USD' ? fxNow : 1));
+      if (typeof preserveCashHoldingFields === 'function') {
+        preserveCashHoldingFields(h, fxNow);
+      }
       return;
     }
     var autoP = getAutoConnectedPrice(h);
@@ -1290,6 +1287,7 @@ function renderCharts() {
     { key: 'RTY', group: 'INDEX', title: '러셀 2000 선물 (RTY=F)', unit: '' },
     { key: 'SOX', group: 'INDEX', title: '필라델피아 반도체지수 (^SOX)', unit: '' },
     { key: 'KOSPI', group: 'INDEX', title: '코스피 지수 (KOSPI)', unit: '' },
+    { key: 'KOSDAQ', group: 'INDEX', title: '코스닥 지수 (KOSDAQ)', unit: '' },
     { key: 'KOSPI_NIGHT', group: 'INDEX', title: '코스피 야간선물 대리 · MSCI 한국 (EWY)', unit: '$' },
     { key: 'BTC', group: 'MACRO', title: '비트코인 (BTC-USD)', unit: '$' },
     { key: 'ETH', group: 'MACRO', title: '이더리움 (ETH-USD)', unit: '$' },

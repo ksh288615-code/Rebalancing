@@ -539,6 +539,13 @@ async function fetchNaverStockQuoteAndBars(code) {
 
     if (!regularPrice && !bars.length) return null;
 
+    if (bars.length && typeof regularPrice === 'number' && regularPrice > 0) {
+      const lastB = bars[bars.length - 1];
+      lastB.c = regularPrice;
+      if (regularPrice > lastB.h) lastB.h = regularPrice;
+      if (regularPrice < lastB.l) lastB.l = regularPrice;
+    }
+
     const tech = computeMultiTimeframeTechMeta(bars, regularPrice);
     const slicedBars = stripBarExtras(bars.slice(-45));
 
