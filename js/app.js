@@ -912,11 +912,14 @@ function renderAll() {
           ? '<span class="p-hold-pill">현금확보 ' + formatKRW(p.trimAmountKRW) + '</span>'
           : (p.eligible && p.allocKRW > 0
               ? '<span class="p-alloc-pill">' + formatKRW(p.allocKRW) + '</span>'
-              : '<span class="p-hold-pill">' + (p.bioAdverse ? '주의 보류' : (hasMixedCash ? (sig.shortTag || '현금 포함') : ((p.sellRecommend || p.suppressSellForDilution) ? '적립 희석' : ((p.eligible && (sig.level === 'STRONG_BUY' || sig.level === 'BUY')) ? '투자금 부족' : '관망/보류')))) + '</span>'));
+              : '<span class="p-hold-pill">' + (p.bioAdverse ? '주의 보류' : (p.zeroAllocBadge ? p.zeroAllocBadge : (hasMixedCash ? (sig.shortTag || '현금 포함') : ((p.sellRecommend || p.suppressSellForDilution) ? '적립 희석' : ((p.eligible && (sig.level === 'STRONG_BUY' || sig.level === 'BUY')) ? '상위 우선배정' : '관망/보류'))))) + '</span>'));
 
     var topBuy = p.buyCandidates && p.buyCandidates[0];
+    var topBuyRsiTxt = topBuy
+      ? ('일RSI ' + (typeof topBuy.dailyRsi === 'number' ? topBuy.dailyRsi : topBuy.rsi) + (typeof topBuy.weeklyRsi === 'number' ? (' · 주RSI ' + topBuy.weeklyRsi) : ''))
+      : '';
     var buyPickHtml = (!isPureCash && !isTrimActive && p.eligible && topBuy)
-      ? '<div class="p-pick-line">추천: ' + topBuy.name + ' [' + getHoldingAccountCategory(topBuy) + '] · RSI ' + topBuy.rsi + '</div>'
+      ? '<div class="p-pick-line">추천: ' + topBuy.name + ' [' + getHoldingAccountCategory(topBuy) + '] · ' + topBuyRsiTxt + '</div>'
       : '';
 
     var cashDetailHtml = (isPureCash || hasMixedCash)
@@ -982,9 +985,10 @@ function renderAll() {
       pctDisplayHtml = '<b>' + p.pct.toFixed(1) + '%</b> <span style="color:#047857; font-weight:800;">→ ' + afterPct.toFixed(1) + '%</span>';
     }
 
+    var bucketRsiDisp = (typeof p.dailyRsi === 'number' ? p.dailyRsi : p.rsi) + (typeof p.weeklyRsi === 'number' ? ('(주 ' + Math.round(p.weeklyRsi) + ')') : '');
     var statLineHtml = isPureCash
       ? ('<span><b>' + p.pct.toFixed(1) + '%</b> / ' + p.targetPct.toFixed(0) + '% · 보유 <b>' + formatKRW(p.val) + '</b></span>')
-      : ('<span>' + pctDisplayHtml + ' / ' + p.targetPct.toFixed(0) + '% · RSI ' + p.rsi + ' · <b>' + bSign + cleanRetPct.toFixed(1) + '%</b></span>');
+      : ('<span>' + pctDisplayHtml + ' / ' + p.targetPct.toFixed(0) + '% · RSI ' + bucketRsiDisp + ' · <b>' + bSign + cleanRetPct.toFixed(1) + '%</b></span>');
 
     var quickBuyBtnHtml = '';
     if (hasBuyAlloc) {
@@ -1070,6 +1074,9 @@ function renderAll() {
             buyPickHtml +
             (p.krOverlaySummary ? '<div class="p-qty-hint" style="color:#1e40af;"><b>국장 수급·심리</b> · ' + p.krOverlaySummary + '</div>' : '') +
             (p.fxOverlaySummary ? '<div class="p-qty-hint" style="color:#0f766e;"><b>환율 이격 조절</b> · ' + p.fxOverlaySummary + '</div>' : '') +
+            (p.zeroAllocReason ? '<div class="p-qty-hint" style="color:#b45309;"><b>배분 건너뜀 사유</b> · ' + p.zeroAllocReason + '</div>' : '') +
+            (p.mtfOverlaySummary ? '<div class="p-qty-hint" style="color:#0369a1;"><b>주봉·200일선·변곡점</b> · ' + p.mtfOverlaySummary + '</div>' : '') +
+            (p.weeklyTrendHoldNote ? '<div class="p-qty-hint" style="color:#047857;"><b>주봉 추세 유지</b> · ' + p.weeklyTrendHoldNote + '</div>' : '') +
             (p.algoBoostSummary ? '<div class="p-qty-hint" style="color:#4338ca;"><b>이격·절세 보정</b> · ' + p.algoBoostSummary + '</div>' : '') +
             (p.cryptoOverlaySummary ? '<div class="p-qty-hint" style="color:#6d28d9;"><b>코인 심리</b> · ' + p.cryptoOverlaySummary + '</div>' : '') +
             isaHintHtml +
@@ -1522,6 +1529,9 @@ async function syncMarketData(manualNotify) {
     if (data.regularPrices) state.regularPrices = Object.assign({}, state.regularPrices || {}, data.regularPrices);
     state.extPrices = (data.prePostPrices && typeof data.prePostPrices === 'object') ? Object.assign({}, data.prePostPrices) : {};
     if (data.priceSources) state.priceSources = Object.assign({}, state.priceSources || {}, data.priceSources);
+    if (data.techMeta && typeof data.techMeta === 'object') {
+      state.techMeta = Object.assign({}, state.techMeta || {}, data.techMeta);
+    }
     if (data.charts) {
       state.charts = Object.assign({}, state.charts || {}, data.charts);
       Object.keys(data.charts).forEach(function(k) {
@@ -1946,6 +1956,7 @@ function buildCompactSyncPayload() {
     projYears: state.projYears,
     projReturnPct: state.projReturnPct,
     projRateManual: !!state.projRateManual,
+    projRealValueMode: !!state.projRealValueMode,
     projMonthlyAddMan: state.projMonthlyAddMan,
     projStep2AfterYear: state.projStep2AfterYear,
     projStep2MonthlyMan: state.projStep2MonthlyMan,
@@ -2269,6 +2280,7 @@ async function pullPortfolioFromRemoteSync(options) {
 
     var merged = Object.assign({}, state, remote, {
       charts: state.charts || {},
+      techMeta: state.techMeta || {},
       biotechNews: Array.isArray(state.biotechNews) ? state.biotechNews : []
     });
     var normalized = typeof normalizeLoadedSnapshot === 'function' ? normalizeLoadedSnapshot(merged) : merged;
@@ -2776,7 +2788,16 @@ document.addEventListener('DOMContentLoaded', function() {
       state.projRateManual = false;
       saveState();
       if (typeof renderProjectionChart === 'function') renderProjectionChart(latestPortfolioSnapshot);
-      showToast('기대수익률이 버킷 자동 계산으로 복귀되었습니다');
+      showToast('기대수익률이 보유종목 기반 자동 계산으로 복귀되었습니다');
+    });
+  }
+  var btnToggleProjReal = document.getElementById('btnToggleProjRealMode');
+  if (btnToggleProjReal) {
+    btnToggleProjReal.addEventListener('click', function() {
+      state.projRealValueMode = !state.projRealValueMode;
+      saveState();
+      if (typeof renderProjectionChart === 'function') renderProjectionChart(latestPortfolioSnapshot);
+      showToast(state.projRealValueMode ? '실질 구매력(연 물가 2.5% 차감) 기준으로 전환되었습니다' : '명목 금액 기준으로 전환되었습니다');
     });
   }
   document.getElementById('projMonthlyAdd').addEventListener('input', function() {

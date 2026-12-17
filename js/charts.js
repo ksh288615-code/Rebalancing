@@ -86,7 +86,7 @@ async function fetchSingleYahooPrePostLastPrice(yahooSymbol) {
 async function fetchSingleYahooBars(yahooSymbol) {
   var isCrypto = /-USD$/i.test(yahooSymbol);
   var isFutures = /=F$/i.test(yahooSymbol);
-  var url = 'https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(yahooSymbol) + '?interval=1d&range=3mo&includePrePost=true';
+  var url = 'https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(yahooSymbol) + '?interval=1d&range=1y&includePrePost=true';
 
   var results = await Promise.all([
     fetch(url),
@@ -309,6 +309,9 @@ async function addCustomChartTicker(rawInput) {
           state.extPrices = state.extPrices || {};
           state.extPrices[code] = extP;
         }
+        if (apiData.techMeta && typeof apiData.techMeta === 'object') {
+          state.techMeta = Object.assign({}, state.techMeta || {}, apiData.techMeta);
+        }
         if (typeof apiData.fxRate === 'number' && apiData.fxRate > 0) state.fxRate = apiData.fxRate;
         if (typeof apiData.goldKrw1g === 'number' && apiData.goldKrw1g > 0) state.goldKrw1g = apiData.goldKrw1g;
       }
@@ -385,83 +388,233 @@ function renderDividendCalendarChart(divInfo) {
   box.innerHTML = '<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%; height:auto; display:block; background:#f8fafc; border-radius:9px; user-select:none;">' + barsSvg + '</svg>';
 }
 
-function estimateBucketAnnualReturnPct(bucket) {
+var SIM_CLASS_CORR = {
+  'US_TECH|US_TECH': 0.88,
+  'US_TECH|US_BROAD': 0.86,
+  'US_TECH|US_CC': 0.82,
+  'US_TECH|US_DIV': 0.66,
+  'US_TECH|BIOTECH': 0.58,
+  'US_TECH|KR_EQ': 0.56,
+  'US_TECH|CRYPTO': 0.45,
+  'US_BROAD|US_DIV': 0.78,
+  'US_BROAD|US_CC': 0.80,
+  'US_DIV|US_CC': 0.72,
+  'GOLD|US_TECH': 0.08,
+  'GOLD|US_BROAD': 0.09,
+  'GOLD|US_DIV': 0.10,
+  'GOLD|US_CC': 0.08,
+  'GOLD|KR_EQ': 0.10,
+  'GOLD|BOND': 0.28,
+  'GOLD|CRYPTO': 0.18,
+  'BOND|US_TECH': 0.14,
+  'BOND|US_DIV': 0.20,
+  'BOND|US_BROAD': 0.18
+};
+
+function getSimClassCorrelation(c1, c2) {
+  if (!c1 || !c2) return 0.5;
+  if (c1 === c2) return 1.0;
+  if (c1 === 'CASH' || c2 === 'CASH') return 0.0;
+  var k1 = c1 + '|' + c2, k2 = c2 + '|' + c1;
+  if (SIM_CLASS_CORR.hasOwnProperty(k1)) return SIM_CLASS_CORR[k1];
+  if (SIM_CLASS_CORR.hasOwnProperty(k2)) return SIM_CLASS_CORR[k2];
+  return 0.42;
+}
+
+function classifyAssetSimProfile(textStr, divYieldVal, acctCategory, currencyCode, isPhysGold, isCash) {
+  var comb = String(textStr || '').toUpperCase();
+  var mu = 8.8, vol = 17.5, cls = 'US_BROAD';
+
+  if (isCash || /(CASH_KRW|CASH_USD|현금|예수금|CMA|파킹|SGOV|BIL)/i.test(comb)) {
+    return { mu: 2.5, vol: 1.0, cls: 'CASH', taxDrag: 0 };
+  }
+  if (/(채권|국채|TLT|IEF|AGG|BOND)/i.test(comb)) {
+    mu = 4.6; vol = 9.0; cls = 'BOND';
+  } else if (isPhysGold || /(금현물|KRX_GOLD|GOLD|411060|GLD|IAU|^금\s|\s금$|금\/|헤지)/i.test(comb)) {
+    mu = 6.8; vol = 15.0; cls = 'GOLD';
+  } else if (/(TQQQ|SOXL|3X|3배)/i.test(comb)) {
+    // 3x Leverage: high arithmetic mu (25.5%), severe standalone vol (58% -> -16.8%p vol drag => ~8.7% standalone geom)
+    mu = 25.5; vol = 58.0; cls = 'US_TECH';
+  } else if (/(QLD|SSO|2X|2배|레버리지|울트라)/i.test(comb)) {
+    // 2x Leverage: arithmetic mu 18.8%, vol 38.5% (-7.4%p standalone drag => ~11.4% standalone geom, higher when rebalanced)
+    mu = 18.8; vol = 38.5; cls = 'US_TECH';
+  } else if (/(코인|크립토|암호화폐|가상자산|비트코인|이더리움|CRYPTO|BTC|ETH|SOL-USD)/i.test(comb)) {
+    mu = 20.5; vol = 48.0; cls = 'CRYPTO';
+  } else if (/(반도체|NVDA|엔비디아|AVGO|브로드컴|SNDK|샌디스크|하이닉스|000660|삼성전기|009150|INTC|MRVL|SOX|AI)/i.test(comb)) {
+    mu = 13.4; vol = 27.5; cls = 'US_TECH';
+  } else if (/(빅테크|매그니피센트|M7|BIG\s*TECH|AAPL|애플|MSFT|마이크로소프트|GOOGL|GOOG|알파벳|구글|AMZN|아마존|META|메타|TSLA|테슬라)/i.test(comb)) {
+    mu = 12.6; vol = 23.5; cls = 'US_TECH';
+  } else if (/(바이오|제약|헬스케어|의료|알테오젠|바이젠셀|셀트리온|삼성바이오|유한양행|리가켐|BIO|BIOTECH|PHARMA|XBI|IBB)/i.test(comb)) {
+    mu = 11.8; vol = 30.0; cls = 'BIOTECH';
+  } else if (/(커버드콜|GPIQ|GPIX|JEPI|JEPQ|QYLD|441680|458730|인컴|프리미엄)/i.test(comb)) {
+    var dy = Math.max(0, Number(divYieldVal) || 8.5);
+    mu = Math.min(10.2, Math.max(8.6, Number((dy * 0.55 + 4.3).toFixed(2))));
+    vol = 15.0; cls = 'US_CC';
+  } else if (/(SCHD|452360|배당성장|배당다우|배당|VIG|DGRO)/i.test(comb)) {
+    mu = 8.8; vol = 14.0; cls = 'US_DIV';
+  } else if (/(방어주|필수소비재|유틸리티|리츠|REIT|XLP|XLU|O\b)/i.test(comb)) {
+    mu = 7.0; vol = 13.0; cls = 'US_DIV';
+  } else if (/(QQQ|QQQM|나스닥|성장)/i.test(comb)) {
+    mu = 11.8; vol = 20.5; cls = 'US_TECH';
+  } else if (/(VOO|SPY|IVV|360750|S&P|SP500)/i.test(comb)) {
+    mu = 10.2; vol = 16.5; cls = 'US_BROAD';
+  } else if (currencyCode === 'KRW') {
+    mu = 8.5; vol = 20.0; cls = 'KR_EQ';
+  }
+
+  // Account-specific annual tax drag (%p)
+  var isTaxFreeAcct = acctCategory === '중개형 ISA' || acctCategory === '연금저축';
+  var taxDrag = 0;
+  if (!isTaxFreeAcct && !isPhysGold) {
+    var effDiv = Math.max(0, Number(divYieldVal) || (cls === 'US_CC' ? 9.0 : (cls === 'US_DIV' ? 3.4 : 0.6)));
+    var divTaxDrag = effDiv * 0.154;
+    var isKrwOverseasEtf = currencyCode === 'KRW' && /(미국|나스닥|S&P|다우|금현물|411060|452360|441680|360750)/i.test(comb);
+    var capGainFriction = isKrwOverseasEtf ? 0.45 : (currencyCode === 'USD' ? 0.18 : 0.03);
+    taxDrag = Number(Math.min(1.8, divTaxDrag + capGainFriction).toFixed(2));
+  } else if (isTaxFreeAcct && currencyCode === 'KRW') {
+    // Minimal deferred 5.5~9.9% pension/ISA exit friction
+    taxDrag = 0.06;
+  }
+
+  return { mu: mu, vol: vol, cls: cls, taxDrag: taxDrag };
+}
+
+function estimateBucketSimProfile(bucket) {
+  var fx = (typeof state !== 'undefined' && state && Number(state.fxRate)) || 1327.73;
   var key = String((bucket && bucket.key) || '');
-  var sym = String((bucket && bucket.mainTicker) || '');
-  var combined = (key + ' ' + sym).toUpperCase();
-  var baseRate = 8.0;
+  var mainT = String((bucket && bucket.mainTicker) || '');
+  var isCashB = /현금|예수금|대기|cash/i.test(key);
+  if (isCashB) return { mu: 2.5, vol: 1.0, cls: 'CASH', taxDrag: 0, isCash: true };
 
-  if (/(현금|예수금|CMA|파킹|SGOV|BIL|CASH)/i.test(combined)) {
-    return 2.5;
-  } else if (/(채권|국채|TLT|IEF|AGG|BOND)/i.test(combined)) {
-    baseRate = 4.5;
-  } else if (/(금|GOLD|KRX|헤지|GLD|IAU)/i.test(combined)) {
-    baseRate = 6.0;
-  } else if (/(방어주|필수소비재|유틸리티|리츠|REIT|XLP|XLU)/i.test(combined)) {
-    baseRate = 6.5;
-  } else if (/(커버드콜|GPIQ|GPIX|JEPI|JEPQ|QYLD|인컴|콜)/i.test(combined)) {
-    baseRate = 8.0;
-  } else if (/(SCHD|배당성장|배당다우|배당|VIG)/i.test(combined)) {
-    baseRate = 7.5;
-  } else if (/(바이오|제약|헬스케어|의료|BIO|BIOTECH|PHARMA)/i.test(combined)) {
-    baseRate = 9.0;
-  } else if (/(코인|크립토|암호화폐|가상자산|비트코인|이더리움|CRYPTO|BTC|ETH)/i.test(combined)) {
-    baseRate = 12.0;
-  } else if (/(QLD|TQQQ|SOXL|레버리지|2X|3X|나스닥|성장|QQQ|QQQM|M7)/i.test(combined)) {
-    baseRate = 11.5;
-  } else if (/(반도체|AI|NVDA|SNDK|샌디스크|하이닉스|삼성전기|AVGO|INTC|MRVL|SOX)/i.test(combined)) {
-    baseRate = 10.0;
-  }
-
-  var heldInBucket = (state.holdings || []).filter(function(h) {
-    return h && h.bucket === bucket.key && Number(h.divYield) > 0;
+  var matched = (state.holdings || []).filter(function(h) {
+    if (!h || h.bucket !== key || (Number(h.qty) || 0) <= 0) return false;
+    var sym = String(h.symbol || h.id || '').toUpperCase().trim();
+    return !(typeof isCashSymbol === 'function' && isCashSymbol(sym));
   });
-  if (heldInBucket.length && /(커버드콜|GPIQ|GPIX|JEPI|JEPQ|QYLD|인컴|콜)/i.test(combined)) {
-    var avgDiv = heldInBucket.reduce(function(sum, h) {
-      return sum + Number(h.divYield || 0);
-    }, 0) / heldInBucket.length;
-    baseRate = Math.max(baseRate, Math.min(9.0, Number((avgDiv * 0.55 + 2.0).toFixed(1))));
+
+  if (!matched.length) {
+    var fallbackAcct = /(금현물|KRX)/i.test(key + ' ' + mainT) ? '일반계좌' : (/(배당|커버드콜|인컴)/i.test(key) ? '중개형 ISA' : '일반계좌');
+    var fallbackIsPhysGold = /(금현물|KRX)/i.test(key + ' ' + mainT) && !/ETF|411060/i.test(mainT);
+    var prof = classifyAssetSimProfile(key + ' ' + mainT, 0, fallbackAcct, 'USD', fallbackIsPhysGold, false);
+    return Object.assign({ isCash: false }, prof);
   }
-  return baseRate;
+
+  var totalVal = 0;
+  var items = matched.map(function(h) {
+    var sym = String(h.symbol || h.id || '').toUpperCase().trim();
+    var p = Number(h.price) || Number(h.avgBuyPrice) || 1;
+    var val = Math.max(0, (Number(h.qty) || 0) * p * (h.currency === 'USD' ? fx : 1));
+    totalVal += val;
+    var acctCat = typeof getHoldingAccountCategory === 'function' ? getHoldingAccountCategory(h) : '일반계좌';
+    var isPhysG = typeof isPhysicalGoldSymbol === 'function' && isPhysicalGoldSymbol(sym);
+    var prof = classifyAssetSimProfile(sym + ' ' + (h.name || '') + ' ' + key, h.divYield, acctCat, h.currency || 'KRW', isPhysG, false);
+    return { val: val, prof: prof };
+  });
+
+  var eqW = 1 / items.length;
+  var muSum = 0, varSum = 0, taxSum = 0;
+  var topVal = -1, domCls = items[0].prof.cls;
+  items.forEach(function(it) {
+    var w = totalVal > 0 ? (it.val / totalVal) : eqW;
+    muSum += w * it.prof.mu;
+    var s = it.prof.vol / 100;
+    varSum += w * (s * s);
+    taxSum += w * it.prof.taxDrag;
+    if (it.val > topVal) { topVal = it.val; domCls = it.prof.cls; }
+  });
+
+  return {
+    mu: Number(muSum.toFixed(2)),
+    vol: Number((Math.sqrt(varSum) * 100).toFixed(2)),
+    cls: domCls,
+    taxDrag: Number(taxSum.toFixed(2)),
+    isCash: false
+  };
+}
+
+function estimateBucketAnnualReturnPct(bucket) {
+  var p = estimateBucketSimProfile(bucket);
+  var s = p.vol / 100;
+  var geom = p.mu - 0.5 * (s * s) * 100 - p.taxDrag;
+  return Number(Math.max(1.5, geom).toFixed(2));
+}
+
+function computePortfolioSimBreakdown(weightMode) {
+  var buckets = Array.isArray(state.buckets) && state.buckets.length ? state.buckets : [];
+  if (!buckets.length) {
+    return { arithPct: 8.5, unrebalVolDragPct: 1.1, portVolPct: 14.0, taxDragPct: 0.2, geomUnrebalPct: 7.2, rebalBonusPct: 0.6, geomRebalPct: 7.8 };
+  }
+
+  var res = (weightMode === 'CURRENT' || weightMode === 'CURRENT_NONCASH') && typeof getBucketTotals === 'function'
+    ? getBucketTotals(false)
+    : null;
+  var profiles = buckets.map(function(b) {
+    var rawW = 0;
+    if (weightMode === 'CURRENT' && res && res.grandTotal > 0) {
+      rawW = Math.max(0, Number((res.totals && res.totals[b.key]) || 0));
+    } else if (weightMode === 'CURRENT_NONCASH' && res && res.grandTotal > 0) {
+      var isCashBk = /현금|예수금|대기|cash/i.test(String(b.key || ''));
+      rawW = isCashBk ? 0 : Math.max(0, Number((res.totals && res.totals[b.key]) || 0));
+    } else {
+      rawW = Math.max(0, Number(b.targetPct) || 0);
+    }
+    return { bucket: b, rawW: rawW, prof: estimateBucketSimProfile(b) };
+  });
+
+  var wSum = profiles.reduce(function(s, x) { return s + x.rawW; }, 0);
+  if (wSum <= 0 && weightMode === 'CURRENT_NONCASH') {
+    return computePortfolioSimBreakdown('TARGET');
+  }
+
+  var n = profiles.length;
+  var muArith = 0, avgAssetVar = 0, taxDrag = 0, activeInvestCount = 0;
+  profiles.forEach(function(x) {
+    x.w = wSum > 0 ? (x.rawW / wSum) : (1 / n);
+    muArith += x.w * x.prof.mu;
+    var sig = x.prof.vol / 100;
+    avgAssetVar += x.w * (sig * sig);
+    taxDrag += x.w * x.prof.taxDrag;
+    if (!x.prof.isCash && x.w >= 0.03) activeInvestCount++;
+  });
+
+  var portVar = 0;
+  for (var i = 0; i < n; i++) {
+    for (var j = 0; j < n; j++) {
+      var rho = i === j ? 1.0 : getSimClassCorrelation(profiles[i].prof.cls, profiles[j].prof.cls);
+      portVar += profiles[i].w * profiles[j].w * (profiles[i].prof.vol / 100) * (profiles[j].prof.vol / 100) * rho;
+    }
+  }
+
+  var unrebalVolDragPct = 0.5 * avgAssetVar * 100;
+  var rebalVolDragPct = 0.5 * portVar * 100;
+  // Booth-Fama / Bernstein Diversification Return = 0.5 * (sum w_i sigma_i^2 - sigma_p^2) + active RSI/band trim alpha
+  var bernsteinBonus = Math.max(0, unrebalVolDragPct - rebalVolDragPct);
+  var bandTrimAlpha = activeInvestCount >= 3 ? 0.18 : (activeInvestCount === 2 ? 0.08 : 0);
+  var rebalBonusPct = Number(Math.min(1.35, bernsteinBonus + bandTrimAlpha).toFixed(2));
+  var geomUnrebalPct = Number((muArith - unrebalVolDragPct - taxDrag).toFixed(2));
+  var geomRebalPct = Number((geomUnrebalPct + rebalBonusPct).toFixed(2));
+
+  return {
+    arithPct: Number(muArith.toFixed(2)),
+    unrebalVolDragPct: Number(unrebalVolDragPct.toFixed(2)),
+    portVolPct: Number((Math.sqrt(Math.max(0, portVar)) * 100).toFixed(1)),
+    taxDragPct: Number(taxDrag.toFixed(2)),
+    geomUnrebalPct: geomUnrebalPct,
+    rebalBonusPct: rebalBonusPct,
+    geomRebalPct: geomRebalPct
+  };
 }
 
 function computeAutoTargetReturnPct() {
-  var buckets = Array.isArray(state.buckets) && state.buckets.length ? state.buckets : [];
-  if (!buckets.length) return 8.0;
-
-  var weightSum = buckets.reduce(function(sum, b) {
-    return sum + Math.max(0, Number(b.targetPct) || 0);
-  }, 0);
-
-  if (weightSum <= 0) {
-    var eqSum = buckets.reduce(function(sum, b) {
-      return sum + estimateBucketAnnualReturnPct(b);
-    }, 0);
-    return Number((eqSum / buckets.length).toFixed(1));
-  }
-
-  var weighted = buckets.reduce(function(sum, b) {
-    var w = Math.max(0, Number(b.targetPct) || 0) / weightSum;
-    return sum + w * estimateBucketAnnualReturnPct(b);
-  }, 0);
-
-  return Number(weighted.toFixed(1));
+  var bd = computePortfolioSimBreakdown('TARGET');
+  return Number(bd.geomUnrebalPct.toFixed(1));
 }
 
 function computeCurrentWeightReturnPct() {
-  var buckets = Array.isArray(state.buckets) && state.buckets.length ? state.buckets : [];
-  if (!buckets.length || typeof getBucketTotals !== 'function') return computeAutoTargetReturnPct();
-  var res = getBucketTotals(false);
-  var grandTotal = Number(res && res.grandTotal) || 0;
-  if (grandTotal <= 0) return computeAutoTargetReturnPct();
-
-  var weighted = 0;
-  buckets.forEach(function(b) {
-    var bVal = Math.max(0, Number((res.totals && res.totals[b.key]) || 0));
-    if (bVal <= 0) return;
-    weighted += (bVal / grandTotal) * estimateBucketAnnualReturnPct(b);
-  });
-  return Number(weighted.toFixed(2));
+  var res = typeof getBucketTotals === 'function' ? getBucketTotals(false) : null;
+  if (!res || !(Number(res.grandTotal) > 0)) return computeAutoTargetReturnPct();
+  var bd = computePortfolioSimBreakdown('CURRENT');
+  return Number(bd.geomUnrebalPct.toFixed(2));
 }
 
 function syncProjectionInputs() {
@@ -478,6 +631,14 @@ function syncProjectionInputs() {
   if (rInp && document.activeElement !== rInp) rInp.value = state.projReturnPct;
   var resetAutoBtn = document.getElementById('btnResetProjRateAuto');
   if (resetAutoBtn) resetAutoBtn.style.display = state.projRateManual ? 'inline-block' : 'none';
+  var realBtn = document.getElementById('btnToggleProjRealMode');
+  if (realBtn) {
+    var isReal = !!state.projRealValueMode;
+    realBtn.textContent = isReal ? '실질가치 (물가 -2.5%)' : '명목 금액';
+    realBtn.style.background = isReal ? '#eff6ff' : '';
+    realBtn.style.color = isReal ? '#1d4ed8' : '';
+    realBtn.style.borderColor = isReal ? '#93c5fd' : '';
+  }
   if (mInp && document.activeElement !== mInp) mInp.value = state.projMonthlyAddMan;
   if (s2Y && document.activeElement !== s2Y) s2Y.value = state.projStep2AfterYear;
   if (s2M && document.activeElement !== s2M) s2M.value = state.projStep2MonthlyMan;
@@ -488,22 +649,35 @@ function syncProjectionInputs() {
 
 function computeProjectionSeries(snap) {
   var years = Math.min(30, Math.max(1, Math.round(Number(state.projYears) || 5)));
-  var autoTargetPct = computeAutoTargetReturnPct();
-  var autoCurrentPct = computeCurrentWeightReturnPct();
+  var targetBd = computePortfolioSimBreakdown('TARGET');
+  var curLumpBd = computePortfolioSimBreakdown('CURRENT');
+  var curDcaBd = computePortfolioSimBreakdown('CURRENT_NONCASH');
+
+  var autoTargetPct = targetBd.geomUnrebalPct;
   var rateSource = state.projRateManual ? Number(state.projReturnPct) : autoTargetPct;
+  var manualShift = (Number(rateSource) || 0) - autoTargetPct;
+
   var targetAnnualRate = (Number(rateSource) || 0) / 100;
-  var curWeightDiffPct = autoCurrentPct - autoTargetPct;
-  var curWeightAnnualRate = Math.max(-0.2, targetAnnualRate + (curWeightDiffPct / 100));
-  var hybridAnnualRate = targetAnnualRate + 0.007;
+  var rebalBonusRate = targetBd.rebalBonusPct / 100;
+  var hybridAnnualRate = targetAnnualRate + rebalBonusRate;
+
+  // Existing lump sum grows at current weights (including temporary dry-powder cash),
+  // while future monthly DCA flows into current non-cash investment weights!
+  var curLumpAnnualRate = Math.max(-0.2, (curLumpBd.geomUnrebalPct + manualShift) / 100);
+  var curDcaAnnualRate = Math.max(-0.2, (curDcaBd.geomUnrebalPct + manualShift) / 100);
+
+  var isRealMode = !!state.projRealValueMode;
+  var inflationAnnual = 0.025;
 
   var step1AddKRW = Math.max(0, Number(state.projMonthlyAddMan) || 0) * 10000;
   var step2AfterYear = Math.max(0, Number(state.projStep2AfterYear) || 0);
   var step2AddKRW = Math.max(0, Number(state.projStep2MonthlyMan) || 0) * 10000;
 
-  var startAsset = Math.max(0, Number(snap.grandTotal) || 0);
-  var startPrincipal = Math.max(0, Number(snap.totalPrincipalKRW) || 0);
+  var startAsset = Math.max(0, Number(snap && snap.grandTotal) || 0);
+  var startPrincipal = Math.max(0, Number(snap && snap.totalPrincipalKRW) || 0);
 
-  var aCur = startAsset, aTarget = startAsset, aHybrid = startAsset, principal = startPrincipal;
+  var aCurLump = startAsset, aCurDca = 0;
+  var aTarget = startAsset, aHybrid = startAsset, principal = startPrincipal;
 
   function calcCumRetPct(val, pVal) {
     if (pVal <= 0) return val > 0 ? 100 : 0;
@@ -513,33 +687,51 @@ function computeProjectionSeries(snap) {
   var points = [{
     year: 0, label: '현재',
     principal: Math.round(principal),
-    curAsset: Math.round(aCur), curRetPct: calcCumRetPct(aCur, principal),
+    curAsset: Math.round(startAsset), curRetPct: calcCumRetPct(startAsset, principal),
     targetAsset: Math.round(aTarget), targetRetPct: calcCumRetPct(aTarget, principal),
     hybridAsset: Math.round(aHybrid), hybridRetPct: calcCumRetPct(aHybrid, principal)
   }];
 
+  var mCurLump = Math.pow(1 + curLumpAnnualRate, 1 / 12) - 1;
+  var mCurDca = Math.pow(1 + curDcaAnnualRate, 1 / 12) - 1;
+  var mTgt = Math.pow(1 + targetAnnualRate, 1 / 12) - 1;
+  var mHyb = Math.pow(1 + hybridAnnualRate, 1 / 12) - 1;
+
   for (var y = 1; y <= years; y++) {
     var useStep2 = y > step2AfterYear;
     var addKRW = useStep2 ? step2AddKRW : step1AddKRW;
-    var mCur = curWeightAnnualRate / 12;
-    var mTgt = targetAnnualRate / 12;
-    var mHyb = hybridAnnualRate / 12;
 
     for (var m = 0; m < 12; m++) {
-      aCur = aCur * (1 + mCur) + addKRW;
+      aCurLump = aCurLump * (1 + mCurLump);
+      aCurDca = aCurDca * (1 + mCurDca) + addKRW;
       aTarget = aTarget * (1 + mTgt) + addKRW;
       aHybrid = aHybrid * (1 + mHyb) + addKRW;
       principal += addKRW;
     }
+
+    var deflator = isRealMode ? Math.pow(1 + inflationAnnual, y) : 1;
+    var curTotalNominal = aCurLump + aCurDca;
+    var dispPrin = Math.round(principal / deflator);
+    var dispCur = Math.round(curTotalNominal / deflator);
+    var dispTgt = Math.round(aTarget / deflator);
+    var dispHyb = Math.round(aHybrid / deflator);
+
     points.push({
       year: y, label: y + '년',
-      principal: Math.round(principal),
-      curAsset: Math.round(aCur), curRetPct: calcCumRetPct(aCur, principal),
-      targetAsset: Math.round(aTarget), targetRetPct: calcCumRetPct(aTarget, principal),
-      hybridAsset: Math.round(aHybrid), hybridRetPct: calcCumRetPct(aHybrid, principal)
+      principal: dispPrin,
+      curAsset: dispCur, curRetPct: calcCumRetPct(dispCur, dispPrin),
+      targetAsset: dispTgt, targetRetPct: calcCumRetPct(dispTgt, dispPrin),
+      hybridAsset: dispHyb, hybridRetPct: calcCumRetPct(dispHyb, dispPrin)
     });
   }
-  return { years: years, points: points };
+  return {
+    years: years,
+    isRealMode: isRealMode,
+    breakdown: targetBd,
+    effectiveTargetPct: Number((targetAnnualRate * 100).toFixed(2)),
+    effectiveHybridPct: Number((hybridAnnualRate * 100).toFixed(2)),
+    points: points
+  };
 }
 
 function updateProjectionCrosshair(clientX) {
@@ -588,6 +780,14 @@ function renderProjectionChart(snap) {
   var proj = computeProjectionSeries(snap || latestPortfolioSnapshot);
   var ptsData = proj.points;
   projectionPointsCache = ptsData;
+
+  var diagEl = document.getElementById('projEngineDiagnostic');
+  if (diagEl && proj.breakdown) {
+    var bd = proj.breakdown;
+    var modeNote = proj.isRealMode ? ' · <b>물가 -2.5%/년 차감 실질구매력</b>' : '';
+    diagEl.innerHTML =
+      '보유종목 기반 산출: 산술 <b>' + bd.arithPct.toFixed(1) + '%</b> − 변동성감쇠 <b>' + bd.unrebalVolDragPct.toFixed(1) + '%p</b> − 세금마찰 <b>' + bd.taxDragPct.toFixed(2) + '%p</b> = 목표 기하 <b>' + proj.effectiveTargetPct.toFixed(1) + '%</b> · 분산 리밸런싱 보너스 <b style="color:#047857;">+' + bd.rebalBonusPct.toFixed(2) + '%p</b> (최종 <b style="color:#047857;">연 ' + proj.effectiveHybridPct.toFixed(2) + '%</b>, 포트 변동성 ' + bd.portVolPct.toFixed(1) + '%)' + modeNote;
+  }
 
   var lastItem = ptsData[ptsData.length - 1];
   var hybridGain = lastItem.hybridAsset - lastItem.principal;

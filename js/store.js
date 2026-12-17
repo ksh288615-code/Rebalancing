@@ -102,10 +102,10 @@ var DEFAULT_STATE = {
   fxRate: 1327.73, divTaxRate: 15.4, fearGreed: 50, cryptoFearGreed: 50, sellReturnThreshold: 25, stopLossThreshold: 15, todayBudgetMan: 50,
   isaInitialBalanceKRW: 0, isaAnnualUsedKRW: 0, isaAnnualYear: new Date().getFullYear(), nasdaqDrawdownPct: 0,
   extPrices: {}, regularPrices: {},
-  projYears: 5, projReturnPct: 8.0, projMonthlyAddMan: 50,
+  projYears: 5, projReturnPct: 8.0, projMonthlyAddMan: 50, projRealValueMode: false,
   projStep2AfterYear: 2, projStep2MonthlyMan: 150,
   goldKrw1g: null, goldSource: 'KRX 금(1g)', lastSync: null,
-  priceSources: {}, charts: {}, customChartSymbols: [], customChartNames: {}, dailyHistory: [],
+  priceSources: {}, charts: {}, techMeta: {}, customChartSymbols: [], customChartNames: {}, dailyHistory: [],
   dcaRules: [],
   buckets: JSON.parse(JSON.stringify(DEFAULT_BUCKETS)),
   holdings: [],
@@ -436,6 +436,8 @@ function ensureBucketsAndIndicators(targetState) {
   if (!Array.isArray(s.logs)) s.logs = [];
   if (!Array.isArray(s.dividendLogs)) s.dividendLogs = [];
   if (!s.dividendMeta || typeof s.dividendMeta !== 'object') s.dividendMeta = {};
+  if (!s.techMeta || typeof s.techMeta !== 'object') s.techMeta = {};
+  s.projRealValueMode = !!s.projRealValueMode;
   if (typeof s.krFearGreed !== 'number' || isNaN(s.krFearGreed)) s.krFearGreed = 50;
   if (!s.krFlows || typeof s.krFlows !== 'object') s.krFlows = {};
   if (!s.krMarketMeta || typeof s.krMarketMeta !== 'object') s.krMarketMeta = {};
@@ -501,6 +503,7 @@ function normalizeLoadedSnapshot(parsed) {
   if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.holdings)) return null;
   if (!parsed.priceSources) parsed.priceSources = {};
   if (!parsed.charts) parsed.charts = {};
+  if (!parsed.techMeta || typeof parsed.techMeta !== 'object') parsed.techMeta = {};
   if (!Array.isArray(parsed.customChartSymbols)) parsed.customChartSymbols = [];
   if (!parsed.customChartNames) parsed.customChartNames = {};
   if (!Array.isArray(parsed.dailyHistory)) parsed.dailyHistory = [];

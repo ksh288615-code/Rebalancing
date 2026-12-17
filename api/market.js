@@ -73,6 +73,116 @@ function calcWilderRsiSeries(closes, period) {
   return out;
 }
 
+function getIsoWeekBucketKey(dt) {
+  const d = new Date(Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth(), dt.getUTCDate()));
+  const dayNum = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+  const weekNo = Math.ceil((((d - yearStart) / 86400000) + 1) / 7);
+  return d.getUTCFullYear() + '-W' + String(weekNo).padStart(2, '0');
+}
+
+function computeMultiTimeframeTechMeta(fullBars, latestPrice) {
+  if (!Array.isArray(fullBars) || fullBars.length < 3) return null;
+  const closes = fullBars.map((b) => Number(b && b.c)).filter((n) => isFinite(n) && n > 0);
+  if (closes.length < 3) return null;
+
+  const dailyRsiArr = calcWilderRsiSeries(fullBars.map((b) => Number(b.c)), 14);
+  fullBars.forEach((b, idx) => {
+    b.rsi = dailyRsiArr[idx] != null ? Number(dailyRsiArr[idx].toFixed(2)) : null;
+  });
+
+  let dailyRsi = 50;
+  let prevDailyRsi = 50;
+  const validDaily = dailyRsiArr.filter((v) => typeof v === 'number' && !isNaN(v));
+  if (validDaily.length >= 1) dailyRsi = Number(validDaily[validDaily.length - 1].toFixed(1));
+  if (validDaily.length >= 2) prevDailyRsi = Number(validDaily[validDaily.length - 2].toFixed(1));
+  else prevDailyRsi = dailyRsi;
+
+  const rsiDelta = Number((dailyRsi - prevDailyRsi).toFixed(1));
+  const rsiHookUp = prevDailyRsi <= 36 && dailyRsi <= 45 && rsiDelta >= 0.8;
+  const rsiFreeFall = dailyRsi <= 26 && rsiDelta <= -3.0;
+
+  // Weekly closes resampling from full daily bars
+  const weeklyCloses = [];
+  let lastWeekKey = '';
+  for (let i = 0; i < fullBars.length; i++) {
+    const b = fullBars[i];
+    const cVal = Number(b && b.c);
+    if (!isFinite(cVal) || cVal <= 0) continue;
+    let wk = '';
+    if (b.ymd && /^\d{8}$/.test(String(b.ymd))) {
+      const s = String(b.ymd);
+      const dt = new Date(Date.UTC(Number(s.slice(0, 4)), Number(s.slice(4, 6)) - 1, Number(s.slice(6, 8))));
+      wk = getIsoWeekBucketKey(dt);
+    } else if (typeof b.ts === 'number' && b.ts > 0) {
+      wk = getIsoWeekBucketKey(new Date(b.ts * 1000));
+    } else {
+      wk = 'SEQ_' + Math.floor(i / 5);
+    }
+    if (wk === lastWeekKey && weeklyCloses.length > 0) {
+      weeklyCloses[weeklyCloses.length - 1] = cVal;
+    } else {
+      weeklyCloses.push(cVal);
+      lastWeekKey = wk;
+    }
+  }
+  if (Number(latestPrice) > 0 && weeklyCloses.length > 0) {
+    weeklyCloses[weeklyCloses.length - 1] = Number(latestPrice);
+  }
+
+  let weeklyRsi = null;
+  if (weeklyCloses.length > 14) {
+    const wRsis = calcWilderRsiSeries(weeklyCloses, 14).filter((v) => typeof v === 'number' && !isNaN(v));
+    if (wRsis.length) weeklyRsi = Number(wRsis[wRsis.length - 1].toFixed(1));
+  } else if (weeklyCloses.length >= 8) {
+    const shortP = Math.max(6, weeklyCloses.length - 2);
+    const wRsis = calcWilderRsiSeries(weeklyCloses, shortP).filter((v) => typeof v === 'number' && !isNaN(v));
+    if (wRsis.length) weeklyRsi = Number(wRsis[wRsis.length - 1].toFixed(1));
+  }
+
+  const compositeRsi = weeklyRsi !== null
+    ? Number((dailyRsi * 0.7 + weeklyRsi * 0.3).toFixed(1))
+    : dailyRsi;
+
+  // MA200 long-term trend regime
+  let ma200DispPct = null;
+  let aboveMa200 = null;
+  if (closes.length >= 120) {
+    const win = closes.slice(-200);
+    const ma200 = win.reduce((s, v) => s + v, 0) / win.length;
+    const cur = Number(latestPrice) > 0 ? Number(latestPrice) : closes[closes.length - 1];
+    if (ma200 > 0 && cur > 0) {
+      ma200DispPct = Number((((cur - ma200) / ma200) * 100).toFixed(2));
+      aboveMa200 = cur >= ma200;
+    }
+  }
+
+  return {
+    dailyRsi,
+    prevDailyRsi,
+    rsiDelta,
+    weeklyRsi,
+    compositeRsi,
+    ma200DispPct,
+    aboveMa200,
+    rsiHookUp,
+    rsiFreeFall,
+    barCount: closes.length
+  };
+}
+
+function stripBarExtras(bars) {
+  return (Array.isArray(bars) ? bars : []).map((b) => ({
+    date: b.date,
+    o: b.o,
+    h: b.h,
+    l: b.l,
+    c: b.c,
+    rsi: b.rsi
+  }));
+}
+
 function calcDrawdownFromBars(bars, latestPrice) {
   if (!Array.isArray(bars) || !bars.length) return 0;
   let peak = 0;
@@ -312,6 +422,7 @@ function parseNaverCandleXml(xmlText) {
     const c = Number(parts[4]);
     if ([o, h, l, c].some((n) => isNaN(n) || n <= 0)) continue;
     bars.push({
+      ymd,
       date: ymd.slice(4, 6) + '/' + ymd.slice(6, 8),
       o,
       h,
@@ -404,7 +515,7 @@ async function fetchNaverStockQuoteAndBars(code) {
       fetchWithTimeout(
         'https://fchart.stock.naver.com/sise.nhn?symbol=' +
           encodeURIComponent(cleanCode) +
-          '&timeframe=day&count=90&requestType=0',
+          '&timeframe=day&count=300&requestType=0',
         {
           headers: {
             'User-Agent': 'Mozilla/5.0',
@@ -428,11 +539,8 @@ async function fetchNaverStockQuoteAndBars(code) {
 
     if (!regularPrice && !bars.length) return null;
 
-    const slicedBars = bars.slice(-45);
-    const rsis = calcWilderRsiSeries(slicedBars.map((b) => b.c), 14);
-    slicedBars.forEach((b, idx) => {
-      b.rsi = rsis[idx];
-    });
+    const tech = computeMultiTimeframeTechMeta(bars, regularPrice);
+    const slicedBars = stripBarExtras(bars.slice(-45));
 
     const dividendInfo = parseNaverDividendInfo(basicJson, regularPrice, htmlYield);
     const stockNameStr = String((basicJson && basicJson.stockName) || '');
@@ -447,6 +555,7 @@ async function fetchNaverStockQuoteAndBars(code) {
 
     return {
       bars: slicedBars,
+      techMeta: tech,
       regularPrice,
       extPrice: null,
       dividendInfo,
@@ -468,7 +577,7 @@ async function fetchNaverIndexBars(indexKey) {
     const res = await fetchWithTimeout(
       'https://fchart.stock.naver.com/sise.nhn?symbol=' +
         encodeURIComponent(naverCode) +
-        '&timeframe=day&count=90&requestType=0',
+        '&timeframe=day&count=300&requestType=0',
       {
         headers: {
           'User-Agent': 'Mozilla/5.0',
@@ -480,15 +589,14 @@ async function fetchNaverIndexBars(indexKey) {
     const bars = parseNaverCandleXml(xmlText);
     if (!bars.length) return null;
 
-    const slicedBars = bars.slice(-45);
-    const rsis = calcWilderRsiSeries(slicedBars.map((b) => b.c), 14);
-    slicedBars.forEach((b, idx) => {
-      b.rsi = rsis[idx];
-    });
+    const regP = bars[bars.length - 1].c;
+    const tech = computeMultiTimeframeTechMeta(bars, regP);
+    const slicedBars = stripBarExtras(bars.slice(-45));
 
     return {
       bars: slicedBars,
-      regularPrice: slicedBars[slicedBars.length - 1].c,
+      techMeta: tech,
+      regularPrice: regP,
       extPrice: null,
       dividendInfo: { divYield: 0, divFreq: 'none' },
       source: 'NAVER_IDX'
@@ -506,7 +614,7 @@ async function fetchKrxGold1gPrice() {
       const res = await fetchWithTimeout(
         'https://fchart.stock.naver.com/sise.nhn?symbol=' +
           encodeURIComponent(sym) +
-          '&timeframe=day&count=60&requestType=0',
+          '&timeframe=day&count=300&requestType=0',
         {
           headers: {
             'User-Agent': 'Mozilla/5.0',
@@ -520,14 +628,12 @@ async function fetchKrxGold1gPrice() {
       if (bars.length) {
         const lastClose = bars[bars.length - 1].c;
         if (typeof lastClose === 'number' && lastClose >= 10000 && lastClose <= 1000000) {
-          const sliced = bars.slice(-45);
-          const rsis = calcWilderRsiSeries(sliced.map((b) => b.c), 14);
-          sliced.forEach((b, idx) => {
-            b.rsi = rsis[idx];
-          });
+          const tech = computeMultiTimeframeTechMeta(bars, Math.round(lastClose));
+          const sliced = stripBarExtras(bars.slice(-45));
           return {
             price1g: Math.round(lastClose),
             bars: sliced,
+            techMeta: tech,
             source: 'KRX 금(1g)'
           };
         }
@@ -620,7 +726,7 @@ async function fetchYahooChart(yahooSym, allowIntradayExt, includeDivEvents, cus
   const isFutures = /=F$/i.test(yahooSym);
   const isCrypto = /-USD$/i.test(yahooSym);
   const needIntraday = allowIntradayExt || isFutures || isCrypto;
-  const rangeStr = customRange || (includeDivEvents ? '2y' : '3mo');
+  const rangeStr = customRange || (includeDivEvents ? '2y' : '1y');
   const eventsQuery = includeDivEvents ? '&events=div' : '';
 
   const dailyUrl =
@@ -648,6 +754,7 @@ async function fetchYahooChart(yahooSym, allowIntradayExt, includeDivEvents, cus
       if (q.open[i] == null || q.high[i] == null || q.low[i] == null || q.close[i] == null) continue;
       const dt = new Date(ts[i] * 1000);
       rawBars.push({
+        ts: Number(ts[i]),
         date: String(dt.getMonth() + 1).padStart(2, '0') + '/' + String(dt.getDate()).padStart(2, '0'),
         o: Number(q.open[i]),
         h: Number(q.high[i]),
@@ -686,12 +793,7 @@ async function fetchYahooChart(yahooSym, allowIntradayExt, includeDivEvents, cus
     if (regularPrice < lastBar.l) lastBar.l = regularPrice;
   }
 
-  if (rawBars.length) {
-    const rsis = calcWilderRsiSeries(rawBars.map((b) => b.c), 14);
-    rawBars.forEach((b, idx) => {
-      b.rsi = rsis[idx];
-    });
-  }
+  const tech = rawBars.length ? computeMultiTimeframeTechMeta(rawBars, regularPrice) : null;
 
   const metaExt =
     typeof meta.postMarketPrice === 'number' && meta.postMarketPrice > 0
@@ -716,8 +818,9 @@ async function fetchYahooChart(yahooSym, allowIntradayExt, includeDivEvents, cus
   if (!rawBars.length && !regularPrice && !extPrice) return null;
 
   return {
-    bars: rawBars.slice(-45),
+    bars: stripBarExtras(rawBars.slice(-45)),
     fullBars: rawBars,
+    techMeta: tech,
     regularPrice,
     extPrice,
     marketState: mState,
@@ -1102,6 +1205,7 @@ export default async function handler(req, res) {
   const prePostPrices = {};
   const priceSources = {};
   const charts = {};
+  const techMeta = {};
   const dividends = {};
   const krFlows = {};
   const krMarketMeta = {};
@@ -1121,6 +1225,9 @@ export default async function handler(req, res) {
         }
         if (Array.isArray(fetched.bars) && fetched.bars.length) {
           charts[sym] = fetched.bars;
+        }
+        if (fetched.techMeta) {
+          techMeta[sym] = fetched.techMeta;
         }
         if (typeof fetched.regularPrice === 'number' && fetched.regularPrice > 0) {
           regularPrices[sym] = fetched.regularPrice;
@@ -1210,6 +1317,12 @@ export default async function handler(req, res) {
       priceSources.KRX_GOLD = priceSources.GOLD;
     }
 
+    if (krxGoldData && krxGoldData.techMeta) {
+      techMeta.GOLD = krxGoldData.techMeta;
+      if (holdingSet.has('KRX_GOLD')) techMeta.KRX_GOLD = krxGoldData.techMeta;
+    } else if (techMeta.GOLD_INTL && !techMeta.GOLD) {
+      techMeta.GOLD = techMeta.GOLD_INTL;
+    }
     if (krxGoldData && Array.isArray(krxGoldData.bars) && krxGoldData.bars.length) {
       charts.GOLD = krxGoldData.bars;
     } else if (Array.isArray(charts.GOLD) && charts.GOLD.length) {
@@ -1258,6 +1371,7 @@ export default async function handler(req, res) {
     priceSources,
     dividends,
     charts,
+    techMeta,
     biotechNews
   });
 }

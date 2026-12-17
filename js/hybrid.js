@@ -890,13 +890,20 @@ function computePortfolioPriority(buckets, totalPortfolioValue, isaStatus, conce
 
     var weightedRsiScore = 0;
     var weightedRsi = 0;
-    var equalShare = 1 / Math.max(1, assets.length);
+    var weightedDailyRsi = 0;
+    var weightedWeeklyRsiSum = 0;
+    var weightedWeeklyRsiWeight = 0;
+    var nonCashAssets = assets.filter(function(a) { return !a.isCash; });
+    var nonCashBucketVal = nonCashAssets.reduce(function(acc, item) { return acc + (Number(item.value) || 0); }, 0);
+    var equalShare = 1 / Math.max(1, nonCashAssets.length || assets.length);
 
     var rankedAssets = assets
       .map(function(asset) {
         var val = Number(asset.value) || 0;
         var shareInBucket = bucketValue > 0 ? val / bucketValue : equalShare;
-        var weightForRsi = bucketValue > 0 ? shareInBucket : equalShare;
+        var weightForRsi = asset.isCash
+          ? 0
+          : (nonCashBucketVal > 0 ? (val / nonCashBucketVal) : (1 / Math.max(1, nonCashAssets.length)));
         var assetVolType = inferHybridVolType(asset, bucket);
         var scored = scoreHybridAsset(asset, targetWeight, currentWeight, assetVolType);
         var bioItemImp = evaluateSingleAssetBiotechImpact(asset);
@@ -963,6 +970,12 @@ function computePortfolioPriority(buckets, totalPortfolioValue, isaStatus, conce
 
         weightedRsiScore += scored.rsiScore * weightForRsi;
         weightedRsi += scored.rsi * weightForRsi;
+        var assetDailyRsi = (typeof asset.dailyRsi === 'number' && !isNaN(asset.dailyRsi)) ? asset.dailyRsi : scored.rsi;
+        weightedDailyRsi += assetDailyRsi * weightForRsi;
+        if (typeof asset.weeklyRsi === 'number' && !isNaN(asset.weeklyRsi) && weightForRsi > 0) {
+          weightedWeeklyRsiSum += asset.weeklyRsi * weightForRsi;
+          weightedWeeklyRsiWeight += weightForRsi;
+        }
 
         // v49: MA20 Disparity Composite Dip Bonus
         var ma20Disp = findLatestMa20DisparityForSymbol(symUpper);
@@ -1013,11 +1026,48 @@ function computePortfolioPriority(buckets, totalPortfolioValue, isaStatus, conce
           }
         }
 
+        // v52: Multi-Timeframe (Weekly RSI + MA200 Regime + Oversold Hook-up / Falling-Knife Guard)
+        var tmObj = asset.techMeta || null;
+        var mtfAdj = 0;
+        var mtfNoteParts = [];
+        if (!asset.isCash && tmObj) {
+          if (typeof tmObj.weeklyRsi === 'number' && !isNaN(tmObj.weeklyRsi)) {
+            if (tmObj.weeklyRsi <= 38) {
+              mtfAdj += 6;
+              mtfNoteParts.push('주봉 RSI ' + tmObj.weeklyRsi.toFixed(1) + ' 중기 바닥 (+6점)');
+            } else if (tmObj.weeklyRsi >= 72) {
+              var wPen = isLevSym ? -10 : -6;
+              mtfAdj += wPen;
+              mtfNoteParts.push('주봉 RSI ' + tmObj.weeklyRsi.toFixed(1) + ' 중기 과열 (' + wPen + '점)');
+            }
+          }
+          if (tmObj.aboveMa200 === true && assetDailyRsi <= 40) {
+            mtfAdj += 4;
+            mtfNoteParts.push('200일선 상회 강세 눌림목 (+4점)');
+          } else if (tmObj.aboveMa200 === false) {
+            if (isLevSym && !isCrashRegimeNow) {
+              mtfAdj -= 6;
+              mtfNoteParts.push('200일선 하회 역배열 레버리지 경계 (-6점)');
+            } else if (!isLevSym && (isIncomeOrDivAsset || isNasdaq1xOrCc)) {
+              mtfAdj += 3;
+              mtfNoteParts.push('200일선 하회 1배수·배당 모아감 (+3점)');
+            }
+          }
+          if (tmObj.rsiHookUp) {
+            mtfAdj += 4;
+            mtfNoteParts.push('과매도 반등(Hook) 확인 (+4점)');
+          } else if (tmObj.rsiFreeFall) {
+            mtfAdj -= 3;
+            mtfNoteParts.push('수직 급락 진행 중 · 분할 대기 (-3점)');
+          }
+        }
+        var mtfNote = mtfNoteParts.join(' · ');
+
         var targetAssetShare = equalShare;
         var underweightInBucket = bucketValue > 0 ? Math.max(0, targetAssetShare - shareInBucket) : 0.25;
-        var krOv = evaluateKoreanStockOverlay(asset, scored.rsi, bucket.name);
+        var krOv = evaluateKoreanStockOverlay(asset, assetDailyRsi, bucket.name);
         var bioAdj = bioItemImp.adverse ? -20 : (bioItemImp.positive ? 6 : 0);
-        var internalBuyScore = (scored.rsiScore * 0.65) + (underweightInBucket * 100 * 0.35) + bioAdj + isaPenalty + concPenalty + krOv.totalAdj + fearLevAdj + fxDispAdj + ma20Bonus + taxMatchBonus;
+        var internalBuyScore = (scored.rsiScore * 0.65) + (underweightInBucket * 100 * 0.35) + bioAdj + isaPenalty + concPenalty + krOv.totalAdj + fearLevAdj + fxDispAdj + ma20Bonus + taxMatchBonus + mtfAdj;
 
         return Object.assign({}, asset, {
           value: val,
@@ -1040,6 +1090,10 @@ function computePortfolioPriority(buckets, totalPortfolioValue, isaStatus, conce
           ma20Note: ma20Note,
           taxMatchBonus: taxMatchBonus,
           taxMatchNote: taxMatchNote,
+          mtfAdj: mtfAdj,
+          mtfNote: mtfNote,
+          dailyRsi: Number(assetDailyRsi.toFixed(1)),
+          weeklyRsi: (typeof asset.weeklyRsi === 'number' && !isNaN(asset.weeklyRsi)) ? Number(asset.weeklyRsi.toFixed(1)) : null,
           isLevSym: isLevSym,
           isNasdaq1xOrCc: isNasdaq1xOrCc
         }, scored, {
@@ -1058,23 +1112,36 @@ function computePortfolioPriority(buckets, totalPortfolioValue, isaStatus, conce
     var isCryptoNameBucket = /(코인|크립토|암호화폐|가상자산|비트코인|이더리움|CRYPTO|BTC|ETH)/i.test(bNameForRsi);
     var bucketKrHintForRsi = inferKoreanMarketFromBucketOrName(bNameForRsi, '');
 
-    if (!assets.length) {
-      var refChartRsi = null;
+    if (!nonCashAssets.length) {
+      var refTm = null;
       if (isCryptoNameBucket) {
-        refChartRsi = findLatestRsiForSymbol('BTC') || findLatestRsiForSymbol('ETH');
+        refTm = getSymbolTechMeta('BTC') || getSymbolTechMeta('ETH');
       } else if (bucketKrHintForRsi) {
-        if (bucketKrHintForRsi === 'KOSDAQ') {
-          refChartRsi = findLatestRsiForSymbol('KOSDAQ') || findLatestRsiForSymbol('KOSPI');
-        } else {
-          refChartRsi = findLatestRsiForSymbol('KOSPI') || findLatestRsiForSymbol('KOSDAQ');
-        }
+        refTm = bucketKrHintForRsi === 'KOSDAQ'
+          ? (getSymbolTechMeta('KOSDAQ') || getSymbolTechMeta('KOSPI'))
+          : (getSymbolTechMeta('KOSPI') || getSymbolTechMeta('KOSDAQ'));
+      } else if (/반도체|SOX/i.test(bNameForRsi)) {
+        refTm = getSymbolTechMeta('SOX');
+      } else if (/나스닥|성장|빅테크|기술/i.test(bNameForRsi)) {
+        refTm = getSymbolTechMeta('NASDAQ') || getSymbolTechMeta('NQ');
+      } else if (/금|GOLD|헤지/i.test(bNameForRsi)) {
+        refTm = getSymbolTechMeta('GOLD') || getSymbolTechMeta('GOLD_INTL');
       }
-      weightedRsi = (typeof refChartRsi === 'number' && !isNaN(refChartRsi))
-        ? Number(refChartRsi.toFixed(1))
+      var fbDaily = (refTm && typeof refTm.dailyRsi === 'number')
+        ? refTm.dailyRsi
         : ((typeof bucket.fallbackRsi === 'number' && !isNaN(bucket.fallbackRsi)) ? bucket.fallbackRsi : 50);
+      weightedDailyRsi = Number(fbDaily.toFixed(1));
+      if (refTm && typeof refTm.weeklyRsi === 'number') {
+        weightedWeeklyRsiSum = refTm.weeklyRsi;
+        weightedWeeklyRsiWeight = 1;
+      }
+      weightedRsi = (refTm && typeof refTm.compositeRsi === 'number') ? Number(refTm.compositeRsi.toFixed(1)) : weightedDailyRsi;
       var fallbackScored = scoreHybridAsset({ rsi: weightedRsi }, targetWeight, currentWeight, bucketVolType);
       weightedRsiScore = fallbackScored.rsiScore;
     }
+    var bucketWeeklyRsi = weightedWeeklyRsiWeight > 0
+      ? Number((weightedWeeklyRsiSum / weightedWeeklyRsiWeight).toFixed(1))
+      : null;
 
     var bucketSizeFactor = Math.min(1, Math.max(0.25, targetWeight / 10));
     var bucketWeightScore = isZeroTarget ? 0 : (((targetWeight - currentWeight) / Math.max(1, targetWeight)) * 50 * bucketProfile.wWeight * bucketSizeFactor);
@@ -1190,15 +1257,20 @@ function computePortfolioPriority(buckets, totalPortfolioValue, isaStatus, conce
       if (ra.fxDispNote && fxDispNotes.length < 1) fxDispNotes.push(ra.fxDispNote);
     });
     var weightedMa20AndTaxBonus = 0;
+    var weightedMtfBonus = 0;
     var algoBoostNotes = [];
+    var mtfNotes = [];
     rankedAssets.forEach(function(ra) {
-      var wSh = bucketValue > 0 ? ((Number(ra.value) || 0) / bucketValue) : equalShare;
+      if (ra.isCash) return;
+      var wSh = nonCashBucketVal > 0 ? ((Number(ra.value) || 0) / nonCashBucketVal) : equalShare;
       var comboB = (Number(ra.ma20Bonus) || 0) + (Number(ra.taxMatchBonus) || 0);
-      if (comboB > 0) weightedMa20AndTaxBonus += comboB * wSh;
-      if (ra.ma20Note && algoBoostNotes.length < 2) algoBoostNotes.push(ra.ma20Note);
-      if (ra.taxMatchNote && algoBoostNotes.length < 2) algoBoostNotes.push(ra.taxMatchNote);
+      if (comboB !== 0) weightedMa20AndTaxBonus += comboB * wSh;
+      if (ra.mtfAdj) weightedMtfBonus += (Number(ra.mtfAdj) || 0) * wSh;
+      if (ra.ma20Note && algoBoostNotes.indexOf(ra.ma20Note) === -1 && algoBoostNotes.length < 2) algoBoostNotes.push(ra.ma20Note);
+      if (ra.taxMatchNote && algoBoostNotes.indexOf(ra.taxMatchNote) === -1 && algoBoostNotes.length < 2) algoBoostNotes.push(ra.taxMatchNote);
+      if (ra.mtfNote && mtfNotes.indexOf(ra.mtfNote) === -1 && mtfNotes.length < 2) mtfNotes.push(ra.mtfNote);
     });
-    var finalBucketScore = isZeroTarget ? 0 : Number((bucketWeightScore + weightedRsiScore + bucketIsaAdj + switchAdj + weightedKrAdj + cryptoAdj + bucketFearAdj + weightedFxDispAdj + weightedMa20AndTaxBonus).toFixed(2));
+    var finalBucketScore = isZeroTarget ? 0 : Number((bucketWeightScore + weightedRsiScore + bucketIsaAdj + switchAdj + weightedKrAdj + cryptoAdj + bucketFearAdj + weightedFxDispAdj + weightedMa20AndTaxBonus + weightedMtfBonus).toFixed(2));
     var rebalanceThreshold = Number(bucket.rebalanceThreshold) || (targetWeight + 5);
 
     return {
@@ -1211,6 +1283,9 @@ function computePortfolioPriority(buckets, totalPortfolioValue, isaStatus, conce
       targetWeight: Number(targetWeight.toFixed(1)),
       rebalanceThreshold: Number(rebalanceThreshold.toFixed(1)),
       bucketRsi: Number(weightedRsi.toFixed(1)),
+      bucketDailyRsi: Number(weightedDailyRsi.toFixed(1)),
+      bucketWeeklyRsi: bucketWeeklyRsi,
+      mtfOverlaySummary: mtfNotes.join(' / '),
       weightScore: Number(bucketWeightScore.toFixed(2)),
       rsiScore: Number(weightedRsiScore.toFixed(2)),
       finalBucketScore: finalBucketScore,
@@ -1272,7 +1347,15 @@ function findLatestMa20DisparityForSymbol(sym) {
 
 function findLatestRsiForSymbol(sym) {
   var u = String(sym || '').toUpperCase().trim();
-  if (!u || !state.charts) return null;
+  if (!u) return null;
+  var baseU = u.replace(/\.(KS|KQ)$/i, '');
+  if (state && state.techMeta) {
+    var tm = state.techMeta[u] || state.techMeta[baseU] || ((typeof isPhysicalGoldSymbol === 'function' && isPhysicalGoldSymbol(u)) ? state.techMeta.GOLD : null);
+    if (tm && typeof tm.dailyRsi === 'number' && !isNaN(tm.dailyRsi)) {
+      return tm.dailyRsi;
+    }
+  }
+  if (!state || !state.charts) return null;
   var candidates = [
     state.charts['CUSTOM_' + u],
     state.charts[u],
@@ -1293,6 +1376,51 @@ function findLatestRsiForSymbol(sym) {
   return null;
 }
 
+function getSymbolTechMeta(sym) {
+  var u = String(sym || '').toUpperCase().trim();
+  if (!u) return null;
+  var baseU = u.replace(/\.(KS|KQ)$/i, '');
+  if (state && state.techMeta) {
+    var tm = state.techMeta[u] || state.techMeta[baseU] || ((typeof isPhysicalGoldSymbol === 'function' && isPhysicalGoldSymbol(u)) ? state.techMeta.GOLD : null);
+    if (tm && typeof tm.dailyRsi === 'number' && !isNaN(tm.dailyRsi)) {
+      return tm;
+    }
+  }
+  if (!state || !state.charts) return null;
+  var candidates = [
+    state.charts['CUSTOM_' + u],
+    state.charts[u],
+    (typeof isPhysicalGoldSymbol === 'function' && isPhysicalGoldSymbol(u)) ? state.charts.GOLD : null
+  ];
+  if (/^\d{6}$/.test(u)) {
+    candidates.push(state.charts['CUSTOM_' + u + '.KS'], state.charts[u + '.KS'], state.charts['CUSTOM_' + u + '.KQ'], state.charts[u + '.KQ']);
+  }
+  for (var c = 0; c < candidates.length; c++) {
+    var bars = candidates[c];
+    if (!Array.isArray(bars) || bars.length < 3) continue;
+    var rsis = [];
+    for (var i = 0; i < bars.length; i++) {
+      if (typeof bars[i].rsi === 'number' && !isNaN(bars[i].rsi)) rsis.push(bars[i].rsi);
+    }
+    if (!rsis.length) continue;
+    var dRsi = Number(rsis[rsis.length - 1].toFixed(1));
+    var pRsi = rsis.length >= 2 ? Number(rsis[rsis.length - 2].toFixed(1)) : dRsi;
+    var delta = Number((dRsi - pRsi).toFixed(1));
+    return {
+      dailyRsi: dRsi,
+      prevDailyRsi: pRsi,
+      rsiDelta: delta,
+      weeklyRsi: null,
+      compositeRsi: dRsi,
+      ma200DispPct: null,
+      aboveMa200: null,
+      rsiHookUp: pRsi <= 36 && dRsi <= 45 && delta >= 0.8,
+      rsiFreeFall: dRsi <= 26 && delta <= -3.0
+    };
+  }
+  return null;
+}
+
 function buildHybridBucketsInput(fx) {
   ensureBucketsAndIndicators(state);
   var rate = Number(fx) || 1327.73;
@@ -1303,10 +1431,14 @@ function buildHybridBucketsInput(fx) {
 
     var assets = matchedHoldings.map(function(h) {
       var sym = String(h.symbol || h.id || '').toUpperCase().trim();
-      var p = (typeof isCashSymbol === 'function' && isCashSymbol(sym)) ? 1 : (Number(h.price) || 0);
-      var valKRW = (Number(h.qty) || 0) * p * (h.currency === 'USD' ? rate : 1);
-      var latestRsi = findLatestRsiForSymbol(sym);
       var isCashAsset = typeof isCashSymbol === 'function' && isCashSymbol(sym);
+      var p = isCashAsset ? 1 : (Number(h.price) || 0);
+      var valKRW = (Number(h.qty) || 0) * p * (h.currency === 'USD' ? rate : 1);
+      var tm = isCashAsset ? null : getSymbolTechMeta(sym);
+      var latestDailyRsi = tm ? tm.dailyRsi : findLatestRsiForSymbol(sym);
+      var effectiveCompositeRsi = (tm && typeof tm.compositeRsi === 'number' && !isNaN(tm.compositeRsi))
+        ? tm.compositeRsi
+        : (latestDailyRsi !== null ? latestDailyRsi : bucketRsi);
       return {
         ticker: sym,
         name: h.name || sym,
@@ -1315,7 +1447,10 @@ function buildHybridBucketsInput(fx) {
         currency: h.currency || (sym === 'CASH_USD' ? 'USD' : 'KRW'),
         isCash: isCashAsset,
         value: Math.round(valKRW),
-        rsi: latestRsi !== null ? latestRsi : bucketRsi
+        rsi: effectiveCompositeRsi,
+        dailyRsi: latestDailyRsi !== null ? latestDailyRsi : bucketRsi,
+        weeklyRsi: (tm && typeof tm.weeklyRsi === 'number' && !isNaN(tm.weeklyRsi)) ? tm.weeklyRsi : null,
+        techMeta: tm
       };
     });
 
@@ -1388,6 +1523,8 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
     var pct = grandTotal > 0 ? (val / grandTotal) * 100 : 0, gapPct = targetPct - pct;
     var ind = state.indicators[b.key] || { rsi: 50, bb: 'mid' };
     var rsi = hb ? hb.bucketRsi : (Number(ind.rsi) || 50);
+    var dailyRsi = (hb && typeof hb.bucketDailyRsi === 'number') ? hb.bucketDailyRsi : rsi;
+    var weeklyRsi = (hb && typeof hb.bucketWeeklyRsi === 'number') ? hb.bucketWeeklyRsi : null;
     var volLabel = isPureCashBucket ? '현금/대기' : (hb ? hb.profileLabel : '중변동');
     var volType = hb ? hb.volType : 'MID_VOL';
     var unifiedScore = isPureCashBucket ? -9999 : (hb ? hb.finalBucketScore : 0);
@@ -1433,14 +1570,21 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
     });
     var isBucketFear = bucketMood <= 40;
     var isBucketGreed = bucketMood >= 70;
-    var rawSellFlag = !isPureCashBucket && nonCashVal > 0 && grandTotal > 0 && (isOver30 || isCryptoOverheat || (isOverReturn && (isBucketGreed || rsi >= 65 || nonCashPct > targetPct + 5)));
+    var dualTimeframeOverheat = (dailyRsi >= 68 && typeof weeklyRsi === 'number' && weeklyRsi >= 68);
+    var weeklyFreshHoldTp = (!isOver30 && !isCryptoOverheat && isOverReturn && typeof weeklyRsi === 'number' && weeklyRsi < 58 && dailyRsi < 74);
+    var rawTpTrigger = isOverReturn && !weeklyFreshHoldTp && (isBucketGreed || dailyRsi >= 66 || dualTimeframeOverheat || nonCashPct > targetPct + 5);
+    var rawSellFlag = !isPureCashBucket && nonCashVal > 0 && grandTotal > 0 && (isOver30 || isCryptoOverheat || rawTpTrigger);
     var suppressSellForDilution = !isPureCashBucket && rawSellFlag && (isEarlyStage || retPct < 0 || isBucketFear);
     var sellRecommend = !isPureCashBucket && rawSellFlag && !suppressSellForDilution;
+    var weeklyTrendHoldNote = (!sellRecommend && weeklyFreshHoldTp && retPct > 0)
+      ? ('수익률 +' + retPct.toFixed(1) + '% 도달이나 주봉 RSI ' + weeklyRsi.toFixed(1) + '(중기 상승 초중반)으로 조기 익절 보류')
+      : '';
 
     var sellReasons = [];
     if (sellRecommend) {
       if (isOver30) sellReasons.push('비중 30%/130% 초과 (' + nonCashPct.toFixed(1) + '%)');
       if (isOverReturn) sellReasons.push('자동 익절기준(+' + autoTpLimit + '%) 도달 · +' + retPct.toFixed(1) + '%');
+      if (dualTimeframeOverheat) sellReasons.push('일·주봉 RSI 동시 과열');
     }
 
     var trimAmountKRW = 0;
@@ -1461,12 +1605,14 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
       var hVal = h.qty * p * mult;
       var hPrin = getHoldingPrincipalKRW(h, fx);
       var hRet = hPrin > 0 ? ((hVal - hPrin) / hPrin) * 100 : 0;
-      var symRsi = findLatestRsiForSymbol(sym);
-      var hRsi = symRsi !== null ? symRsi : rsi;
+      var hTm = getSymbolTechMeta(sym);
+      var hRsi = hTm ? hTm.dailyRsi : (findLatestRsiForSymbol(sym) || dailyRsi);
+      var hWeeklyRsi = (hTm && typeof hTm.weeklyRsi === 'number') ? hTm.weeklyRsi : weeklyRsi;
+      var dualOverheatBonus = (hRsi >= 68 && typeof hWeeklyRsi === 'number' && hWeeklyRsi >= 68) ? 10 : 0;
       var acctName = h.account || '일반계좌';
       var isCgtTaxable = typeof isOverseasCgtSubject === 'function' && isOverseasCgtSubject(h);
       var generalBonus = (typeof isTaxFreeAccount === 'function' && !isTaxFreeAccount(acctName)) ? 8 : 0;
-      var sellUrgency = (hRsi - 50) * 1.2 + Math.max(0, hRet) * 0.6 + generalBonus;
+      var sellUrgency = (hRsi - 50) * 1.2 + Math.max(0, hRet) * 0.6 + generalBonus + dualOverheatBonus;
       var avgC = Number(h.avgBuyPrice) > 0 ? Number(h.avgBuyPrice) : p;
       var gainPerUnitKRW = isCgtTaxable ? Math.max(0, (p - avgC) * mult) : 0;
       return {
@@ -1503,6 +1649,8 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
       krOverlaySummary: (hb && hb.krOverlaySummary) || '',
       fxOverlaySummary: (hb && hb.fxOverlaySummary) || '',
       algoBoostSummary: (hb && hb.algoBoostSummary) || '',
+      mtfOverlaySummary: (hb && hb.mtfOverlaySummary) || '',
+      weeklyTrendHoldNote: weeklyTrendHoldNote,
       fearLeverageLocked: !!(hb && hb.fearLeverageLocked),
       isKrEquityBucket: !!(hb && hb.isKrEquityBucket),
       isCryptoBucket: !!(hb && hb.isCryptoBucket),
@@ -1534,7 +1682,7 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
       concentrationInfo: concentrationInfo,
       switchInfo: switchInfo,
       targetPct: targetPct, val: val, principal: principal, retPct: retPct, pct: pct, gapPct: gapPct,
-      rsi: rsi, bb: ind.bb, isOver30: isOver30, isOverReturn: isOverReturn, sellReasons: sellReasons,
+      rsi: rsi, dailyRsi: dailyRsi, weeklyRsi: weeklyRsi, bb: ind.bb, isOver30: isOver30, isOverReturn: isOverReturn, sellReasons: sellReasons,
       sellRecommend: sellRecommend, suppressSellForDilution: suppressSellForDilution, trimAmountKRW: trimAmountKRW,
       extremeOversold: !isPureCashBucket && !bioAdverse && (rsi <= volProfile.rsiLow || (bucketMood <= 30 && rsi <= 45)),
       eligible: eligible, score: unifiedScore,
@@ -1569,6 +1717,8 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
     item.allocKRW = 0;
     item.qtyHint = '';
     item.unallocatedBudgetKRW = 0;
+    item.zeroAllocBadge = '';
+    item.zeroAllocReason = '';
   });
 
   var cgtNow = typeof computeCapitalGainsTax === 'function' ? computeCapitalGainsTax() : null;
@@ -1611,13 +1761,18 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
       return baseS * baseS * bioFactor * fearLevFactor;
     }
 
+    var goldFloorSkippedMap = {};
+
     function getBucketAllocCapKRW(item) {
       var tPct = Math.max(0, Number(item.targetPct) || 0);
       if (tPct <= 0) return 0;
 
       if (isPlanBFearRegime && isGoldDefenseBucketItem(item)) {
         var halfFloorPct = tPct * 0.5;
-        if (item.pct >= halfFloorPct) return 0;
+        if (item.pct >= halfFloorPct) {
+          goldFloorSkippedMap[item.key] = halfFloorPct;
+          return 0;
+        }
         var halfFloorValAfter = projectedTotal * (halfFloorPct / 100);
         var halfGapKRW = Math.max(0, halfFloorValAfter - (Number(item.val) || 0));
         return Math.ceil(halfGapKRW / 1000) * 1000;
@@ -1717,11 +1872,12 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
           capMap[eqTarget.key] = Math.max(minEquitySlotKRW, getBucketAllocCapKRW(eqTarget));
           allocMap[eqTarget.key] = 0;
           if (allActionable.indexOf(eqTarget) === -1) allActionable.push(eqTarget);
+        } else {
+          capMap[eqTarget.key] = Math.max(minEquitySlotKRW, capMap[eqTarget.key]);
         }
-        var guaranteed = Math.min(minEquitySlotKRW, Math.max(minEquitySlotKRW, capMap[eqTarget.key]));
+        var guaranteed = Math.min(minEquitySlotKRW, capMap[eqTarget.key]);
         if (guaranteed >= 1000) {
           allocMap[eqTarget.key] += guaranteed;
-          capMap[eqTarget.key] = Math.max(0, capMap[eqTarget.key] - guaranteed);
           budgetToDistribute -= guaranteed;
         }
       }
@@ -1744,6 +1900,27 @@ function computeUnifiedPriorities(bucketStats, grandTotal, fx) {
     if (items.length && remBudget >= 1000) {
       items[0].unallocatedBudgetKRW = remBudget;
     }
+
+    items.forEach(function(item) {
+      if (!item || item.isPureCashBucket || !item.eligible || item.allocKRW > 0) return;
+      if (goldFloorSkippedMap.hasOwnProperty(item.key)) {
+        var hf = goldFloorSkippedMap[item.key];
+        item.zeroAllocBadge = '방어선 충족';
+        item.zeroAllocReason = '공포장 금 최소 방어선(' + hf.toFixed(1) + '%) 달성(' + item.pct.toFixed(1) + '%) · 저점 주식 버킷에 실탄 우선 배분';
+      } else if (capMap.hasOwnProperty(item.key) && capMap[item.key] < 1000) {
+        item.zeroAllocBadge = '목표 상한';
+        item.zeroAllocReason = '이번 투자금 투입 후 목표 비중 상한에 도달해 하위 버킷으로 이월됨';
+      } else if (allActionable.indexOf(item) !== -1) {
+        item.zeroAllocBadge = '상위 우선배정';
+        item.zeroAllocReason = '상위 우선순위 버킷에 오늘 투자금이 먼저 배정되어 잔여 한도가 없음';
+      }
+    });
+  } else if (cleanBudgetKRW <= 0) {
+    items.forEach(function(item) {
+      if (item && !item.isPureCashBucket && item.eligible) {
+        item.zeroAllocBadge = '투자금 0원';
+      }
+    });
   }
 
   var beforeNsdqKRW = Math.max(0, Number(grandTotal) || 0) * ((concentrationInfo ? concentrationInfo.nasdaqEffectivePct : 0) / 100);
