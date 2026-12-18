@@ -1,4 +1,4 @@
-const CACHE_NAME = 'quant-rebalancer-v53-1';
+const CACHE_NAME = 'quant-rebalancer-v53-2';
 const ASSETS = [
   './',
   './index.html',
@@ -13,7 +13,13 @@ const ASSETS = [
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) =>
-      Promise.allSettled(ASSETS.map((url) => cache.add(url)))
+      Promise.allSettled(
+        ASSETS.map((url) =>
+          fetch(url, { cache: 'no-cache' }).then((res) => {
+            if (res && res.ok) return cache.put(url, res);
+          })
+        )
+      )
     )
   );
   self.skipWaiting();
@@ -36,8 +42,12 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  const fetchReq = url.origin === self.location.origin
+    ? fetch(event.request, { cache: 'no-cache' })
+    : fetch(event.request);
+
   event.respondWith(
-    fetch(event.request)
+    fetchReq
       .then((response) => {
         if (response && response.ok && url.origin === self.location.origin) {
           const clone = response.clone();
