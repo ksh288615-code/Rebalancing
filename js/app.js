@@ -1353,6 +1353,10 @@ function renderAll() {
               '<div class="h-edit-field"><label>계좌 유형</label><select class="hold-input" data-id="' + h.id + '" data-field="account">' + acctOpts + '</select></div>' +
               '<div class="h-edit-field"><label>계좌명 (선택)</label><input type="text" class="hold-input" data-id="' + h.id + '" data-field="customAccount" value="' + getCustomAccountNameOnly(h).replace(/"/g, '&quot;') + '" placeholder="예: 토스, KB" /></div>' +
               '<div class="h-edit-field"><label>보유 수량 (' + unitLabel + ')</label><input type="number" class="hold-input" data-id="' + h.id + '" data-field="qty" value="' + h.qty + '" step="any" /></div>' +
+              '<div class="h-edit-field"><label>통화 단위</label><select class="hold-input" data-id="' + h.id + '" data-field="currency"' + (isGold1g ? ' disabled' : '') + '>' +
+                '<option value="KRW"' + (h.currency !== 'USD' ? ' selected' : '') + '>KRW (원)</option>' +
+                '<option value="USD"' + (h.currency === 'USD' ? ' selected' : '') + '>USD ($)</option>' +
+              '</select></div>' +
               '<div class="h-edit-field"><label>매수 평단가 (' + (h.currency === 'USD' ? '$' : '원') + ')</label><input type="number" class="hold-input" data-id="' + h.id + '" data-field="avgBuyPrice" value="' + (Number(h.avgBuyPrice) || effPrice || 0) + '" step="any" min="0" /></div>' +
               '<div class="h-edit-field"><label>연 배당률 (%)</label><input type="number" class="hold-input" data-id="' + h.id + '" data-field="divYield" value="' + (h.divYield || 0) + '" step="0.1" min="0" max="100" /></div>' +
               '<div class="h-edit-field"><label>배당 주기</label><select class="hold-input" data-id="' + h.id + '" data-field="divFreq">' +
@@ -1578,6 +1582,7 @@ async function syncMarketData(manualNotify) {
     var extMap = data.prePostPrices || {};
     var divMap = data.dividends || {};
     var nameMap = data.names || {};
+    var curMap = data.currencies || {};
     if (data.names && typeof data.names === 'object') {
       state.customChartNames = state.customChartNames || {};
       Object.keys(data.names).forEach(function(nk) {
@@ -1614,6 +1619,10 @@ async function syncMarketData(manualNotify) {
       var fetchedNm = nameMap[sym] || nameMap[baseSym];
       if (fetchedNm && (!h.name || String(h.name).toUpperCase().trim() === sym || String(h.name).toUpperCase().trim() === baseSym)) {
         h.name = fetchedNm;
+      }
+      var srvIsKrw = (curMap[sym] === 'KRW' || curMap[baseSym] === 'KRW');
+      if (typeof repairMismatchedKrwHolding === 'function') {
+        repairMismatchedKrwHolding(h, state, srvIsKrw);
       }
       if (!h.divManual) {
         var dInfo = divMap[sym] || divMap[baseSym];
@@ -3016,20 +3025,27 @@ document.addEventListener('DOMContentLoaded', function() {
 
   function syncNewTickerCashMode() {
     var codeInp = document.getElementById('newTickerCode');
+    var nameInp = document.getElementById('newTickerName');
+    var curGroup = document.getElementById('newTickerCurrencyGroup');
+    var curSel = document.getElementById('newTickerCurrency');
     var qtyLabel = document.getElementById('newTickerQtyLabel');
     var qtyInp = document.getElementById('newTickerQty');
     var avgGroup = document.getElementById('newTickerAvgCostGroup');
+    var avgLabel = document.getElementById('newTickerAvgCostLabel');
+    var avgInp = document.getElementById('newTickerAvgCost');
     var divGrid = document.getElementById('newTickerDivGrid');
     var guideBanner = document.getElementById('cashInputGuideBanner');
     var submitBtn = document.getElementById('btnAddCustomStock');
     if (!codeInp) return;
 
-    var raw = String(codeInp.value || '').trim().toUpperCase();
+    var rawTrim = String(codeInp.value || '').trim();
+    var raw = rawTrim.toUpperCase();
     var isUsdCash = /^(달러현금|USD현금|CASH_USD|USD)$/.test(raw);
     var isKrwCash = /^(현금|원화현금|예수금|CASH_KRW|CASH|KRW)$/.test(raw);
     var isCashMode = isUsdCash || isKrwCash;
 
     if (guideBanner) guideBanner.style.display = isCashMode ? 'block' : 'none';
+    if (curGroup) curGroup.style.display = isCashMode ? 'none' : 'block';
     if (avgGroup) avgGroup.style.display = isCashMode ? 'none' : 'block';
     if (divGrid) divGrid.style.display = isCashMode ? 'none' : 'grid';
 
@@ -3041,8 +3057,33 @@ document.addEventListener('DOMContentLoaded', function() {
     if (qtyInp) {
       qtyInp.placeholder = isUsdCash ? '예: 3000 ($)' : (isKrwCash ? '예: 15000000 (원)' : '0');
     }
+    if (!isCashMode && avgLabel) {
+      var curChoice = curSel ? String(curSel.value || 'AUTO').toUpperCase() : 'AUTO';
+      var hintCur = '';
+      if (curChoice === 'KRW' || curChoice === 'USD') {
+        hintCur = curChoice;
+      } else if (rawTrim) {
+        var resPreview = typeof resolveTickerInput === 'function' ? resolveTickerInput(rawTrim) : { symbol: raw, name: rawTrim };
+        var pSym = String(resPreview.symbol || raw).toUpperCase();
+        var pNm = String((nameInp && nameInp.value) || resPreview.name || '');
+        if ((typeof isDomesticKrwAssetLike === 'function' && isDomesticKrwAssetLike(pSym, pNm)) || /[가-힣]/.test(pSym)) {
+          hintCur = 'KRW';
+        } else if (/^[A-Z][A-Z0-9.\-]{0,9}$/.test(pSym)) {
+          hintCur = 'USD';
+        }
+      }
+      avgLabel.textContent = hintCur === 'KRW'
+        ? '매수 평단가 (원 · KRW)'
+        : (hintCur === 'USD' ? '매수 평단가 ($ · USD)' : '매수 평단가 (원 / $)');
+      if (avgInp) {
+        avgInp.placeholder = hintCur === 'KRW'
+          ? '원화 단가 (비우면 현재가)'
+          : (hintCur === 'USD' ? '달러 단가 (비우면 현재가)' : '비우면 현재가');
+      }
+    }
     if (submitBtn) submitBtn.textContent = isCashMode ? '현금 등록' : '종목 등록';
   }
+  window.syncNewTickerCashMode = syncNewTickerCashMode;
 
   var quickCashBar = document.getElementById('quickCashPresetBar');
   if (quickCashBar) {
@@ -3064,6 +3105,10 @@ document.addEventListener('DOMContentLoaded', function() {
 
   var newCodeInp = document.getElementById('newTickerCode');
   if (newCodeInp) newCodeInp.addEventListener('input', syncNewTickerCashMode);
+  var newNameInp = document.getElementById('newTickerName');
+  if (newNameInp) newNameInp.addEventListener('input', syncNewTickerCashMode);
+  var newCurSel = document.getElementById('newTickerCurrency');
+  if (newCurSel) newCurSel.addEventListener('change', syncNewTickerCashMode);
 
   var btnResetAllEl = document.getElementById('btnResetAll');
   if (btnResetAllEl) btnResetAllEl.addEventListener('click', resetAllData);
@@ -3230,6 +3275,7 @@ document.addEventListener('DOMContentLoaded', function() {
           var aSel = boxEl.querySelector('.hold-input[data-field="account"]');
           var caInp = boxEl.querySelector('.hold-input[data-field="customAccount"]');
           var qInp = boxEl.querySelector('.hold-input[data-field="qty"]');
+          var curSelApply = boxEl.querySelector('.hold-input[data-field="currency"]');
           var avgInp = boxEl.querySelector('.hold-input[data-field="avgBuyPrice"]');
           var dyInp = boxEl.querySelector('.hold-input[data-field="divYield"]');
           var slInp = boxEl.querySelector('.hold-input[data-field="stopLossPct"]');
@@ -3249,6 +3295,13 @@ document.addEventListener('DOMContentLoaded', function() {
           targetH.account = cleanCaApply ? (cleanCaApply + ' · ' + nextCatApply) : nextCatApply;
 
           var symApply = String(targetH.symbol || targetH.id || '').toUpperCase().trim();
+          if (curSelApply && !isCashSymbol(symApply) && !isPhysicalGoldSymbol(symApply)) {
+            var nextCurApply = String(curSelApply.value || '').toUpperCase() === 'USD' ? 'USD' : 'KRW';
+            if (targetH.currency !== nextCurApply) {
+              targetH.currency = nextCurApply;
+              targetH.currencyManual = true;
+            }
+          }
           var fxApply = Number(state.fxRate) || 1327.73;
           var multApply = targetH.currency === 'USD' ? fxApply : 1;
 
@@ -3270,10 +3323,10 @@ document.addEventListener('DOMContentLoaded', function() {
                 targetH.price = cPApply;
                 targetH.avgBuyPrice = cPApply;
                 if (targetH.currency === 'USD' && prevQApply > 0 && qNumApply > 0 && dQApply < 0) {
-                  var prevCashP = getHoldingPrincipalKRW(targetH, fxNowApply);
+                  var prevCashP = getHoldingPrincipalKRW(targetH, fxApply);
                   targetH.principalKRW = Math.max(0, Math.round(prevCashP * (qNumApply / prevQApply)));
                 } else if (targetH.currency === 'USD' && prevQApply > 0 && dQApply > 0) {
-                  var prevCashPAdd = getHoldingPrincipalKRW(targetH, fxNowApply);
+                  var prevCashPAdd = getHoldingPrincipalKRW(targetH, fxApply);
                   targetH.principalKRW = Math.round(prevCashPAdd + dQApply * cPApply * multApply);
                 } else {
                   targetH.principalKRW = Math.round(qNumApply * cPApply * multApply);

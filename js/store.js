@@ -32,6 +32,7 @@ var NAME_TO_SYMBOL_MAP = {
   '슈왑배당': { symbol: 'SCHD', name: '슈왑 미국배당다우존스' },
   '슈왑': { symbol: 'SCHD', name: '슈왑 미국배당다우존스' },
   'SOL배당': { symbol: '452360', name: 'SOL 미국배당다우존스' },
+  'SOLAI반도체TOP2플러스': { symbol: '0167A0', name: 'SOL AI반도체TOP2플러스' },
   '커버드콜': { symbol: 'GPIQ', name: '골드만삭스 나스닥100 커버드콜' },
   '골드만삭스커버드콜': { symbol: 'GPIQ', name: '골드만삭스 나스닥100 커버드콜' },
   'TIGER커버드콜': { symbol: '441680', name: 'TIGER 미국나스닥100커버드콜(합성)' },
@@ -71,7 +72,7 @@ var KNOWN_NAME_MAP = {
   'SNDK': '샌디스크', 'AVGO': '브로드컴', 'INTC': '인텔',
   'MRVL': '마벨 테크놀로지', 'SOFI': '소파이 테크놀로지스',
   '005930': '삼성전자', '000660': 'SK하이닉스', '009150': '삼성전기',
-  '411060': 'ACE KRX금현물', '452360': 'SOL 미국배당다우존스',
+  '411060': 'ACE KRX금현물', '452360': 'SOL 미국배당다우존스', '0167A0': 'SOL AI반도체TOP2플러스',
   '441680': 'TIGER 미국나스닥100커버드콜(합성)', 'BTC-USD': '비트코인', 'ETH-USD': '이더리움'
 };
 
@@ -296,13 +297,69 @@ function getFearGreedLabel(score) {
 
 function normalizeKoreanCodeInput(rawSym) {
   var u = String(rawSym || '').trim().toUpperCase().replace(/\.(KS|KQ)$/i, '');
-  if (/^A\d[0-9A-Z]{5}$/.test(u)) u = u.slice(1);
+  if (/^A(\d[0-9A-Z]{5})$/.test(u)) u = u.slice(1);
   return u;
 }
 
 function isKoreanCodePattern(rawSym) {
   var u = normalizeKoreanCodeInput(rawSym);
-  return /^\d[0-9A-Z]{5}$/.test(u);
+  return /^(\d[0-9A-Z]{5}|Q\d{6})$/.test(u);
+}
+
+function isDomesticKrwAssetLike(rawSym, rawName) {
+  var sym = String(rawSym || '').trim().toUpperCase();
+  if (sym === 'CASH_USD') return false;
+  if (sym === 'CASH_KRW' || isPhysicalGoldSymbol(sym)) return true;
+  if (isKoreanCodePattern(sym) || /\.(KS|KQ)$/i.test(sym)) return true;
+  if (KNOWN_NAME_MAP[sym] && !isKoreanCodePattern(sym)) return false;
+  var nm = String(rawName || '').trim();
+  if (/^(SOL|TIGER|KODEX|ACE|RISE|PLUS|HANARO|KBSTAR|ARIRANG|KOSEF|TIMEFOLIO|WOORI|KOACT|WON|FOCUS|TREX|HK|마이티|히어로즈)\b/i.test(nm)) {
+    return true;
+  }
+  return false;
+}
+
+function repairMismatchedKrwHolding(h, sRef, forceByServerKrw) {
+  if (!h || typeof h !== 'object') return false;
+  var symU = String(h.symbol || h.id || '').toUpperCase().trim();
+  if (isCashSymbol(symU) || h.currencyManual) return false;
+  if (h.currency !== 'USD') return false;
+  if (!forceByServerKrw && !isDomesticKrwAssetLike(symU, h.name)) return false;
+
+  var fxRef = Number((sRef && sRef.fxRate) || (typeof state !== 'undefined' && state && state.fxRate)) || 1327.73;
+  var qty = Math.max(0, Number(h.qty) || 0);
+  var curPrice = Math.max(0, Number(h.price) || 0);
+  var curAvg = Math.max(0, Number(h.avgBuyPrice) || 0);
+
+  if (curPrice >= 500 && curAvg > 0 && curAvg < (curPrice / 200)) {
+    curAvg = Math.round(curAvg * fxRef);
+    h.avgBuyPrice = curAvg;
+  }
+
+  var unitCostKrw = curAvg > 0 ? curAvg : curPrice;
+  var expectedPrinKrw = Math.round(qty * unitCostKrw);
+  var prevPrinKrw = Math.max(0, Math.round(Number(h.principalKRW) || 0));
+
+  if (isKoreanCodePattern(symU)) {
+    h.symbol = normalizeKoreanCodeInput(symU);
+  }
+  h.currency = 'KRW';
+
+  if (qty <= 0) {
+    h.principalKRW = 0;
+  } else if (expectedPrinKrw > 0 && (prevPrinKrw > expectedPrinKrw * 400 || prevPrinKrw === 0)) {
+    h.principalKRW = expectedPrinKrw;
+    var excessIsa = Math.max(0, prevPrinKrw - expectedPrinKrw);
+    if (excessIsa > 1000 && sRef && isIsaAccountName(getHoldingAccountCategory(h))) {
+      if (typeof sRef.isaAnnualUsedKRW === 'number' && sRef.isaAnnualUsedKRW > 0) {
+        sRef.isaAnnualUsedKRW = Math.max(0, Math.round(sRef.isaAnnualUsedKRW - Math.min(sRef.isaAnnualUsedKRW, excessIsa)));
+      }
+      if (typeof sRef.isaInitialBalanceKRW === 'number' && sRef.isaInitialBalanceKRW > 0) {
+        sRef.isaInitialBalanceKRW = Math.max(sRef.isaAnnualUsedKRW || 0, Math.round(sRef.isaInitialBalanceKRW - Math.min(sRef.isaInitialBalanceKRW, excessIsa)));
+      }
+    }
+  }
+  return true;
 }
 
 function resolveTickerInput(rawInput) {
@@ -478,6 +535,7 @@ function ensureBucketsAndIndicators(targetState) {
     if (!s.buckets.some(function(b) { return b && b.key === h.bucket; })) h.bucket = fallbackKey;
     if (isPhysicalGoldSymbol(symU) || symU === 'CASH_KRW') h.currency = 'KRW';
     if (symU === 'CASH_USD') h.currency = 'USD';
+    repairMismatchedKrwHolding(h, s, false);
     if (isCashSymbol(symU)) {
       var cPrice = getCashUnitPrice(symU);
       var qNow = Number(h.qty) || 0;
@@ -2705,9 +2763,10 @@ async function verifyTickerAvailability(rawCode, matchedKnown) {
       var baseSym = normalizeKoreanCodeInput(code);
       var liveP = data && data.prices && (data.prices[code] || data.prices[baseSym]);
       var liveNm = data && data.names && (data.names[code] || data.names[baseSym]) || '';
+      var liveCur = data && data.currencies && (data.currencies[code] || data.currencies[baseSym]) || '';
       var liveDiv = data && data.dividends && (data.dividends[code] || data.dividends[baseSym]) || null;
       if (typeof liveP === 'number' && !isNaN(liveP) && liveP > 0) {
-        return { ok: true, price: liveP, name: liveNm, dividendInfo: liveDiv, reason: '' };
+        return { ok: true, price: liveP, name: liveNm, currency: liveCur, dividendInfo: liveDiv, reason: '' };
       }
     }
   } catch (e) {}
@@ -2717,8 +2776,9 @@ async function verifyTickerAvailability(rawCode, matchedKnown) {
     var lastBar = fb && fb.bars && fb.bars.length ? fb.bars[fb.bars.length - 1] : null;
     var metaReg = fb && fb.meta && typeof fb.meta.regularMarketPrice === 'number' && fb.meta.regularMarketPrice > 0 ? fb.meta.regularMarketPrice : null;
     var fbNm = fb && fb.meta && (fb.meta.shortName || fb.meta.longName) ? String(fb.meta.shortName || fb.meta.longName).trim() : '';
+    var fbCur = fb && fb.meta && fb.meta.currency ? String(fb.meta.currency).trim().toUpperCase() : '';
     var resolvedPrice = metaReg || (lastBar && typeof lastBar.c === 'number' && lastBar.c > 0 ? lastBar.c : null);
-    if (resolvedPrice) return { ok: true, price: resolvedPrice, name: fbNm, reason: '' };
+    if (resolvedPrice) return { ok: true, price: resolvedPrice, name: fbNm, currency: fbCur, reason: '' };
   } catch (e) {}
 
   if (!matchedKnown && !/^[A-Z0-9.\-^=]{1,12}$/.test(code)) {
@@ -2744,6 +2804,8 @@ async function addCustomStock() {
   var rawAvgCost = parseFloat(document.getElementById('newTickerAvgCost').value);
   var rawYield = parseFloat(document.getElementById('newTickerDivYield').value);
   var rawFreq = document.getElementById('newTickerDivFreq').value;
+  var curSelEl = document.getElementById('newTickerCurrency');
+  var rawCurChoice = curSelEl ? String(curSelEl.value || 'AUTO').toUpperCase() : 'AUTO';
 
   var resolved = resolveTickerInput(rawCodeInput);
   if (!resolved.matchedKnown && rawCodeInput) {
@@ -2763,9 +2825,23 @@ async function addCustomStock() {
     var isCashItem = isCashSymbol(rawCode);
     var isGold1g = isPhysicalGoldSymbol(rawCode);
     var isUsdCash = rawCode === 'CASH_USD';
-    var isKorean = isGold1g || (!isUsdCash && (isCashItem || isKoreanCodePattern(rawCode) || /\.(KS|KQ)$/i.test(rawCode)));
     var autoFetchedName = (check && check.name) ? String(check.name).trim() : '';
     var resolvedName = rawName || ((resolved.name && resolved.name !== rawCode) ? resolved.name : (autoFetchedName || resolved.name || rawCode));
+    var srvCur = (check && (check.currency === 'KRW' || check.currency === 'USD')) ? check.currency : '';
+    var hasManualCur = !isCashItem && !isGold1g && (rawCurChoice === 'KRW' || rawCurChoice === 'USD');
+    var finalCur = 'USD';
+    if (isCashItem) {
+      finalCur = isUsdCash ? 'USD' : 'KRW';
+    } else if (isGold1g) {
+      finalCur = 'KRW';
+    } else if (hasManualCur) {
+      finalCur = rawCurChoice;
+    } else if (srvCur === 'KRW' || srvCur === 'USD') {
+      finalCur = srvCur;
+    } else if (isDomesticKrwAssetLike(rawCode, resolvedName)) {
+      finalCur = 'KRW';
+    }
+    var isKorean = (finalCur === 'KRW');
     var fx = Number(state.fxRate) || 1327.73;
     var verifiedPrice = isCashItem ? getCashUnitPrice(rawCode) : Number(check.price);
     var initialAvgCost = isCashItem ? verifiedPrice : ((!isNaN(rawAvgCost) && rawAvgCost > 0) ? rawAvgCost : verifiedPrice);
@@ -2797,6 +2873,12 @@ async function addCustomStock() {
     });
 
     if (existing) {
+      if (!isCashItem && existing.currency !== finalCur) {
+        if (finalCur === 'KRW') repairMismatchedKrwHolding(existing, state, true);
+        existing.currency = finalCur;
+        existing.principalKRW = Math.round((Number(existing.qty) || 0) * (Number(existing.avgBuyPrice) || verifiedPrice) * (finalCur === 'USD' ? fx : 1));
+      }
+      if (hasManualCur) existing.currencyManual = true;
       var oldCostTotal = existing.qty * (existing.avgBuyPrice || existing.price);
       var newQty = Number((existing.qty + qty).toFixed(6));
       existing.qty = newQty;
@@ -2804,6 +2886,7 @@ async function addCustomStock() {
       if (isCashItem) existing.avgBuyPrice = verifiedPrice;
       existing.principalKRW = getHoldingPrincipalKRW(existing, fx) + addPrincipalKRW;
       if (rawName) existing.name = rawName;
+      else if (autoFetchedName && (!existing.name || existing.name === rawCode)) existing.name = autoFetchedName;
       existing.bucket = bucket; existing.price = verifiedPrice;
       existing.account = finalAccount; existing.accountCategory = accountType;
       existing.divYield = finalYield; existing.divFreq = finalFreq;
@@ -2816,7 +2899,7 @@ async function addCustomStock() {
       var newHoldingObj = {
         id: (isCashItem ? 'CASH_' : 'CUSTOM_') + rawCode + '_' + Date.now() + '_' + Math.floor(Math.random() * 100),
         symbol: rawCode, name: resolvedName, bucket: bucket, account: finalAccount, accountCategory: accountType,
-        currency: isKorean ? 'KRW' : 'USD', qty: qty, price: verifiedPrice, avgBuyPrice: initialAvgCost,
+        currency: finalCur, currencyManual: hasManualCur, qty: qty, price: verifiedPrice, avgBuyPrice: initialAvgCost,
         principalKRW: addPrincipalKRW, divYield: finalYield, divFreq: finalFreq, builtIn: false
       };
       if (qty > 0) {
@@ -2832,6 +2915,8 @@ async function addCustomStock() {
 
     ['newTickerCode', 'newTickerName', 'newTickerCustomAccount', 'newTickerQty', 'newTickerAvgCost', 'newTickerDivYield'].forEach(function(id) { document.getElementById(id).value = ''; });
     document.getElementById('newTickerDivFreq').value = 'auto';
+    if (curSelEl) curSelEl.value = 'AUTO';
+    if (typeof window !== 'undefined' && typeof window.syncNewTickerCashMode === 'function') window.syncNewTickerCashMode();
     saveState(); populateTradeSelect(); renderAll();
     if (!isCashItem) syncMarketData(false);
     showToast(resolvedName + ' (' + formatAccountBadgeText({ account: finalAccount, accountCategory: accountType }) + ') 등록 완료');
@@ -3164,6 +3249,18 @@ function updateHoldingDirect(id, field, val) {
     }
     saveState(); renderAll();
     showToast(h.name + (h.stopLossPct ? (' 개별 손절 기준 -' + h.stopLossPct + '% 적용') : ' 기본 손절 기준 사용'));
+    return;
+  }
+  else if (field === 'currency') {
+    if (isCashSymbol(symU) || isPhysicalGoldSymbol(symU)) return;
+    var nextCurVal = String(val || '').toUpperCase() === 'USD' ? 'USD' : 'KRW';
+    h.currency = nextCurVal;
+    h.currencyManual = true;
+    var fxForCur = Number(state.fxRate) || 1327.73;
+    var avgForCur = Number(h.avgBuyPrice) > 0 ? Number(h.avgBuyPrice) : (Number(h.price) || 0);
+    h.principalKRW = Math.round((Number(h.qty) || 0) * avgForCur * (nextCurVal === 'USD' ? fxForCur : 1));
+    saveState(); populateTradeSelect(); renderAll();
+    showToast(h.name + ' 통화 단위가 ' + (nextCurVal === 'USD' ? 'USD($)' : 'KRW(원)') + '(으)로 변경되었습니다');
     return;
   }
   else if (field === 'avgBuyPrice') {
