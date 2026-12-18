@@ -412,7 +412,7 @@ function getUserBioMatchKeywords() {
         var cleanKor = nameStr.replace(/\s*\(.*?\)\s*/g, '').trim();
         if (cleanKor.length >= 2) keywords.push(cleanKor);
       }
-      if (symStr.length >= 2 && !/^\d{6}$/.test(symStr)) {
+      if (symStr.length >= 2 && !(typeof isKoreanCodePattern === 'function' ? isKoreanCodePattern(symStr) : /^\d[0-9A-Z]{5}$/.test(symStr))) {
         keywords.push(symStr);
       }
     }
@@ -1577,6 +1577,15 @@ async function syncMarketData(manualNotify) {
     var priceMap = data.prices || {};
     var extMap = data.prePostPrices || {};
     var divMap = data.dividends || {};
+    var nameMap = data.names || {};
+    if (data.names && typeof data.names === 'object') {
+      state.customChartNames = state.customChartNames || {};
+      Object.keys(data.names).forEach(function(nk) {
+        if (data.names[nk] && (!state.customChartNames[nk] || state.customChartNames[nk] === nk)) {
+          state.customChartNames[nk] = data.names[nk];
+        }
+      });
+    }
     if (data.dividends && typeof data.dividends === 'object') state.dividendMeta = Object.assign({}, state.dividendMeta || {}, data.dividends);
     var fxNow = Number(state.fxRate) || 1327.73;
 
@@ -1602,6 +1611,10 @@ async function syncMarketData(manualNotify) {
         }
       }
 
+      var fetchedNm = nameMap[sym] || nameMap[baseSym];
+      if (fetchedNm && (!h.name || String(h.name).toUpperCase().trim() === sym || String(h.name).toUpperCase().trim() === baseSym)) {
+        h.name = fetchedNm;
+      }
       if (!h.divManual) {
         var dInfo = divMap[sym] || divMap[baseSym];
         if (dInfo) {
@@ -3629,7 +3642,8 @@ async function applyOcrReviewedItems() {
       var finalSym = resolved.symbol || symVal || nameVal.toUpperCase();
       var isCashItem = isCashSymbol(finalSym);
       var isGold1g = isPhysicalGoldSymbol(finalSym);
-      var isUsd = isCashItem ? (finalSym === 'CASH_USD' || curVal === 'USD') : (!isGold1g && curVal === 'USD');
+      var isKrFinal = typeof isKoreanCodePattern === 'function' ? isKoreanCodePattern(finalSym) : /^\d[0-9A-Z]{5}$/.test(finalSym);
+      var isUsd = isCashItem ? (finalSym === 'CASH_USD' || curVal === 'USD') : (!isGold1g && !isKrFinal && curVal === 'USD');
       var finalCurrency = isUsd ? 'USD' : 'KRW';
       var unitPrice = isCashItem ? getCashUnitPrice(finalSym) : (avgVal > 0 ? avgVal : 1);
       var addPrincipalKRW = Math.round(qtyVal * unitPrice * (isUsd ? fx : 1));

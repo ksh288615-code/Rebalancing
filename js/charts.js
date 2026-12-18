@@ -136,9 +136,10 @@ async function fetchFallbackYahooBars(rawCode) {
   var code = resolved.symbol;
   if (!code || (typeof isCashSymbol === 'function' && isCashSymbol(code))) return null;
   if (isPhysicalGoldSymbol(code)) return await fetchSingleYahooBars('GLD');
-  if (/^\d{6}$/.test(code)) {
-    var ksData = await fetchSingleYahooBars(code + '.KS');
-    return (ksData && ksData.bars && ksData.bars.length >= 2) ? ksData : await fetchSingleYahooBars(code + '.KQ');
+  if (typeof isKoreanCodePattern === 'function' ? isKoreanCodePattern(code) : /^\d[0-9A-Z]{5}$/.test(code)) {
+    var normC = typeof normalizeKoreanCodeInput === 'function' ? normalizeKoreanCodeInput(code) : code;
+    var ksData = await fetchSingleYahooBars(normC + '.KS');
+    return (ksData && ksData.bars && ksData.bars.length >= 2) ? ksData : await fetchSingleYahooBars(normC + '.KQ');
   }
   return await fetchSingleYahooBars(code);
 }
@@ -305,6 +306,12 @@ async function addCustomChartTicker(rawInput) {
         if (typeof extP === 'number' && extP > 0) {
           state.extPrices = state.extPrices || {};
           state.extPrices[code] = extP;
+        }
+        if (apiData.names && apiData.names[code]) {
+          state.customChartNames = state.customChartNames || {};
+          if (!state.customChartNames[code] || state.customChartNames[code] === code) {
+            state.customChartNames[code] = apiData.names[code];
+          }
         }
         if (apiData.techMeta && typeof apiData.techMeta === 'object') {
           state.techMeta = Object.assign({}, state.techMeta || {}, apiData.techMeta);
@@ -1207,7 +1214,8 @@ function getLatestQuoteForChartSpec(sp, lastBar) {
   if (typeof sp.liveOverride === 'number' && sp.liveOverride > 0) return sp.liveOverride;
   var sym = String(sp.customCode || sp.key || '').replace(/^CUSTOM_/i, '').toUpperCase().trim();
   var isCryptoSym = /-USD$/i.test(sym) || sym === 'BTC' || sym === 'ETH';
-  if (sym && !isCryptoSym && !isPhysicalGoldSymbol(sym) && !/^\d{6}$/.test(sym)) {
+  var isKrChartSym = typeof isKoreanCodePattern === 'function' ? isKoreanCodePattern(sym) : /^\d[0-9A-Z]{5}$/.test(sym);
+  if (sym && !isCryptoSym && !isPhysicalGoldSymbol(sym) && !isKrChartSym) {
     var extP = state.extPrices && state.extPrices[sym];
     if (typeof extP === 'number' && extP > 0) return extP;
   }
@@ -1295,7 +1303,7 @@ function renderCharts() {
     { key: 'FX', group: 'MACRO', title: '원/달러 환율 (USD/KRW)', unit: '원', liveOverride: state.fxRate }
   ];
   var customSpecs = (state.customChartSymbols || []).map(function(sym) {
-    var isGold1g = isPhysicalGoldSymbol(sym), isKr = isGold1g || /^\d{6}$/.test(sym);
+    var isGold1g = isPhysicalGoldSymbol(sym), isKr = isGold1g || (typeof isKoreanCodePattern === 'function' ? isKoreanCodePattern(sym) : /^\d[0-9A-Z]{5}$/.test(sym));
     var mH = (state.holdings || []).find(function(h) { return String(h.symbol || h.id || '').toUpperCase() === sym; });
     var baseTitle = (mH && mH.name !== sym) ? mH.name : (state.customChartNames && state.customChartNames[sym] || '');
     return { key: 'CUSTOM_' + sym, fallbackKey: isGold1g ? 'GOLD' : sym, group: 'CUSTOM', title: baseTitle ? baseTitle + ' (' + sym + ')' : sym, unit: isKr ? '원' : '$', liveOverride: isGold1g ? getLiveGoldKrw1g() : null, removable: true, customCode: sym };

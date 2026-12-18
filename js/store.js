@@ -294,6 +294,17 @@ function getFearGreedLabel(score) {
   return getFearGreedStateLabel(s) + ' · ' + Math.round(s) + '점';
 }
 
+function normalizeKoreanCodeInput(rawSym) {
+  var u = String(rawSym || '').trim().toUpperCase().replace(/\.(KS|KQ)$/i, '');
+  if (/^A\d[0-9A-Z]{5}$/.test(u)) u = u.slice(1);
+  return u;
+}
+
+function isKoreanCodePattern(rawSym) {
+  var u = normalizeKoreanCodeInput(rawSym);
+  return /^\d[0-9A-Z]{5}$/.test(u);
+}
+
 function resolveTickerInput(rawInput) {
   var trimmed = String(rawInput || '').trim();
   if (!trimmed) return { symbol: '', name: '', matchedKnown: false };
@@ -307,9 +318,12 @@ function resolveTickerInput(rawInput) {
       return { symbol: NAME_TO_SYMBOL_MAP[keys[i]].symbol, name: NAME_TO_SYMBOL_MAP[keys[i]].name, matchedKnown: true };
     }
   }
-  var upperSym = trimmed.toUpperCase();
-  var isKnownSym = !!KNOWN_NAME_MAP[upperSym] || /^\d{6}$/.test(upperSym);
-  return { symbol: upperSym, name: KNOWN_NAME_MAP[upperSym] || trimmed, matchedKnown: isKnownSym };
+  var upperSym = compact.toUpperCase();
+  if (isKoreanCodePattern(upperSym)) {
+    upperSym = normalizeKoreanCodeInput(upperSym);
+  }
+  var isKnownSym = !!KNOWN_NAME_MAP[upperSym] || isKoreanCodePattern(upperSym);
+  return { symbol: upperSym, name: KNOWN_NAME_MAP[upperSym] || upperSym, matchedKnown: isKnownSym };
 }
 
 async function lookupTickerFromSearch(queryText) {
@@ -2688,9 +2702,13 @@ async function verifyTickerAvailability(rawCode, matchedKnown) {
     var res = await fetch('/api/market?tickers=' + encodeURIComponent(code) + '&t=' + Date.now(), { cache: 'no-store' });
     if (res.ok) {
       var data = await res.json();
-      var baseSym = code.replace(/\.(KS|KQ)$/i, '');
+      var baseSym = normalizeKoreanCodeInput(code);
       var liveP = data && data.prices && (data.prices[code] || data.prices[baseSym]);
-      if (typeof liveP === 'number' && !isNaN(liveP) && liveP > 0) return { ok: true, price: liveP, reason: '' };
+      var liveNm = data && data.names && (data.names[code] || data.names[baseSym]) || '';
+      var liveDiv = data && data.dividends && (data.dividends[code] || data.dividends[baseSym]) || null;
+      if (typeof liveP === 'number' && !isNaN(liveP) && liveP > 0) {
+        return { ok: true, price: liveP, name: liveNm, dividendInfo: liveDiv, reason: '' };
+      }
     }
   } catch (e) {}
 
@@ -2698,8 +2716,9 @@ async function verifyTickerAvailability(rawCode, matchedKnown) {
     var fb = await fetchFallbackYahooBars(code);
     var lastBar = fb && fb.bars && fb.bars.length ? fb.bars[fb.bars.length - 1] : null;
     var metaReg = fb && fb.meta && typeof fb.meta.regularMarketPrice === 'number' && fb.meta.regularMarketPrice > 0 ? fb.meta.regularMarketPrice : null;
+    var fbNm = fb && fb.meta && (fb.meta.shortName || fb.meta.longName) ? String(fb.meta.shortName || fb.meta.longName).trim() : '';
     var resolvedPrice = metaReg || (lastBar && typeof lastBar.c === 'number' && lastBar.c > 0 ? lastBar.c : null);
-    if (resolvedPrice) return { ok: true, price: resolvedPrice, reason: '' };
+    if (resolvedPrice) return { ok: true, price: resolvedPrice, name: fbNm, reason: '' };
   } catch (e) {}
 
   if (!matchedKnown && !/^[A-Z0-9.\-^=]{1,12}$/.test(code)) {
@@ -2744,16 +2763,24 @@ async function addCustomStock() {
     var isCashItem = isCashSymbol(rawCode);
     var isGold1g = isPhysicalGoldSymbol(rawCode);
     var isUsdCash = rawCode === 'CASH_USD';
-    var isKorean = isGold1g || (!isUsdCash && (isCashItem || /^\d{6}$/.test(rawCode) || /\.(KS|KQ)$/i.test(rawCode)));
-    var resolvedName = rawName || resolved.name || rawCode;
+    var isKorean = isGold1g || (!isUsdCash && (isCashItem || isKoreanCodePattern(rawCode) || /\.(KS|KQ)$/i.test(rawCode)));
+    var autoFetchedName = (check && check.name) ? String(check.name).trim() : '';
+    var resolvedName = rawName || ((resolved.name && resolved.name !== rawCode) ? resolved.name : (autoFetchedName || resolved.name || rawCode));
     var fx = Number(state.fxRate) || 1327.73;
     var verifiedPrice = isCashItem ? getCashUnitPrice(rawCode) : Number(check.price);
     var initialAvgCost = isCashItem ? verifiedPrice : ((!isNaN(rawAvgCost) && rawAvgCost > 0) ? rawAvgCost : verifiedPrice);
     var addPrincipalKRW = Math.round(qty * initialAvgCost * (isKorean ? 1 : fx));
 
     var guessed = guessDividendInfo(rawCode, resolvedName, bucket);
-    var finalYield = isCashItem ? 0 : ((!isNaN(rawYield) && rawYield >= 0) ? Math.min(100, rawYield) : guessed.divYield);
-    var finalFreq = isCashItem ? 'none' : ((rawFreq && rawFreq !== 'auto') ? rawFreq : guessed.divFreq);
+    var srvDiv = check && check.dividendInfo;
+    var autoYieldVal = (srvDiv && typeof srvDiv.divYield === 'number' && !isNaN(srvDiv.divYield) && srvDiv.divYield > 0)
+      ? srvDiv.divYield
+      : guessed.divYield;
+    var autoFreqVal = (srvDiv && srvDiv.divFreq && srvDiv.divFreq !== 'none')
+      ? srvDiv.divFreq
+      : guessed.divFreq;
+    var finalYield = isCashItem ? 0 : ((!isNaN(rawYield) && rawYield >= 0) ? Math.min(100, rawYield) : autoYieldVal);
+    var finalFreq = isCashItem ? 'none' : ((rawFreq && rawFreq !== 'auto') ? rawFreq : autoFreqVal);
     if (finalFreq === 'none') finalYield = 0;
 
     if (!state.regularPrices) state.regularPrices = {};

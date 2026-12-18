@@ -580,7 +580,8 @@ function isDomesticKoreanEtfAsset(asset) {
 function isDomesticKoreanEquityAsset(asset) {
   if (!asset) return false;
   var sym = String(asset.ticker || asset.symbol || '').toUpperCase().trim();
-  if (!/^\d{6}$/.test(sym)) return false;
+  var isKrSym = typeof isKoreanCodePattern === 'function' ? isKoreanCodePattern(sym) : /^\d[0-9A-Z]{5}$/.test(sym);
+  if (!isKrSym) return false;
   if (isDomesticOverseasOrGoldEtf(asset)) return false;
   return true;
 }
@@ -711,7 +712,7 @@ function evaluateSingleAssetBiotechImpact(asset) {
     if (cleanKor.length >= 2) terms.push(cleanKor);
   }
   if (asset.ticker) terms.push(String(asset.ticker).toLowerCase());
-  terms = terms.filter(function(t) { return t && t.length >= 2 && !/^\d{6}$/.test(t); });
+  terms = terms.filter(function(t) { return t && t.length >= 2 && !/^\d[0-9a-z]{5}$/i.test(t); });
   if (!terms.length) return res;
 
   for (var i = 0; i < state.biotechNews.length; i++) {
@@ -771,7 +772,7 @@ function getBucketBiotechStockAlerts(bucketKey, assets) {
         if (cleanKor.length >= 2) terms.push(cleanKor);
       }
       if (ba.ticker) terms.push(String(ba.ticker).toLowerCase());
-      terms = terms.filter(function(t) { return t && t.length >= 2 && !/^\d{6}$/.test(t); });
+      terms = terms.filter(function(t) { return t && t.length >= 2 && !/^\d[0-9a-z]{5}$/i.test(t); });
 
       var matchedNews = state.biotechNews.find(function(n) {
         if (!n) return false;
@@ -817,7 +818,7 @@ function evaluateBiotechNewsImpact(bucketKey, assets) {
     if (a && a.name) terms.push(String(a.name).toLowerCase());
     if (a && a.ticker) terms.push(String(a.ticker).toLowerCase());
   });
-  terms = terms.filter(function(t) { return t && t.length >= 2 && !/^\d{6}$/.test(t); });
+  terms = terms.filter(function(t) { return t && t.length >= 2 && !/^\d[0-9a-z]{5}$/i.test(t); });
 
   for (var i = 0; i < state.biotechNews.length; i++) {
     var item = state.biotechNews[i];
@@ -995,7 +996,8 @@ function computePortfolioPriority(buckets, totalPortfolioValue, isaStatus, conce
         var acctCatNorm = asset.accountCategory || (typeof resolveAccountCategory === 'function' ? resolveAccountCategory(acctName) : acctName);
         var isPensionOrIsa = isIsaAsset || acctCatNorm === '연금저축' || acctName.indexOf('연금') !== -1;
         var isPhysGold = typeof isPhysicalGoldSymbol === 'function' && isPhysicalGoldSymbol(symUpper);
-        var isKrwListedOverseasOrGoldEtf = asset.currency === 'KRW' && /^\d{6}$/.test(symUpper) && (isDomesticOverseasOrGoldEtf(asset) || /(금현물|GOLD|411060)/i.test(combUpper));
+        var isKrSymForTax = typeof isKoreanCodePattern === 'function' ? isKoreanCodePattern(symUpper) : /^\d[0-9A-Z]{5}$/.test(symUpper);
+        var isKrwListedOverseasOrGoldEtf = asset.currency === 'KRW' && isKrSymForTax && (isDomesticOverseasOrGoldEtf(asset) || /(금현물|GOLD|411060)/i.test(combUpper));
         var isIncomeOrDivAsset = /(SCHD|452360|GPIQ|GPIX|JEPI|JEPQ|QYLD|441680|배당|커버드콜|인컴)/i.test(combUpper);
         var isGrowthCapGainAsset = /(QLD|QQQM|QQQ|TQQQ|VOO|SPY|NVDA|MSFT|AAPL|GOOGL|AMZN|META|AVGO|TSLA|나스닥|성장|S&P)/i.test(combUpper) && !isIncomeOrDivAsset;
         var taxMatchBonus = 0;
@@ -1327,7 +1329,7 @@ function findLatestMa20DisparityForSymbol(sym) {
     state.charts[u],
     (typeof isPhysicalGoldSymbol === 'function' && isPhysicalGoldSymbol(u)) ? state.charts.GOLD : null
   ];
-  if (/^\d{6}$/.test(u)) {
+  if (typeof isKoreanCodePattern === 'function' ? isKoreanCodePattern(u) : /^\d[0-9A-Z]{5}$/.test(u)) {
     candidates.push(state.charts['CUSTOM_' + u + '.KS'], state.charts[u + '.KS'], state.charts['CUSTOM_' + u + '.KQ'], state.charts[u + '.KQ']);
   }
   for (var c = 0; c < candidates.length; c++) {
@@ -1361,7 +1363,7 @@ function findLatestRsiForSymbol(sym) {
     state.charts[u],
     (typeof isPhysicalGoldSymbol === 'function' && isPhysicalGoldSymbol(u)) ? state.charts.GOLD : null
   ];
-  if (/^\d{6}$/.test(u)) {
+  if (typeof isKoreanCodePattern === 'function' ? isKoreanCodePattern(u) : /^\d[0-9A-Z]{5}$/.test(u)) {
     candidates.push(state.charts['CUSTOM_' + u + '.KS'], state.charts[u + '.KS'], state.charts['CUSTOM_' + u + '.KQ'], state.charts[u + '.KQ']);
   }
   for (var c = 0; c < candidates.length; c++) {
@@ -1392,7 +1394,7 @@ function getSymbolTechMeta(sym) {
     state.charts[u],
     (typeof isPhysicalGoldSymbol === 'function' && isPhysicalGoldSymbol(u)) ? state.charts.GOLD : null
   ];
-  if (/^\d{6}$/.test(u)) {
+  if (typeof isKoreanCodePattern === 'function' ? isKoreanCodePattern(u) : /^\d[0-9A-Z]{5}$/.test(u)) {
     candidates.push(state.charts['CUSTOM_' + u + '.KS'], state.charts[u + '.KS'], state.charts['CUSTOM_' + u + '.KQ'], state.charts[u + '.KQ']);
   }
   for (var c = 0; c < candidates.length; c++) {
