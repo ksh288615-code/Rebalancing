@@ -290,13 +290,13 @@ async function fetchNaverInvestorTrend(code) {
 
 function normalizeKoreanStockCode(code) {
   let u = String(code || '').trim().toUpperCase().replace(/\.(KS|KQ)$/i, '');
-  if (/^A\d[0-9A-Z]{5}$/.test(u)) u = u.slice(1);
+  if (/^A(\d[0-9A-Z]{5})$/.test(u)) u = u.slice(1);
   return u;
 }
 
 function isKoreanStockCode(code) {
   const u = normalizeKoreanStockCode(code);
-  return /^\d[0-9A-Z]{5}$/.test(u);
+  return /^(\d[0-9A-Z]{5}|Q\d{6})$/.test(u);
 }
 
 function inferDividendFromEvents(divEventsObj, refPrice) {
@@ -644,6 +644,7 @@ async function fetchNaverStockQuoteAndBars(code) {
       regularPrice,
       extPrice: null,
       stockName: stockNameStr || null,
+      currency: 'KRW',
       dividendInfo,
       krMarket,
       isEtf,
@@ -905,6 +906,10 @@ async function fetchYahooChart(yahooSym, allowIntradayExt, includeDivEvents, cus
   if (!rawBars.length && !regularPrice && !extPrice) return null;
 
   const yahooName = String(meta.shortName || meta.longName || '').trim() || null;
+  const metaCur = String(meta.currency || '').trim().toUpperCase();
+  const yahooCurrency = (metaCur === 'KRW' || /\.(KS|KQ)$/i.test(yahooSym))
+    ? 'KRW'
+    : (metaCur === 'USD' ? 'USD' : null);
   return {
     bars: stripBarExtras(rawBars.slice(-45)),
     fullBars: rawBars,
@@ -912,6 +917,7 @@ async function fetchYahooChart(yahooSym, allowIntradayExt, includeDivEvents, cus
     regularPrice,
     extPrice,
     stockName: yahooName,
+    currency: yahooCurrency,
     marketState: mState,
     dividendInfo,
     meta,
@@ -1313,6 +1319,7 @@ export default async function handler(req, res) {
   const techMeta = {};
   const dividends = {};
   const names = {};
+  const currencies = { GOLD: 'KRW', KRX_GOLD: 'KRW' };
   const krFlows = {};
   const krMarketMeta = {};
   let nasdaqFullBars = null;
@@ -1337,6 +1344,11 @@ export default async function handler(req, res) {
         }
         if (fetched.stockName) {
           names[sym] = fetched.stockName;
+        }
+        if (fetched.currency === 'KRW' || fetched.currency === 'USD') {
+          currencies[sym] = fetched.currency;
+        } else if (isKoreanStockCode(sym)) {
+          currencies[sym] = 'KRW';
         }
         if (typeof fetched.regularPrice === 'number' && fetched.regularPrice > 0) {
           regularPrices[sym] = fetched.regularPrice;
@@ -1479,6 +1491,7 @@ export default async function handler(req, res) {
     prePostPrices,
     priceSources,
     names,
+    currencies,
     dividends,
     charts,
     techMeta,
