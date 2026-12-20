@@ -1,4 +1,4 @@
-const CACHE_NAME = 'quant-rebalancer-v53-2';
+const CACHE_NAME = 'quant-rebalancer-v56.1';
 const ASSETS = [
   './',
   './index.html',
@@ -7,19 +7,14 @@ const ASSETS = [
   './js/store.js',
   './js/hybrid.js',
   './js/charts.js',
-  './js/app.js'
+  './js/app.js',
+  './js/public-daily-radar.js'
 ];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) =>
-      Promise.allSettled(
-        ASSETS.map((url) =>
-          fetch(url, { cache: 'no-cache' }).then((res) => {
-            if (res && res.ok) return cache.put(url, res);
-          })
-        )
-      )
+      Promise.allSettled(ASSETS.map((url) => cache.add(url)))
     )
   );
   self.skipWaiting();
@@ -42,12 +37,8 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  const fetchReq = url.origin === self.location.origin
-    ? fetch(event.request, { cache: 'no-cache' })
-    : fetch(event.request);
-
   event.respondWith(
-    fetchReq
+    fetch(event.request)
       .then((response) => {
         if (response && response.ok && url.origin === self.location.origin) {
           const clone = response.clone();
