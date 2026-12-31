@@ -14,6 +14,222 @@
  <link rel="apple-touch-icon" href="./icon-512.png" />
  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
  <link rel="stylesheet" href="./styles.css?v=56.1" />
+<!-- [AUTO-PATCH: MARKET HOLIDAY PRIORITY GUARD START] -->
+<script id="rebalance-holiday-priority-guard">
+(function() {
+  if (window.__REBALANCE_HOLIDAY_GUARD_ACTIVE__) return;
+  window.__REBALANCE_HOLIDAY_GUARD_ACTIVE__ = true;
+
+  const KR_HOLIDAYS = new Set([
+    '2026-12-25', '2026-12-31',
+    '2027-01-01',
+    '2027-02-08', '2027-02-09', '2027-02-10',
+    '2027-03-01', '2027-05-05', '2027-05-13',
+    '2027-06-06', '2027-08-15', '2027-08-16',
+    '2027-09-14', '2027-09-15', '2027-09-16',
+    '2027-10-03', '2027-10-04', '2027-10-09', '2027-10-11',
+    '2027-12-25', '2027-12-27', '2027-12-31'
+  ]);
+
+  const US_HOLIDAYS = new Set([
+    '2026-12-25',
+    '2027-01-01', '2027-01-18', '2027-02-15', '2027-03-26',
+    '2027-05-31', '2027-06-18', '2027-07-05', '2027-09-06',
+    '2027-11-25', '2027-12-24'
+  ]);
+
+  const liveStates = {};
+  const origFetch = window.fetch;
+  if (typeof origFetch === 'function') {
+    window.fetch = async function(...args) {
+      const res = await origFetch.apply(this, args);
+      try {
+        res.clone().json().then((data) => {
+          const walk = (o) => {
+            if (!o || typeof o !== 'object') return;
+            if ((o.symbol || o.ticker) && o.marketState) {
+              liveStates[String(o.symbol || o.ticker).toUpperCase()] = String(o.marketState).toUpperCase();
+            }
+            for (const k of Object.keys(o)) if (typeof o[k] === 'object') walk(o[k]);
+          };
+          walk(data);
+        }).catch(() => {});
+      } catch (_) {}
+      return res;
+    };
+  }
+
+  function ymdInZone(date, tz) {
+    const p = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year:'numeric', month:'2-digit', day:'2-digit' }).formatToParts(date);
+    const g = (t) => p.find((x) => x.type === t)?.value;
+    return g('year') + '-' + g('month') + '-' + g('day');
+  }
+
+  function wdInZone(date, tz) {
+    return new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday:'short' }).format(date);
+  }
+
+  function detectRegion(input) {
+    const raw = typeof input === 'string'
+      ? input
+      : (input?.ticker || input?.symbol || input?.code || input?.name || input?.title || '');
+    const t = String(raw).toUpperCase().trim();
+    const m = typeof input === 'object' && input
+      ? String(input.market || input.country || input.currency || input.accountType || '').toUpperCase()
+      : '';
+
+    if (
+      m === 'KR' || m === 'KRW' || m.includes('ISA') || m.includes('연금') || m.includes('KRX') ||
+      /d{6}(.KS|.KQ)?/.test(t) || /.KS$|.KQ$/.test(t) ||
+      /KRX|금현물|SOLs|TIGERs|KODEXs|ACEs|RISEs|PLUSs|HANAROs|삼성|하이닉스/.test(t)
+    ) return 'KR';
+
+    if (/(QLD|SCHD|GPIQ|QQQ|QQQM|SPY|VOO|JEPI|JEPQ|BRK|NVDA|GOOGL|AAPL|MSFT|INTC|MU|MRVL|SNDK|TLT|SGOV)/.test(t)) {
+      return 'US';
+    }
+    return /[가-힣]/.test(t) ? 'KR' : 'US';
+  }
+
+  function getMarketStatus(now = new Date()) {
+    const krYmd = ymdInZone(now, 'Asia/Seoul');
+    const krWd = wdInZone(now, 'Asia/Seoul');
+    let krOpen = !(krWd === 'Sat' || krWd === 'Sun') && !KR_HOLIDAYS.has(krYmd);
+
+    const krHour = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Seoul', hour:'2-digit', hour12:false }).format(now));
+    const usYmd = krHour < 7 ? ymdInZone(now, 'America/New_York') : krYmd;
+    const usWd = wdInZone(new Date(usYmd + 'T12:00:00-05:00'), 'America/New_York');
+    let usOpen = !(usWd === 'Sat' || usWd === 'Sun') && !US_HOLIDAYS.has(usYmd);
+
+    if (krOpen && krHour >= 9 && krHour < 15) {
+      const krTickers = Object.keys(liveStates).filter((k) => detectRegion(k) === 'KR');
+      if (krTickers.length > 0 && krTickers.every((k) => liveStates[k] === 'CLOSED')) krOpen = false;
+    }
+    return { KR: krOpen, US: usOpen, krDate: krYmd, usDate: usYmd, allClosed: !krOpen && !usOpen };
+  }
+
+  function prioritizeArray(arr) {
+    if (!Array.isArray(arr) || arr.length < 2) return arr;
+    const st = getMarketStatus();
+    if (st.KR && st.US) return arr;
+    return arr
+      .map((item, idx) => {
+        if (!item || typeof item !== 'object') return { item, idx, tradable: true };
+        const reg = detectRegion(item);
+        const tradable = Boolean(st[reg]);
+        if (!tradable) {
+          item.isHolidayClosed = true;
+          item.holidayBadge = reg === 'KR' ? '⏸ 국내장 휴장 (다음 영업일)' : '⏸ 미국장 휴장 (다음 영업일)';
+        }
+        return { item, idx, tradable };
+      })
+      .sort((a, b) => (a.tradable !== b.tradable ? (a.tradable ? -1 : 1) : a.idx - b.idx))
+      .map((x) => x.item);
+  }
+
+  window.RebalanceHolidayGuard = { detectRegion, getMarketStatus, prioritizeArray };
+
+  const style = document.createElement('style');
+  style.textContent = `
+    .rhg-badge {
+      display:inline-flex; align-items:center; margin-left:6px; padding:2px 8px;
+      border-radius:999px; font-size:11px; font-weight:700;
+      background:rgba(245,158,11,0.16); color:#fbbf24; border:1px solid rgba(245,158,11,0.4);
+      vertical-align:middle;
+    }
+    .rhg-head-pill {
+      display:inline-flex; align-items:center; margin-left:8px; padding:2px 9px;
+      border-radius:999px; font-size:11.5px; font-weight:700;
+      background:rgba(239,68,68,0.15); color:#fca5a5; border:1px solid rgba(239,68,68,0.35);
+      vertical-align:middle;
+    }
+    .rhg-closed-row { opacity:0.58; transition:opacity 0.2s ease; }
+    .rhg-closed-row:hover { opacity:0.92; }
+  `;
+  document.head.appendChild(style);
+
+  let busy = false;
+  function syncDomPriority() {
+    if (busy) return;
+    const st = getMarketStatus();
+    if (st.KR && st.US) return;
+
+    busy = true;
+    try {
+      const heads = Array.from(document.querySelectorAll('h1,h2,h3,h4,div,span,strong')).filter((el) => {
+        if (el.children.length > 3) return false;
+        const txt = (el.textContent || '').trim();
+        return txt.length > 2 && txt.length < 44 && (txt.includes('우선순위') || txt.includes('오늘 해야') || txt.includes('오늘의 액션'));
+      });
+
+      const summary = st.allClosed
+        ? '⏸ 오늘 한·미 증시 휴장'
+        : (!st.KR ? '⏸ 국내장 휴장 · 미국장 우선' : '⏸ 미국장 휴장 · 국내장 우선');
+
+      for (const h of heads) {
+        if (!h.querySelector('.rhg-head-pill')) {
+          const p = document.createElement('span');
+          p.className = 'rhg-head-pill';
+          p.textContent = summary;
+          h.appendChild(p);
+        }
+
+        let box = h.parentElement;
+        let listEl = null;
+        for (let d = 0; d < 4 && box; d++) {
+          const cands = Array.from(box.querySelectorAll('ul, ol, tbody, div')).filter((c) => c.children.length >= 2 && c !== box);
+          for (const c of cands) {
+            const hits = Array.from(c.children).filter((k) =>
+              /(QLD|SCHD|GPIQ|SOL|TIGER|KODEX|KRX|금현물|d{6}|매수|매도|리밸런싱|비중)/i.test(k.textContent || '')
+            );
+            if (hits.length >= 2) { listEl = c; break; }
+          }
+          if (listEl) break;
+          box = box.parentElement;
+        }
+
+        if (listEl) {
+          const rows = Array.from(listEl.children);
+          const mapped = rows.map((el, i) => {
+            const reg = detectRegion(el.textContent || '');
+            const tradable = Boolean(st[reg]);
+            if (!tradable) {
+              el.classList.add('rhg-closed-row');
+              if (!el.querySelector('.rhg-badge')) {
+                const b = document.createElement('span');
+                b.className = 'rhg-badge';
+                b.textContent = reg === 'KR' ? '⏸ 국내장 휴장 (다음 영업일)' : '⏸ 미국장 휴장 (다음 영업일)';
+                const target = el.querySelector('strong, b, h4, h5, .font-bold, .ticker') || el;
+                target.appendChild(b);
+              }
+            }
+            return { el, i, tradable };
+          });
+
+          const sorted = [...mapped].sort((a, b) => (a.tradable !== b.tradable ? (a.tradable ? -1 : 1) : a.i - b.i));
+          if (sorted.some((s, idx) => s.el !== rows[idx])) {
+            sorted.forEach((s) => listEl.appendChild(s.el));
+          }
+        }
+      }
+    } finally {
+      busy = false;
+    }
+  }
+
+  let t = null;
+  const kick = () => { if (t) clearTimeout(t); t = setTimeout(syncDomPriority, 160); };
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => {
+      syncDomPriority();
+      new MutationObserver(kick).observe(document.body, { childList: true, subtree: true });
+    });
+  } else {
+    syncDomPriority();
+    new MutationObserver(kick).observe(document.body, { childList: true, subtree: true });
+  }
+})();
+</script>
+<!-- [AUTO-PATCH: MARKET HOLIDAY PRIORITY GUARD END] -->
 </head>
 <body>
 
